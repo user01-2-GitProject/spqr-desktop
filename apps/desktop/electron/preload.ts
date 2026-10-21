@@ -26,6 +26,11 @@ const localSkin = ipcRenderer.sendSync('hermes:skin:local')
 import { unwrapExpectedNotFound } from './api-expected-404'
 
 contextBridge.exposeInMainWorld('hermesDesktop', {
+  sharedMemory: {
+    list: () => ipcRenderer.invoke('spqr:memory:list'),
+    save: input => ipcRenderer.invoke('spqr:memory:save', input),
+    delete: input => ipcRenderer.invoke('spqr:memory:delete', input)
+  },
   glassSupported: translucencySupport?.glass === true,
   translucencySupported: translucencySupport?.translucency === true,
   // Launch-flag fact: the app was started with --local, so the renderer may

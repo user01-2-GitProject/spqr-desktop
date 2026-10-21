@@ -266,6 +266,7 @@ import {
   stopFind
 } from './find-in-page'
 import { createFirstRunSetupGate } from './first-run-setup-gate'
+import { memoryRendererUrlMatches, registerMemoryIpc } from '../src/plugins/spqr/native/memory-ipc'
 import { registerFsIpc } from './fs-ipc'
 import { downloadViaTokenToFile as downloadViaNativeGatewayToFile } from './gateway-download-transport'
 import type {
@@ -17311,6 +17312,14 @@ ipcMain.on('hermes:logs:renderer-line', (_event, line) => {
 
   rememberLog(text)
   flushDesktopLogBufferSync()
+})
+
+// SPQR has one machine-local shared library, independent of the active Hermes profile.
+// The plugin SDK has no revision-safe file store; this is its narrow native capability.
+registerMemoryIpc(ipcMain, path.join(app.getPath('userData'), 'shared-memory'), event => {
+  if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame) {return false}
+
+  return memoryRendererUrlMatches(event.senderFrame.url, DEV_SERVER || pathToFileURL(resolveRendererIndex()).toString())
 })
 
 // Local filesystem + plugin-root IPC (readDir/reveal/rename/trash/…) — see fs-ipc.ts.

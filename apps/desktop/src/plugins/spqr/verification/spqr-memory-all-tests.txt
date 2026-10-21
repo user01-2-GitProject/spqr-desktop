@@ -1,0 +1,16 @@
+
+ RUN  v4.1.11 /tmp/spqr-hermes-shared-memory/apps/desktop
+
+·············(node:2214271) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:2214260) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:2214254) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+················
+
+ Test Files  5 passed (5)
+      Tests  29 passed (29)
+   Start at  11:05:10
+   Duration  3.14s (transform 1.72s, setup 508ms, import 2.45s, tests 1.25s, environment 1.53s)
+
