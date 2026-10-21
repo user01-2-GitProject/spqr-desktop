@@ -179,7 +179,7 @@ export class MemoryStore {
       typeof input.title !== 'string' ||
       !input.title.trim() ||
       input.title.length > 200 ||
-      /[\r\n\u0000-\u001f]/.test(input.title)
+      Array.from(input.title).some(character => character.charCodeAt(0) < 32)
     )
       {throw new Error('invalid_title')}
 

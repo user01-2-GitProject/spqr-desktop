@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import type * as FsPromises from 'node:fs/promises'
 import { mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -9,7 +10,7 @@ import { MemoryStore } from '../src/plugins/spqr/native/memory-store'
 
 const faults = vi.hoisted(() => ({ operation: '', directorySyncs: 0 }))
 vi.mock('node:fs/promises', async importOriginal => {
-  const original = await importOriginal<typeof import('node:fs/promises')>()
+  const original = await importOriginal<typeof FsPromises>()
 
   return {
     ...original,

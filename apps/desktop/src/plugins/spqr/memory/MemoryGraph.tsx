@@ -1,7 +1,6 @@
+import { Button } from '@hermes/plugin-sdk'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent } from 'react'
-
-import { Button } from '@/components/ui/button'
 
 import { resolveLinks } from './links'
 import type { MemoryGraphModel } from './links'
@@ -157,11 +156,26 @@ export function MemoryGraph({ notes, selectedId, onSelect, copy = DEFAULT_MEMORY
     null
   )
 
+  // Refreshes replace note objects and can reorder them by modification time.
+  // Only a changed set of nodes/connections should discard a user's arrangement.
+  const topology = JSON.stringify({
+    nodes: graph.nodes.map(node => node.id).sort(),
+    edges: graph.edges
+      .map(edge => [edge.source, edge.target])
+      .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)))
+  })
+
+  const [arrangedTopology, setArrangedTopology] = useState(topology)
   const moved = useRef(false)
   useEffect(() => {
+    if (arrangedTopology === topology) {
+      return
+    }
+
+    setArrangedTopology(topology)
     setPositions(initialPositions)
     setView(fittedView)
-  }, [initialPositions, fittedView])
+  }, [topology, arrangedTopology, initialPositions, fittedView])
 
   const neighbors = useMemo(() => {
     const ids = new Set<string>(selectedId ? [selectedId] : [])

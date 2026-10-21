@@ -5,6 +5,8 @@ import { DEFAULT_MEMORY_GRAPH_COPY, MemoryGraph } from './MemoryGraph'
 import type { MemoryGraphCopy } from './MemoryGraph'
 import type { MemoryNote } from './types'
 
+vi.mock('@hermes/plugin-sdk', () => vi.importActual('@/components/ui/button'))
+
 const copy: MemoryGraphCopy = {
   ...DEFAULT_MEMORY_GRAPH_COPY,
   graphLabel: 'Library map',
@@ -34,7 +36,9 @@ function openList() {
   fireEvent.click(screen.getByText(copy.details))
   const details = screen.getByText(copy.details).closest('details')
 
-  if (!details) {throw new Error('Map list is missing')}
+  if (!details) {
+    throw new Error('Map list is missing')
+  }
 
   return within(details)
 }
@@ -93,6 +97,63 @@ describe('memory graph interactions', () => {
     fireEvent.click(screen.getByRole('button', { name: copy.zoomIn }))
     fireEvent.click(screen.getByRole('button', { name: copy.reset }))
     expect(stageTransform()).toBe(original)
+  })
+
+  it('preserves zoom and dragged nodes when a refresh returns the same connections', () => {
+    const onSelect = vi.fn()
+    const { rerender } = render(<MemoryGraph copy={copy} notes={notes} onSelect={onSelect} selectedId="a" />)
+    const canvas = screen.getByLabelText(copy.canvasLabel)
+    const node = screen.getByRole('button', { name: 'Read Alpha' })
+    const originalPosition = node.getAttribute('transform')
+    Object.defineProperties(canvas, {
+      getScreenCTM: { value: () => ({ inverse: () => ({}) }) },
+      setPointerCapture: { value: vi.fn() },
+      hasPointerCapture: { value: () => false }
+    })
+    vi.stubGlobal(
+      'DOMPoint',
+      class {
+        constructor(
+          public x: number,
+          public y: number
+        ) {}
+        matrixTransform() {
+          return this
+        }
+      }
+    )
+
+    try {
+      fireEvent.click(screen.getByRole('button', { name: copy.zoomIn }))
+      const camera = stageTransform()
+
+      const pointer = (type: string, x: number, y: number) =>
+        Object.assign(new Event(type, { bubbles: true }), {
+          button: 0,
+          pointerId: 1,
+          clientX: x,
+          clientY: y
+        })
+
+      fireEvent(node, pointer('pointerdown', 100, 100))
+      fireEvent(canvas, pointer('pointermove', 170, 140))
+      fireEvent(canvas, pointer('pointerup', 170, 140))
+      const draggedPosition = node.getAttribute('transform')
+      expect(draggedPosition).not.toBe(originalPosition)
+      rerender(
+        <MemoryGraph
+          copy={copy}
+          notes={notes.map(note => ({ ...note, revision: 'refreshed' })).reverse()}
+          onSelect={onSelect}
+          selectedId="a"
+        />
+      )
+      expect(stageTransform()).toBe(camera)
+      expect(screen.getByRole('button', { name: 'Read Alpha' }).getAttribute('transform')).toBe(draggedPosition)
+      expect(onSelect).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('fits a single real note at a readable bounded scale without adding sample notes', () => {

@@ -1,13 +1,26 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { registerMemoryLocales } from './i18n'
 import { MemoryView } from './MemoryView'
 import type { MemoryApi, MemoryNote } from './types'
 
-vi.mock('@/components/chat/compact-markdown', () => ({
-  CompactMarkdown: ({ text }: { text: string }) => <div>{text}</div>
-}))
+vi.mock('@hermes/plugin-sdk', async () => {
+  const button = await vi.importActual('@/components/ui/button')
+  const input = await vi.importActual('@/components/ui/input')
+  const textarea = await vi.importActual('@/components/ui/textarea')
+  const i18n = await vi.importActual('@/i18n/plugin-i18n')
+  const confirmation = await vi.importActual('@/components/ui/confirm-dialog')
+
+  return {
+    ...button,
+    ...input,
+    ...textarea,
+    ...i18n,
+    ...confirmation,
+    CompactMarkdown: ({ text }: { text: string }) => <div>{text}</div>
+  }
+})
 
 const original: MemoryNote = {
   id: 'one',
@@ -18,10 +31,14 @@ const original: MemoryNote = {
 }
 
 let dispose: () => void
-beforeEach(() => {
+beforeEach(async () => {
   sessionStorage.clear()
-  dispose = registerMemoryLocales()
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
+
+  const { registerPluginLocales } = await vi.importActual<{
+    registerPluginLocales: (id: string, bundles: unknown) => () => void
+  }>('@/i18n/plugin-i18n')
+
+  dispose = registerMemoryLocales({ register: bundles => registerPluginLocales('spqr', bundles) })
 })
 afterEach(() => {
   cleanup()
@@ -90,7 +107,21 @@ describe('shared memory editor', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Notes: First' }))
     fireEvent.click(screen.getByRole('button', { name: 'Delete note' }))
     expect(store.delete).not.toHaveBeenCalled()
-    fireEvent.click(screen.getAllByRole('button', { name: 'Delete note' })[1])
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete note' }))
     await waitFor(() => expect(store.delete).toHaveBeenCalledWith({ id: 'one', expectedRevision: 'rev1' }))
+  })
+  it('keeps the draft when discard is cancelled with Escape', async () => {
+    render(<MemoryView api={api()} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Notes: First' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Markdown' }), { target: { value: 'Keep my draft' } })
+    fireEvent.click(screen.getByRole('button', { name: 'New note' }))
+    const dialog = screen.getByRole('dialog')
+    expect(dialog.textContent).toContain('Discard unsaved changes?')
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect((screen.getByRole('textbox', { name: 'Markdown' }) as HTMLTextAreaElement).value).toBe('Keep my draft')
+    fireEvent.click(screen.getByRole('button', { name: 'New note' }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect((screen.getByRole('textbox', { name: 'Markdown' }) as HTMLTextAreaElement).value).toBe(''))
   })
 })

@@ -8,9 +8,7 @@
 
 import { type HermesPlugin, ROUTES_AREA, SIDEBAR_NAV_AREA, STATUSBAR_AREAS, Tip } from '@hermes/plugin-sdk'
 
-import { subscribeRuntimeI18nLocale } from '@/i18n/runtime'
-
-import { memoryTextNow, registerMemoryLocales } from './memory/i18n'
+import { registerMemoryLocales } from './memory/i18n'
 import { MemoryView } from './memory/MemoryView'
 
 function SpqrMarker() {
@@ -27,7 +25,7 @@ const plugin: HermesPlugin = {
   description: 'SPQR additions: agent bridge, all-agent rooms, shared memory.',
   defaultEnabled: true,
   register(ctx) {
-    ctx.onDispose(registerMemoryLocales())
+    registerMemoryLocales(ctx.i18n)
     ctx.register({
       id: 'shared-memory-page',
       area: ROUTES_AREA,
@@ -40,11 +38,11 @@ const plugin: HermesPlugin = {
         id: 'shared-memory-nav',
         area: SIDEBAR_NAV_AREA,
         order: 25,
-        data: { codicon: 'references', label: memoryTextNow('title'), path: '/shared-memory' }
+        data: { codicon: 'references', label: ctx.i18n.t('title'), path: '/shared-memory' }
       })
 
     nav()
-    ctx.onDispose(subscribeRuntimeI18nLocale(nav))
+    ctx.i18n.onLocaleChange(nav)
     ctx.register({
       id: 'marker',
       area: STATUSBAR_AREAS.right,

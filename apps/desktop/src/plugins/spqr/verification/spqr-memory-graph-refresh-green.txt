@@ -1,0 +1,9 @@
+
+ RUN  v4.1.11 /home/jimmy/Projects (jimmy's)/SPQR/shared-memory-work/apps/desktop
+
+
+ Test Files  1 passed (1)
+      Tests  7 passed (7)
+   Start at  11:25:46
+   Duration  1.13s (transform 254ms, setup 181ms, import 275ms, tests 246ms, environment 337ms)
+

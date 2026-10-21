@@ -1,7 +1,6 @@
-import { registerPluginLocales, translatePlugin, usePluginI18n } from '@/i18n/plugin-i18n'
-import { getRuntimeI18nLocale } from '@/i18n/runtime'
+import { type PluginI18n, usePluginI18n } from '@hermes/plugin-sdk'
 
-const namespace = 'spqr-shared-memory'
+const namespace = 'spqr'
 
 const en = {
   title: 'Shared memory',
@@ -442,14 +441,10 @@ const es = {
   noGraph: 'Todavía no hay notas conectadas.'
 } satisfies Record<keyof typeof en, string>
 
-export function registerMemoryLocales(): () => void {
-  return registerPluginLocales(namespace, { en, zh, 'zh-hant': zhHant, ja, ar, ru, fr, de, es })
+export function registerMemoryLocales(i18n: Pick<PluginI18n, 'register'>): () => void {
+  return i18n.register({ en, zh, 'zh-hant': zhHant, ja, ar, ru, fr, de, es })
 }
 
 export function useMemoryText(): (key: string, ...args: unknown[]) => string {
   return usePluginI18n(namespace)
-}
-
-export function memoryTextNow(key: string, ...args: unknown[]): string {
-  return translatePlugin(namespace, getRuntimeI18nLocale(), key, args)
 }

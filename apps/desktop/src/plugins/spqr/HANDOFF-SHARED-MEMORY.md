@@ -1,5 +1,46 @@
 # Shared memory handoff — 2026-10-21
 
+## Continuation verification — 2026-10-21
+
+The lint blocker below is resolved without rule suppression. UI imports now use
+the plugin SDK; localization uses ctx.i18n's registered lifecycle. The only new
+SDK export is CompactMarkdown. Named type imports, title character validation,
+stable notes and refresh cleanup pass scoped lint with zero warnings/errors.
+
+Independent final review found and then verified fixes for two additional P2
+issues: polling/refocus discarded graph arrangement, and confirmations bypassed
+the shell's shared dialog. Graph state now survives unchanged topology across
+cloned/reordered/revision-only refreshes. Discard/delete use SDK ConfirmDialog;
+Escape retains drafts and delete failures remain visible. Initial findings and
+resolution PASS remain in REVIEW-SHARED-MEMORY-FINAL.md.
+
+Final focused suite: 5 files /32 tests PASS, including CLI subprocesses outside
+the sandbox. Original sandbox run's CLI failure is retained separately rather
+than hidden. Renderer and Electron tsc PASS, renderer production build PASS,
+native main/preload bundling PASS, scoped eslint PASS. Updated receipts use
+verification/resume-*. Graph-refresh red/green evidence is retained separately.
+Native bundling must run AFTER Vite build because Vite clears dist.
+
+SHARED-MEMORY.md documents local-agent onboarding, CAS conflicts and deliberate
+lock recovery. A validated reusable skill lives at
+.agents/skills/spqr-shared-memory/SKILL.md. No push, installation, real-library
+migration or automatic authority grant was performed. Installed gateway left
+alone. Full isolated Electron integration passed: registered sidebar route,
+actual preload/native store, UI-created notes matching disk, search, links and
+backlinks, Markdown preview, graph zoom and pointer drag, completed refresh
+preserving arrangement, shared delete confirmation cancel/confirm, and renderer
+reload persistence. Zero renderer pageerrors. The loopback HTTP/WebSocket
+gateway is a test double; no real provider/gateway behavior is claimed.
+See verification/ELECTRON-INTEGRATION.md, electron-integration-result.json, retained executable harness,
+and shared-memory-electron*.png. Window-manager-limited 941x620 split mode
+revealed compressed editor height; minimum stacked row heights and outer
+scrolling repair it. The final narrow-window rerun passed all seven checks with
+zero renderer errors, including editor height/visibility and graph scroll access.
+
+The durable checkout reuses ignored node_modules symlinks to the previous /tmp
+checkout for these checks. Source remains durable; reinstall dependencies at the
+root if that temporary dependency tree is removed.
+
 Jimmy requested pausing for chat compaction/new thread. This is WORK IN PROGRESS, not a release.
 
 ## User intent and canonical target

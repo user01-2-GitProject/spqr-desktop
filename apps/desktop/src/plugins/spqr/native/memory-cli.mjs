@@ -1,4 +1,4 @@
-/** Shared-library CLI: node --experimental-strip-types scripts/shared-memory.ts
+/** Shared-library CLI: node --experimental-strip-types apps/desktop/src/plugins/spqr/native/memory-cli.mjs
  * --directory /absolute/library list|read|search|save|delete [id|query]
  * save/delete accept one bounded JSON object on stdin; save existing notes and
  * delete require expectedRevision from a prior read. Never chooses a library implicitly.

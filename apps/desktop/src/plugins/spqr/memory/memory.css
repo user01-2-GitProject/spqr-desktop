@@ -6,7 +6,7 @@
   padding: 1rem;
   gap: 1rem;
   color: var(--ui-text-primary);
-  background: var(--ui-bg-primary);
+  background: var(--ui-bg-editor);
 }
 .memory-header {
   display: flex;
@@ -177,6 +177,9 @@
   .memory-panes {
     grid-template-columns: 1fr;
     overflow: auto;
+  }
+  [data-mode='split'] .memory-panes {
+    grid-template-rows: minmax(360px, 1fr) minmax(340px, 1fr);
   }
   .memory-map {
     min-height: 300px;

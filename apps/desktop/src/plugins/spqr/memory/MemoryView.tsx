@@ -1,11 +1,7 @@
 import './memory.css'
 
+import { Button, CompactMarkdown, ConfirmDialog, Input, Textarea } from '@hermes/plugin-sdk'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-
-import { CompactMarkdown } from '@/components/chat/compact-markdown'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Textarea } from '@/components/ui/textarea'
 
 import { useMemoryText } from './i18n'
 import { parseLinks, resolveLinks } from './links'
@@ -40,10 +36,11 @@ export function MemoryView({ api = window.hermesDesktop?.sharedMemory }: { api?:
   const [preview, setPreview] = useState(false)
   const [mode, setMode] = useState<'split' | 'notes' | 'graph'>('split')
   const [deleting, setDeleting] = useState(false)
+  const [pendingSelection, setPendingSelection] = useState<Draft | null>(null)
   const [lastSaved, setLastSaved] = useState(false)
   const generation = useRef(0)
   const busy = useRef(false)
-  const notes = library?.notes ?? []
+  const notes = useMemo(() => library?.notes ?? [], [library])
   const selected = notes.find(note => note.id === draft.id)
   const dirty = draft.title !== (selected?.title ?? '') || draft.content !== (selected?.content ?? '')
   const hasDraft = Boolean(draft.id || draft.title || draft.content)
@@ -68,6 +65,7 @@ export function MemoryView({ api = window.hermesDesktop?.sharedMemory }: { api?:
   }, [api])
 
   useEffect(() => {
+    const refreshGeneration = generation
     void refresh()
 
     const focus = () => {
@@ -81,7 +79,7 @@ export function MemoryView({ api = window.hermesDesktop?.sharedMemory }: { api?:
     }, 10_000)
 
     return () => {
-      generation.current++
+      refreshGeneration.current++
       window.removeEventListener('focus', focus)
       window.clearInterval(timer)
     }
@@ -115,16 +113,22 @@ export function MemoryView({ api = window.hermesDesktop?.sharedMemory }: { api?:
   const backlinks = notes.filter(note => graph.edges.some(edge => edge.source === note.id && edge.target === draft.id))
   const outgoing = parseLinks(draft.content)
 
-  const choose = (note?: MemoryNote, title = '') => {
-    if (busy.current || (dirty && !window.confirm(t('discard')))) {return}
-    setDraft(
-      note
-        ? { id: note.id, title: note.title, content: note.content, expectedRevision: note.revision }
-        : { title: title || t('newNote'), content: '' }
-    )
+  const applySelection = (next: Draft) => {
+    setDraft(next)
     setError('')
     setDeleting(false)
     setLastSaved(false)
+  }
+
+  const choose = (note?: MemoryNote, title = '') => {
+    if (busy.current) {return}
+
+    const next = note
+      ? { id: note.id, title: note.title, content: note.content, expectedRevision: note.revision }
+      : { title: title || t('newNote'), content: '' }
+
+    if (dirty) {setPendingSelection(next)}
+    else {applySelection(next)}
   }
 
   const navigateLink = (title: string) => {
@@ -187,6 +191,7 @@ export function MemoryView({ api = window.hermesDesktop?.sharedMemory }: { api?:
       setError('')
     } catch (e) {
       setError(e instanceof Error ? e.message : 'delete_failed')
+      throw e
     } finally {
       busy.current = false
       setSaving(false)
@@ -317,17 +322,6 @@ export function MemoryView({ api = window.hermesDesktop?.sharedMemory }: { api?:
                         </Button>
                       )}
                     </div>
-                    {deleting && (
-                      <div className="memory-delete" role="alert">
-                        <span>{t('confirmDelete')}</span>
-                        <Button disabled={saving} onClick={() => void remove()} variant="destructive">
-                          {t('delete')}
-                        </Button>
-                        <Button onClick={() => setDeleting(false)} variant="ghost">
-                          {t('cancel')}
-                        </Button>
-                      </div>
-                    )}
                     {preview ? (
                       <div className="memory-preview">
                         <CompactMarkdown text={draft.content} />
@@ -397,6 +391,26 @@ export function MemoryView({ api = window.hermesDesktop?.sharedMemory }: { api?:
           </div>
         </div>
       </div>
+      <ConfirmDialog
+        cancelLabel={t('cancel')}
+        confirmLabel={t('delete')}
+        destructive
+        onClose={() => setDeleting(false)}
+        onConfirm={remove}
+        open={deleting}
+        title={t('confirmDelete')}
+      />
+      <ConfirmDialog
+        cancelLabel={t('cancel')}
+        destructive
+        dismissOnConfirm
+        onClose={() => setPendingSelection(null)}
+        onConfirm={() => {
+          if (pendingSelection && !busy.current) {applySelection(pendingSelection)}
+        }}
+        open={pendingSelection !== null}
+        title={t('discard')}
+      />
     </section>
   )
 }
