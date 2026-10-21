@@ -8,9 +8,10 @@ A previous session studied the installed Hermes Desktop app and its open source 
 
 ## State at handoff
 
-- Repo: `~/Projects (jimmy's)/spqr-desktop`, branch `main`. A single initial commit holds everything. There's no remote and nothing is pushed.
+- Repo: `~/Projects (jimmy's)/spqr-desktop`, branch `main`. Pushed to the private GitHub repo https://github.com/user01-2-GitProject/spqr-desktop (`origin`, tracking `main`).
 - The SPQR bridge repo (`~/Projects (jimmy's)/SPQR`) was left exactly as found: Codex's 43 staged files on `codex/principal-v2-design`, plus the unstaged `README.md` edit. Don't touch it from here.
 - `node_modules` is installed. The Electron v37.10.3 binary was unpacked by hand from `~/.cache/electron` (see the `README.md` note). `npm run typecheck` and `npm run build` pass.
+- `gh` note: `~/.local/bin/gh` is a broken mise shim (points at a missing 2.102.0 install). Use `/usr/bin/gh`, which is logged in and is also git's credential helper.
 - Worktrees: none. Open PRs: none. Nothing is running.
 
 ## Done — don't redo
@@ -31,7 +32,6 @@ A previous session studied the installed Hermes Desktop app and its open source 
 
 ## Open questions / pending decisions
 
-- **GitHub remote?** Not created. Options: A: a private GitHub repo, which also enables cloud sessions and attaching it to a claude.ai Project. B: stay local. Needs Jimmy.
 - **What is SPQR Desktop for?** Options:
   - A: a general Hermes client (today's scope).
   - B: SPQR's control surface. Task Caesar (`HERMES_PROFILE=caesar`), and show bridge jobs (`list_agents`, `get_task`, `cancel_task`), per-job scope (Decision 4), and usage stops (Decision 5) from `docs/DECISIONS-V2-JIMMY.md`.
