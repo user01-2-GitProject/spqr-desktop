@@ -99,3 +99,13 @@ Earlier aborted scaffold implementation consists only of our untracked files in 
 SPQR/spqr-desktop: electron/memory.ts, tests/memory.test.ts, src/lib/memory.ts,
 src/features/memory/{MemoryGraph.tsx,links.ts}. They are ported here; clean ONLY these known
 agent-created files after confirming no concurrent user/Claude changes. Do not delete his scaffold.
+
+## Durable-checkout note
+
+The saved checkout is SPQR/shared-memory-work, branch codex/shared-memory-foundation.
+Code commit:7b849ffab3. A fully dissociated clone hit an unavailable blob in the installed
+Hermes partial history; the saved local clone instead copies its own new objects and borrows
+base objects directly from /home/jimmy/.hermes/hermes-agent/.git/objects (NO /tmp dependency).
+Do not remove that installed repository before fetching/repacking the base independently.
+Backup complete feature patch: outer SPQR/docs/shared-memory-WIP.patch; it can be applied to
+Claude's real foundation checkout even if the local alternate disappears. No network push made.
