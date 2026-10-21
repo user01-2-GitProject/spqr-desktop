@@ -4,12 +4,13 @@
 
 ## Summary
 
-A previous session studied the installed Hermes Desktop app and its open source (`~/.hermes/hermes-agent/apps/desktop`). It then built **SPQR Desktop**: an unstyled Electron + React + TypeScript client with the official app's core features, talking to the same `hermes serve` backend over JSON-RPC/WebSocket. Jimmy will design the visual style himself; the code deliberately ships layout-only CSS with `data-part` hooks. It was scaffolded in a scratch folder, briefly placed inside the SPQR bridge repo, then moved to this standalone repo (`~/Projects (jimmy's)/spqr-desktop`) so it can't collide with the bridge's Python code or Codex's v2 branch.
+A previous session studied the installed Hermes Desktop app and its open source (`~/.hermes/hermes-agent/apps/desktop`). It then built **SPQR Desktop**: an unstyled Electron + React + TypeScript client with the official app's core features, talking to the same `hermes serve` backend over JSON-RPC/WebSocket. Jimmy will design the visual style himself; the code deliberately ships layout-only CSS with `data-part` hooks. It was scaffolded in a scratch folder, briefly placed inside the SPQR bridge repo, then given its own standalone repo so it can't collide with the bridge's Python code or Codex's v2 branch. It now sits at `~/Projects (jimmy's)/SPQR/spqr-desktop`: physically inside the SPQR folder so all SPQR work is in one place, but still its own git repo.
 
 ## State at handoff
 
-- Repo: `~/Projects (jimmy's)/spqr-desktop`, branch `main`. Pushed to the private GitHub repo https://github.com/user01-2-GitProject/spqr-desktop (`origin`, tracking `main`).
-- The SPQR bridge repo (`~/Projects (jimmy's)/SPQR`) was left exactly as found: Codex's 43 staged files on `codex/principal-v2-design`, plus the unstaged `README.md` edit. Don't touch it from here.
+- Repo: `~/Projects (jimmy's)/SPQR/spqr-desktop`, branch `main`. Pushed to the private GitHub repo https://github.com/user01-2-GitProject/spqr-desktop (`origin`, tracking `main`).
+- Folder layout: `~/Projects (jimmy's)/SPQR` is the bridge's dev repo. Inside it are two nested, independent repos: `spqr-desktop/` (this one) and `SPQR-bridge/` (the published bridge, `user01-2-GitProject/SPQR-bridge`, moved from `~/SPQR-bridge`). Both are listed in SPQR's local `.git/info/exclude`, not its tracked `.gitignore`, so the bridge repo ignores them. Caesar's Hermes config runs `SPQR/.venv/bin/spqr-bridge`, so don't rename or move the SPQR folder.
+- The SPQR bridge dev repo was left as found: Codex's 43 staged files on `codex/principal-v2-design`, plus the unstaged `README.md` edit. Don't touch it from here.
 - `node_modules` is installed. The Electron v37.10.3 binary was unpacked by hand from `~/.cache/electron` (see the `README.md` note). `npm run typecheck` and `npm run build` pass.
 - `gh` note: `~/.local/bin/gh` is a broken mise shim (points at a missing 2.102.0 install). Use `/usr/bin/gh`, which is logged in and is also git's credential helper.
 - Worktrees: none. Open PRs: none. Nothing is running.
@@ -61,4 +62,4 @@ In order:
   - `src/state/events.ts`: event → timeline mapping
   - `src/state/actions.ts`: all backend calls
   - `electron/main.ts`: backend spawn and lifecycle
-- SPQR bridge context (separate repo, `~/Projects (jimmy's)/SPQR`): `README.md`, `PLAN.md`, `docs/DESIGN-V2.md`, `docs/DECISIONS-V2-JIMMY.md`
+- SPQR bridge context (parent folder `..`, separate repo): `README.md`, `PLAN.md`, `docs/DESIGN-V2.md`, `docs/DECISIONS-V2-JIMMY.md`
