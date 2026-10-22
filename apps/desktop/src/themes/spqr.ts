@@ -26,6 +26,8 @@ export const spqrTheme: DesktopTheme = {
   name: 'spqr',
   label: 'SPQR',
   description: 'Oxblood, imperial red and gold leaf',
+  // Cinzel is the display face (wordmark, headings, numerals); body text keeps the system stack.
+  typography: { fontUrl: 'https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700;900&display=swap' },
   colors: {
     background: '#FBF8F1',
     foreground: P.oxbloodDeep,

@@ -6,6 +6,8 @@
  * Pages: Shared memory (/shared-memory) and Bridge (/bridge).
  */
 
+import './command.css'
+
 import { type HermesPlugin, host, ROUTES_AREA, SIDEBAR_NAV_AREA, STATUSBAR_AREAS, Tip, TITLEBAR_AREAS } from '@hermes/plugin-sdk'
 
 import { BridgeView } from './bridge/BridgeView'
@@ -28,7 +30,12 @@ function SpqrTitlebar({ bridge, memory }: { bridge: string; memory: string }) {
 
   return (
     <div className="flex h-full items-center gap-1 px-2 [-webkit-app-region:no-drag]">
-      <span className="px-1 text-[0.75rem] font-semibold tracking-[0.2em] text-(--ui-text-primary)">SPQR</span>
+      <span
+        className="px-1 text-[0.8125rem] font-bold tracking-[0.2em] text-(--ui-text-primary)"
+        data-slot="spqr_titlebar_mark"
+      >
+        SPQR
+      </span>
       <button className={link} onClick={() => host.navigate('/bridge')} type="button">
         {bridge}
       </button>
