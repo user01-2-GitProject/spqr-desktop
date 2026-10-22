@@ -192,6 +192,7 @@ import { SidebarSessionsSection, VIRTUALIZE_THRESHOLD } from './sessions-section
 import { CONTEXT_SPLIT_KIT, SplitSubmenu } from './split-submenu'
 import { useEnteredProjectSessions } from './use-entered-project-sessions'
 import { useServerSessionSearch } from './use-server-session-search'
+import { $hermesConnected, HERMES_ONLY_NAV } from '@/store/spqr-engine'
 
 // Non-session groups (messaging platforms) stay compact: show a few rows up
 // front, reveal more in larger steps on demand. Keeps a busy platform from
@@ -448,9 +449,17 @@ export function ChatSidebar({
   // disposes its contribution and the rows come straight back.
   const navPrefs = useContributions(SIDEBAR_NAV_PREFS_AREA)
 
+  const hermesConnected = useStore($hermesConnected)
+
   const navItems = useMemo(
-    () => applySidebarNavPrefs([...SIDEBAR_NAV, ...contributedNav].filter(shownInMode(interfaceMode)), navPrefs),
-    [contributedNav, interfaceMode, navPrefs]
+    () =>
+      applySidebarNavPrefs(
+        [...SIDEBAR_NAV, ...contributedNav]
+          .filter(shownInMode(interfaceMode))
+          .filter(item => hermesConnected || !HERMES_ONLY_NAV.has(item.id)),
+        navPrefs
+      ),
+    [contributedNav, hermesConnected, interfaceMode, navPrefs]
   )
 
   const panesFlipped = useStore($panesFlipped)

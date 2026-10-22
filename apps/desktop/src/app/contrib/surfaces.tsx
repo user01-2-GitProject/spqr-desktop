@@ -32,6 +32,7 @@ import { StatusbarControls } from '../shell/statusbar-controls'
 import { latestChatActions, latestSidebarActions } from './latest-actions'
 import { setStatusbarItemGroup, useStatusbarContributions } from './panes'
 import type { SidebarActions, WiringActions } from './types'
+import { HermesOnly } from '@/components/spqr/hermes-only'
 
 // Same lazy-view split as DesktopController — pages load on demand. The
 // full-page views the workspace route table mounts live here; overlay views
@@ -188,9 +189,30 @@ export const ChatRoutesSurface = memo(function ChatRoutesSurface({
     <Routes>
       <Route element={chatView} index />
       <Route element={chatView} path=":sessionId" />
-      <Route element={page(<CapabilitiesView setStatusbarItemGroup={setStatusbarItemGroup} />)} path="capabilities" />
-      <Route element={page(<MessagingView setStatusbarItemGroup={setStatusbarItemGroup} />)} path="messaging" />
-      <Route element={page(<ArtifactsView setStatusbarItemGroup={setStatusbarItemGroup} />)} path="artifacts" />
+      <Route
+        element={page(
+          <HermesOnly what="Capabilities">
+            <CapabilitiesView setStatusbarItemGroup={setStatusbarItemGroup} />
+          </HermesOnly>
+        )}
+        path="capabilities"
+      />
+      <Route
+        element={page(
+          <HermesOnly what="Messaging">
+            <MessagingView setStatusbarItemGroup={setStatusbarItemGroup} />
+          </HermesOnly>
+        )}
+        path="messaging"
+      />
+      <Route
+        element={page(
+          <HermesOnly what="Artifacts">
+            <ArtifactsView setStatusbarItemGroup={setStatusbarItemGroup} />
+          </HermesOnly>
+        )}
+        path="artifacts"
+      />
       <Route element={null} path="agents" />
       <Route element={null} path="command-center" />
       <Route element={null} path="cron" />

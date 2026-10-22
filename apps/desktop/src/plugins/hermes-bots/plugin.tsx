@@ -26,6 +26,8 @@ import {
 } from '@hermes/plugin-sdk'
 import type { ChatEmptyProps, PluginContext, ProfileGroupRoute } from '@hermes/plugin-sdk'
 
+import { HermesOnly } from '@/components/spqr/hermes-only'
+
 import { startFaceClock, stopFaceClock } from './avatar'
 import {
   $botChatFocused,
@@ -480,7 +482,12 @@ export default {
           enforce: true
         }
       },
-      render: () => <BotsPane />
+      // SPQR: the Bots tab always stays; it is inactive unless Hermes (a bot-making agent) is connected.
+      render: () => (
+        <HermesOnly what="Bots">
+          <BotsPane />
+        </HermesOnly>
+      )
     })
 
     // Routines — its OWN tiling pane splitting the workspace's right edge
