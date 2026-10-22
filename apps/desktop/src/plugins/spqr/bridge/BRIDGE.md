@@ -21,7 +21,7 @@ the bridge lock in standalone mode. The desktop never reads token contents; the 
 Settings (environment, both optional):
 
 - `SPQR_CONFIG_DIR`: default `~/.config/spqr`
-- `SPQR_REPO`: the SPQR folder holding `scripts/spqr-v2`, default `~/Projects/SPQR`
+- `SPQR_REPO`: the SPQR folder holding `scripts/spqr-v2`, default `~/Projects/SPQR/bridge`
 
 The bridge has no "list jobs" tool, so the page remembers the jobs it started in
 `<userData>/spqr-bridge/jobs.json` (mode 0600, last 200). Agent output is shown as plain text.

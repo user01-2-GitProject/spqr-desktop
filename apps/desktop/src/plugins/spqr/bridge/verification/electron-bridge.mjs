@@ -85,7 +85,7 @@ Object.assign(env, {
   HERMES_DESKTOP_SKIP_PROTOCOL_REGISTRATION: '1',
   // The real bridge: the sandboxed HOME must not hide jimmy's slots or the daemon socket.
   SPQR_CONFIG_DIR: path.join(os.homedir(), '.config', 'spqr'),
-  SPQR_REPO: process.env.SPQR_REPO || path.join(os.homedir(), 'Projects', 'SPQR')
+  SPQR_REPO: process.env.SPQR_REPO || path.join(os.homedir(), 'Projects', 'SPQR', 'bridge')
 })
 const FROM = process.env.SPQR_TEST_SLOT || 'caesar'
 // The bridge caps rounds and stops repeats per principal + agent + workspace each hour, so every
