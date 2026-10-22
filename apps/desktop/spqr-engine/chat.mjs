@@ -1,0 +1,280 @@
+// Chat sessions for the SPQR engine: the app's chat screen talks Hermes' session protocol
+// (session.create, prompt.submit, then message.* events); this routes each turn to the
+// current Brain agent instead.
+
+import { execFileSync } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
+
+import * as opencode from './brains/opencode.mjs'
+
+const BRAINS = { opencode }
+
+export const brain = BRAINS[process.env.SPQR_BRAIN || 'opencode'] || opencode
+
+const sessions = new Map()
+let rowCounter = 0
+
+function gitBranch(dir) {
+  try {
+    return execFileSync('git', ['-C', dir, 'rev-parse', '--abbrev-ref', 'HEAD'], {
+      encoding: 'utf8',
+      timeout: 2000,
+      stdio: ['ignore', 'pipe', 'ignore']
+    }).trim()
+  } catch {
+    return null
+  }
+}
+
+function storedId() {
+  const d = new Date()
+  const p = n => String(n).padStart(2, '0')
+
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}_${randomBytes(3).toString('hex')}`
+}
+
+function sessionInfo(s) {
+  return {
+    model: s.model,
+    provider: brain.id,
+    reasoning_effort: '',
+    reasoning_effort_wire: '',
+    service_tier: '',
+    fast: false,
+    yolo: false,
+    approval_mode: 'off',
+    tools: {},
+    skills: {},
+    cwd: s.cwd,
+    branch: gitBranch(s.cwd),
+    project: null,
+    profile_name: 'default'
+  }
+}
+
+function summary(s) {
+  const last = s.messages.at(-1)
+
+  return {
+    current: false,
+    id: s.id,
+    last_active: s.lastActive,
+    message_count: s.messages.length,
+    model: s.model,
+    preview: last ? last.content.slice(0, 120) : '',
+    session_key: s.stored,
+    started_at: s.started,
+    status: s.running ? 'running' : 'idle',
+    title: s.title
+  }
+}
+
+export function modelOptions() {
+  return {
+    providers: [
+      {
+        slug: brain.id,
+        name: brain.label,
+        is_current: true,
+        is_user_defined: false,
+        models: brain.models(),
+        total_models: brain.models().length,
+        source: 'spqr',
+        authenticated: true,
+        capabilities: Object.fromEntries(brain.models().map(m => [m, { fast: false, reasoning: false }])),
+        featured_models: []
+      }
+    ],
+    model: brain.models()[0],
+    provider: brain.id
+  }
+}
+
+export function modelInfo() {
+  return {
+    model: brain.models()[0],
+    provider: brain.id,
+    auto_context_length: 0,
+    config_context_length: 0,
+    effective_context_length: 0,
+    capabilities: {}
+  }
+}
+
+export function chatRpc({ broadcast, defaultCwd }) {
+  let seq = 0
+  const event = (type, sessionId, payload = {}) =>
+    broadcast({ jsonrpc: '2.0', method: 'event', params: { type, session_id: sessionId, payload, seq: ++seq } })
+
+  async function runTurn(s, text) {
+    s.running = true
+    s.lastActive = Date.now() / 1000
+    const userRow = ++rowCounter
+
+    s.messages.push({ role: 'user', content: text, row: userRow, at: Date.now() / 1000 })
+    event('sessions.changed', '')
+    event('message.start', s.id)
+
+    try {
+      const result = await brain.run({
+        text,
+        cwd: s.cwd,
+        model: s.model,
+        resume: s.resume,
+        onText: piece => event('message.delta', s.id, { text: piece })
+      })
+
+      s.resume = result.resume
+      const answerRow = ++rowCounter
+
+      s.messages.push({ role: 'assistant', content: result.text, row: answerRow, at: Date.now() / 1000 })
+      event('message.complete', s.id, {
+        text: result.text,
+        usage: {
+          model: s.model,
+          input: result.usage.input,
+          output: result.usage.output,
+          reasoning: result.usage.reasoning,
+          prompt: result.usage.input,
+          completion: result.usage.output,
+          total: result.usage.total,
+          calls: 1,
+          compressions: 0,
+          active_subagents: 0
+        },
+        status: 'complete',
+        persisted_turn: {
+          row_ids: [userRow, answerRow],
+          complete: true,
+          user_row_id: userRow,
+          user_row_ids: [userRow],
+          final_assistant_row_id: answerRow
+        }
+      })
+    } catch (error) {
+      const message = `${brain.label} could not answer: ${error?.message || error}`
+
+      s.messages.push({ role: 'assistant', content: message, row: ++rowCounter, at: Date.now() / 1000 })
+      event('error', s.id, { message })
+      event('message.complete', s.id, { text: message, status: 'error' })
+    } finally {
+      s.running = false
+      s.lastActive = Date.now() / 1000
+      event('session.info', s.id, sessionInfo(s))
+      event('sessions.changed', '')
+    }
+  }
+
+  return {
+    'session.create': params => {
+      const id = randomBytes(4).toString('hex')
+      const s = {
+        id,
+        stored: storedId(),
+        cwd: params.cwd || defaultCwd,
+        model: brain.models()[0],
+        title: '',
+        messages: [],
+        resume: null,
+        running: false,
+        started: Date.now() / 1000,
+        lastActive: Date.now() / 1000
+      }
+
+      sessions.set(id, s)
+
+      return {
+        session_id: id,
+        stored_session_id: s.stored,
+        message_count: 0,
+        messages: [],
+        info: { ...sessionInfo(s), lazy: true, desktop_contract: 8 }
+      }
+    },
+
+    'prompt.submit': params => {
+      // This app version first tries a newer form of the request (with submission_id),
+      // then falls back to the plain one when the backend refuses it, as Hermes 0.22 does.
+      if (params.submission_id !== undefined) {
+        const error = new Error('invalid params for prompt.submit: submission_id: Extra inputs are not permitted')
+
+        error.code = 4000
+        throw error
+      }
+
+      const s = sessions.get(params.session_id)
+
+      if (!s) {
+        throw new Error('unknown session')
+      }
+
+      if (s.running) {
+        throw new Error(`${brain.label} is still answering the previous message`)
+      }
+
+      const text = String(params.text || '').trim()
+
+      if (!s.title) {
+        s.title = text.slice(0, 60)
+      }
+
+      // Answer the request first, then start streaming events, like Hermes does.
+      setTimeout(() => void runTurn(s, text), 20)
+
+      return { status: 'streaming', user_row_id: rowCounter + 1 }
+    },
+
+    'session.active_list': () => ({ sessions: [...sessions.values()].map(summary) }),
+    'model.options': () => modelOptions(),
+    'subagent.list': () => ({ subagents: [], delegations: [] }),
+    'process.list': () => ({ processes: [] }),
+    'session.control.read': () => ({ control: { goal: null, loop: null, heartbeat: null, revision: '', updated_at: 0 } }),
+    'approval.pending': () => ({ approvals: [] }),
+    'commands.catalog': () => ({ pairs: [] }),
+    'complete.path': () => ({ items: [] }),
+    'projects.list': () => ({ projects: [], active_id: null }),
+    'gateway.ping': () => ({ ok: true }),
+    'wake.start': () => ({ listening: false, available: false })
+  }
+}
+
+// Transcript reads the chat screen makes over REST (GET /api/sessions/<stored id>/...).
+export function sessionRest(pathname) {
+  const m = pathname.match(/^\/api\/sessions\/([^/]+)\/(messages|timeline)$/)
+
+  if (!m) {
+    return undefined
+  }
+
+  const s = [...sessions.values()].find(x => x.stored === m[1])
+
+  if (!s) {
+    return null
+  }
+
+  const page = n => ({ limit: 500, after_row_id: 0, returned: n, total: n, has_more: false, next_cursor: null })
+
+  if (m[2] === 'timeline') {
+    const entries = s.messages
+      .filter(x => x.role === 'user')
+      .map(x => ({ row_id: x.row, preview: x.content.slice(0, 120), timestamp: x.at }))
+
+    return { session_id: s.stored, profile: 'default', entries, pagination: page(entries.length) }
+  }
+
+  const messages = s.messages.map(x => ({
+    id: x.row,
+    session_id: s.stored,
+    role: x.role,
+    content: x.content,
+    tool_call_id: null,
+    tool_calls: null,
+    tool_name: null,
+    timestamp: x.at,
+    token_count: null,
+    finish_reason: x.role === 'assistant' ? 'stop' : null,
+    reasoning: null
+  }))
+
+  return { session_id: s.stored, profile: 'default', messages, pagination: page(messages.length) }
+}

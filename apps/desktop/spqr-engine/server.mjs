@@ -20,6 +20,8 @@ import { randomUUID } from 'node:crypto'
 
 import { WebSocketServer } from 'ws'
 
+import { chatRpc, modelInfo, modelOptions, sessionRest } from './chat.mjs'
+
 const here = path.dirname(fileURLToPath(import.meta.url))
 const arg = name => {
   const i = process.argv.indexOf(`--${name}`)
@@ -61,8 +63,8 @@ const GET = {
   '/api/config/defaults': () => fixture('config_defaults'),
   '/api/cron/jobs': () => fixture('cron_jobs'),
   '/api/fs/default-cwd': () => ({ cwd: CWD, branch: gitBranch(CWD) }),
-  '/api/model/info': () => fixture('model_info'),
-  '/api/model/options': () => fixture('model_options'),
+  '/api/model/info': () => modelInfo(),
+  '/api/model/options': () => modelOptions(),
   '/api/profiles': () => fixture('profiles'),
   '/api/profiles/active': () => fixture('profiles_active'),
   '/api/profiles/sessions': () => fixture('profiles_sessions'),
@@ -129,6 +131,31 @@ const server = http.createServer((req, res) => {
     }
   }
 
+  if (req.method === 'GET') {
+    const session = sessionRest(url.pathname)
+
+    if (session === null) {
+      return send(res, 404, { detail: 'Session not found' })
+    }
+
+    if (session) {
+      return send(res, 200, session)
+    }
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/git/review/rev-parse') {
+    let sha = null
+
+    try {
+      sha = execFileSync('git', ['-C', url.searchParams.get('path') || CWD, 'rev-parse', url.searchParams.get('ref') || 'HEAD'], {
+        encoding: 'utf8', timeout: 2000, stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+    } catch {
+      // not a repository
+    }
+
+    return send(res, 200, { sha })
+  }
+
   noteUnknown(`${req.method} ${url.pathname}`)
   send(res, 404, { detail: 'Not available in SPQR (needs Hermes connected)' })
 })
@@ -152,7 +179,6 @@ const RPC = {
   'wake.status': () => ({ listening: false, owned_by_caller: false, owner_surface: null, phrase: '', provider: null,
     configured_surface: 'auto', input_device: { selector: null, error: null }, available: false, hint: '', enabled: false,
     audio_silent: false, capture: 'local', local_input_available: false, sample_rate: 16000, frame_length: 1280 }),
-  'session.active_list': () => ({ sessions: [] }),
   'shared_metrics.status': () => ({ enabled: false, send: false, decided: true, reask: false }),
   'shared_metrics.startup_latency': () => ({ ok: true }),
   // SPQR sends no server-to-client requests (approvals, clarify, ...) yet.
@@ -185,6 +211,18 @@ function armIdleExit() {
 }
 
 armIdleExit()
+
+const broadcast = msg => {
+  const data = JSON.stringify(msg)
+
+  for (const client of wss.clients) {
+    if (client.readyState === 1) {
+      client.send(data)
+    }
+  }
+}
+
+Object.assign(RPC, chatRpc({ broadcast, defaultCwd: CWD }))
 
 wss.on('connection', ws => {
   clearTimeout(idleTimer)
@@ -224,7 +262,7 @@ wss.on('connection', ws => {
       .then(() => handler(msg.params || {}, ws))
       .then(
         result => ws.send(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result })),
-        error => ws.send(JSON.stringify({ jsonrpc: '2.0', id: msg.id, error: { code: -32603, message: String(error?.message || error) } }))
+        error => ws.send(JSON.stringify({ jsonrpc: '2.0', id: msg.id, error: { code: error?.code ?? -32603, message: String(error?.message || error) } }))
       )
   })
 })
