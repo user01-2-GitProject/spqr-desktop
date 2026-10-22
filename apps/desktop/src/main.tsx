@@ -52,6 +52,12 @@ if (import.meta.env.MODE !== 'production' || import.meta.env.VITE_PERF_PROBE ===
 
 const winParam = new URLSearchParams(window.location.search).get('win')
 
+// SPQR: the Bridge is the home screen. A main window that opens on the bare root
+// (no session or page in the hash) lands on the Bridge; New chat still works after.
+if (!winParam && (window.location.hash === '' || window.location.hash === '#' || window.location.hash === '#/')) {
+  window.location.hash = '#/bridge'
+}
+
 if (winParam === 'hud') {
   document.title = 'Hermes HUD'
 }
