@@ -1,7 +1,7 @@
 /** Bridge page, real Electron, live spqr-bridge daemon. Run from the repository root after the
  * renderer build and native bundle. The Hermes gateway is the same loopback test double as the
  * shared-memory harness; the SPQR bridge is NOT a double: it uses ~/.config/spqr and the running
- * daemon, and delegates one tiny read-only task (caesar -> claude) to prove the round trip.
+ * daemon, and delegates one tiny read-only task (SPQR_TEST_SLOT -> SPQR_TEST_AGENT, default caesar -> claude) to prove the round trip.
  */
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -87,6 +87,8 @@ Object.assign(env, {
   SPQR_CONFIG_DIR: path.join(os.homedir(), '.config', 'spqr'),
   SPQR_REPO: process.env.SPQR_REPO || path.join(os.homedir(), "Projects (jimmy's)", 'SPQR')
 })
+const FROM = process.env.SPQR_TEST_SLOT || 'caesar'
+const TO = process.env.SPQR_TEST_AGENT || 'claude'
 let app
 let page
 try {
@@ -98,7 +100,7 @@ try {
   const status = await page.evaluate(() => globalThis.window.hermesDesktop.spqrBridge.status())
   assert.equal(status.daemonRunning, true, 'spqr-bridge daemon must be running')
   assert.equal(status.scriptFound, true)
-  assert.ok(status.slots.includes('caesar'))
+  assert.ok(status.slots.includes(FROM))
   checks.push(`Real preload reaches native bridge IPC; slots: ${status.slots.join(', ')}`)
 
   await page.getByText('Bridge', { exact: true }).first().click()
@@ -111,13 +113,13 @@ try {
   await page.screenshot({ path: path.join(here, 'bridge-electron.png') })
 
   const form = page.getByRole('region', { name: 'Delegate', exact: true })
-  await form.getByLabel('From slot').selectOption('caesar')
-  await expect(form.getByLabel('To agent')).toHaveValue('claude')
+  await form.getByLabel('From slot').selectOption(FROM)
+  await form.getByLabel('To agent').selectOption(TO)
   await form.getByPlaceholder('Bounded instructions for the agent').fill('Reply with exactly the word pong. Do not read or change any files.')
   await form.getByRole('button', { name: 'Start task', exact: true }).click()
   const jobs = page.getByRole('region', { name: 'Jobs', exact: true })
-  await expect(jobs.locator('.bridge-route').first()).toHaveText('caesar → claude', { timeout: 30000 })
-  checks.push('Delegated caesar -> claude read-only through the UI; job listed')
+  await expect(jobs.locator('.bridge-route').first()).toHaveText(`${FROM} → ${TO}`, { timeout: 30000 })
+  checks.push(`Delegated ${FROM} -> ${TO} read-only through the UI; job listed`)
   await expect(jobs.locator('.bridge-state').first()).toHaveText(/succeeded|failed|timed_out|cancelled|usage_exhausted/, { timeout: 300000 })
   const final = await jobs.locator('.bridge-state').first().textContent()
   await jobs.locator('.bridge-job').first().click()
@@ -125,7 +127,7 @@ try {
   await expect(detail).toBeVisible()
   const text = await detail.locator('pre').first().textContent()
   checks.push(`Job reached ${final}; detail shows: ${JSON.stringify((text || '').slice(0, 120))}`)
-  await page.screenshot({ path: path.join(here, 'bridge-electron-result.png') })
+  await page.screenshot({ path: path.join(here, `bridge-electron-${FROM}-${TO}.png`) })
   assert.equal(final, 'succeeded')
   assert.match(text || '', /pong/i)
   assert.deepEqual(faults, [])

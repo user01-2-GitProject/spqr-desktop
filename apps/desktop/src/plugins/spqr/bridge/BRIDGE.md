@@ -35,14 +35,17 @@ The bridge has no "list jobs" tool, so the page remembers the jobs it started in
 ```sh
 cd apps/desktop
 npx vitest run electron/spqr-bridge-service.test.ts src/plugins/spqr/
-# live, real Electron + running daemon; delegates one read-only "pong" task caesar -> claude:
+# live, real Electron + running daemon; delegates one read-only "pong" task (see below):
 node src/plugins/spqr/bridge/verification/electron-bridge.mjs   # from the repo root, after a build
 ```
 
 ## Last live run (2026-10-22)
 
-Page, IPC and all five slots worked against the running daemon, and a caesar → claude read-only task
-was delegated from the UI and polled to a final state (`verification/`). The job itself failed on the
-agent side: the daemon's `claude` CLI reported "OAuth session expired and could not be refreshed"
-(the bridge surfaces this as `exit 1: backend_error: success`). Re-login `claude` for the daemon's
-user, then rerun the harness. Strings are English only for now; other locales fall back to English.
+Real Electron against the running daemon (`verification/`):
+
+- codex → omp: delegated from the UI, **succeeded**, result `pong` (`bridge-electron-codex-omp.png`).
+- caesar → claude: delegated and tracked, but the agent **failed**: the daemon's `claude` login expired
+  ("OAuth session expired and could not be refreshed"). Re-login `claude`, then rerun the harness.
+
+Rerun: `SPQR_TEST_SLOT=codex SPQR_TEST_AGENT=omp node .../electron-bridge.mjs` (defaults caesar → claude).
+Strings are English only for now; other locales fall back to English.
