@@ -10,6 +10,7 @@ import { type HermesPlugin, host, ROUTES_AREA, SIDEBAR_NAV_AREA, STATUSBAR_AREAS
 
 import { BridgeView } from './bridge/BridgeView'
 import { registerBridgeLocales } from './bridge/i18n'
+import { CommandPane } from './CommandPane'
 import { registerMemoryLocales } from './memory/i18n'
 import { MemoryView } from './memory/MemoryView'
 
@@ -45,6 +46,20 @@ const plugin: HermesPlugin = {
   defaultEnabled: true,
   register(ctx) {
     registerMemoryLocales(ctx.i18n)
+    // SPQR's left column, as a tab beside SESSIONS | BOTS in the sessions zone.
+    ctx.register({
+      id: 'command',
+      area: 'panes',
+      title: 'SPQR',
+      data: {
+        placement: 'left',
+        width: '300px',
+        collapsible: true,
+        hideOnly: true,
+        dock: { pane: 'sessions', pos: 'center', enforce: true }
+      },
+      render: () => <CommandPane />
+    })
     ctx.register({
       id: 'shared-memory-page',
       area: ROUTES_AREA,
