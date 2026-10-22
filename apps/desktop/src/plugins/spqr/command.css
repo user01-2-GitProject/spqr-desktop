@@ -2,8 +2,11 @@
   --spqr-display: 'Cinzel', Georgia, serif;
 }
 
-/* SPQR display face: the empty-chat wordmark and the SPQR titlebar mark. */
+/* SPQR display face: the empty-chat wordmark, the titlebar mark and headers. */
 p.wordmark,
+h1,
+h2,
+h3,
 [data-slot='spqr_titlebar_mark'] {
   font-family: var(--spqr-display);
 }
