@@ -4,11 +4,35 @@ import { Button, Input, Textarea } from '@hermes/plugin-sdk'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { useBridgeText } from './i18n'
-import type { BridgeAgents, BridgeApi, BridgeStatus, BridgeTask, StoredJob } from './types'
+import type { BridgeAgent, BridgeAgents, BridgeApi, BridgeStatus, BridgeTask, StoredJob } from './types'
 
 const POLL_MS = 4000
+// Window-local presentation choice (which slot is the Brain, who fills the Body); not bridge authority.
+const LAYOUT_KEY = 'spqr-bridge:hierarchy:v1'
 
-type SlotState = { agents?: BridgeAgents; error?: string }
+type Layout = { brain: string; body: string[] }
+
+function loadLayout(): Layout | null {
+  try {
+    const value = JSON.parse(localStorage.getItem(LAYOUT_KEY) || 'null')
+
+    if (value && typeof value.brain === 'string' && Array.isArray(value.body)) {
+      return { brain: value.brain, body: value.body.filter((id: unknown) => typeof id === 'string') }
+    }
+  } catch {
+    /* Storage can be unavailable; the page works without a remembered layout. */
+  }
+
+  return null
+}
+
+function saveLayout(layout: Layout) {
+  try {
+    localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout))
+  } catch {
+    /* Remembering the layout is a convenience only. */
+  }
+}
 
 function message(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error)
@@ -27,21 +51,50 @@ function age(ms: number): string {
   return `${Math.round(s / 3600)}h ago`
 }
 
-/** One page for the whole bridge: slot health, delegation, and the jobs started from here. */
+/** Placeholder bust for the Brain until there is real art. */
+function Bust() {
+  return (
+    <svg aria-hidden="true" className="bridge-bust" viewBox="0 0 64 64">
+      <circle cx="32" cy="22" fill="currentColor" r="12" />
+      <path d="M10 60c0-13 10-22 22-22s22 9 22 22z" fill="currentColor" />
+    </svg>
+  )
+}
+
+/** Default Body: every agent the Brain may task, ready ones first. */
+function defaultBody(agents: BridgeAgent[]): string[] {
+  return [...agents].sort((a, b) => Number(b.enabled) - Number(a.enabled)).map(agent => agent.id)
+}
+
+/** One window for the bridge: the Brain on top, its Body underneath, tasks and jobs below. */
 export function BridgeView({ api = window.hermesDesktop?.spqrBridge }: { api?: BridgeApi } = {}) {
   const t = useBridgeText()
   const [status, setStatus] = useState<BridgeStatus | null>(null)
-  const [slots, setSlots] = useState<Record<string, SlotState>>({})
+  const [agentsBySlot, setAgentsBySlot] = useState<Record<string, { agents?: BridgeAgents; error?: string }>>({})
   const [jobs, setJobs] = useState<StoredJob[]>([])
   const [error, setError] = useState('')
-  const [from, setFrom] = useState('')
-  const [to, setTo] = useState('')
+  const [layout, setLayout] = useState<Layout>(() => loadLayout() ?? { brain: '', body: [] })
+  const [active, setActive] = useState<number | null>(null)
   const [task, setTask] = useState('')
   const [workspace, setWorkspace] = useState('')
   const [grant, setGrant] = useState('')
   const [write, setWrite] = useState(false)
   const [starting, setStarting] = useState(false)
   const [open, setOpen] = useState<{ job: StoredJob; view?: BridgeTask; error?: string } | null>(null)
+
+  const loadAgents = useCallback(
+    async (slot: string) => {
+      if (!api || !slot) {return}
+
+      try {
+        const agents = await api.agents(slot)
+        setAgentsBySlot(prev => ({ ...prev, [slot]: { agents } }))
+      } catch (e) {
+        setAgentsBySlot(prev => ({ ...prev, [slot]: { error: message(e) } }))
+      }
+    },
+    [api]
+  )
 
   const refresh = useCallback(async () => {
     if (!api) {return}
@@ -52,18 +105,8 @@ export function BridgeView({ api = window.hermesDesktop?.spqrBridge }: { api?: B
       setJobs(await api.jobs())
       setError('')
       setWorkspace(current => current || `${next.repo}/workspaces`)
-      setFrom(current => (current && next.slots.includes(current) ? current : (next.slots[0] ?? '')))
-
-      if (!next.daemonRunning || !next.scriptFound) {return}
-      await Promise.all(
-        next.slots.map(async slot => {
-          try {
-            const agents = await api.agents(slot)
-            setSlots(prev => ({ ...prev, [slot]: { agents } }))
-          } catch (e) {
-            setSlots(prev => ({ ...prev, [slot]: { error: message(e) } }))
-          }
-        })
+      setLayout(current =>
+        current.brain && next.slots.includes(current.brain) ? current : { brain: next.slots[0] ?? '', body: [] }
       )
     } catch (e) {
       setError(message(e))
@@ -73,6 +116,32 @@ export function BridgeView({ api = window.hermesDesktop?.spqrBridge }: { api?: B
   useEffect(() => {
     void refresh()
   }, [refresh])
+
+  const ready = Boolean(status?.daemonRunning && status.scriptFound)
+
+  useEffect(() => {
+    if (ready && layout.brain) {void loadAgents(layout.brain)}
+  }, [ready, layout.brain, loadAgents])
+
+  const brainAgents = useMemo(() => agentsBySlot[layout.brain]?.agents?.agents ?? [], [agentsBySlot, layout.brain])
+
+  // A fresh Brain (or one whose allowed agents changed) gets its whole allowed set as the Body.
+  useEffect(() => {
+    if (!brainAgents.length) {return}
+    const allowed = new Set(brainAgents.map(agent => agent.id))
+
+    setLayout(current => {
+      const kept = current.body.filter(id => allowed.has(id))
+
+      if (kept.length && kept.length === current.body.length) {return current}
+
+      return { ...current, body: kept.length ? kept : defaultBody(brainAgents) }
+    })
+  }, [brainAgents])
+
+  useEffect(() => {
+    if (layout.brain) {saveLayout(layout)}
+  }, [layout])
 
   // Keep running jobs fresh without hammering the daemon: one pass at a time.
   useEffect(() => {
@@ -104,23 +173,37 @@ export function BridgeView({ api = window.hermesDesktop?.spqrBridge }: { api?: B
     }
   }, [api, jobs])
 
-  const fromAgents = useMemo(() => slots[from]?.agents?.agents ?? [], [slots, from])
+  const setBrain = (brain: string) => {
+    setActive(null)
+    setLayout({ brain, body: [] })
+  }
 
-  useEffect(() => {
-    if (!fromAgents.some(agent => agent.id === to)) {
-      setTo(fromAgents.find(agent => agent.enabled)?.id ?? fromAgents[0]?.id ?? '')
-    }
-  }, [fromAgents, to])
+  const setMember = (index: number, id: string) =>
+    setLayout(current => ({ ...current, body: current.body.map((value, i) => (i === index ? id : value)) }))
+
+  const addMember = () => {
+    const unused = brainAgents.find(agent => !layout.body.includes(agent.id)) ?? brainAgents[0]
+
+    if (unused) {setLayout(current => ({ ...current, body: [...current.body, unused.id] }))}
+  }
+
+  const removeMember = (index: number) => {
+    setActive(current => (current === index ? null : current !== null && current > index ? current - 1 : current))
+    setLayout(current => ({ ...current, body: current.body.filter((_, i) => i !== index) }))
+  }
+
+  const target = active !== null ? layout.body[active] : undefined
+  const targetAgent = brainAgents.find(agent => agent.id === target)
 
   const start = async () => {
-    if (!api || !from || !to || !task.trim()) {return}
+    if (!api || !layout.brain || !target || !task.trim()) {return}
     setStarting(true)
     setError('')
 
     try {
       await api.start({
-        slot: from,
-        agent_id: to,
+        slot: layout.brain,
+        agent_id: target,
         task: task.trim(),
         workspace: workspace.trim(),
         grant_id: grant.trim() || undefined,
@@ -157,6 +240,8 @@ export function BridgeView({ api = window.hermesDesktop?.spqrBridge }: { api?: B
 
   if (!api) {return <div className="spqr-bridge">{t('daemonDown')}</div>}
 
+  const brainState = agentsBySlot[layout.brain]
+
   return (
     <div className="spqr-bridge">
       <header className="bridge-header">
@@ -169,7 +254,7 @@ export function BridgeView({ api = window.hermesDesktop?.spqrBridge }: { api?: B
             {status.daemonRunning ? t('daemonUp') : t('daemonDown')}
           </span>
         )}
-        <Button onClick={() => void refresh()} size="sm" variant="outline">
+        <Button onClick={() => void refresh().then(() => loadAgents(layout.brain))} size="sm" variant="outline">
           {t('refresh')}
         </Button>
       </header>
@@ -186,43 +271,12 @@ export function BridgeView({ api = window.hermesDesktop?.spqrBridge }: { api?: B
         </p>
       )}
 
-      <section aria-label={t('slots')} className="bridge-slots">
-        {status?.slots.map(slot => {
-          const state = slots[slot]
-
-          return (
-            <article className="bridge-slot" key={slot}>
-              <h2>{slot}</h2>
-              {!state && status.daemonRunning && <p className="bridge-muted">{t('loading')}</p>}
-              {state?.error && <p className="bridge-error">{state.error}</p>}
-              {state?.agents && (
-                <>
-                  <p className="bridge-muted">{t('canTask')}</p>
-                  {state.agents.agents.length ? (
-                    <ul>
-                      {state.agents.agents.map(agent => (
-                        <li key={agent.id} title={agent.description}>
-                          <span className={agent.enabled ? 'bridge-dot ok' : 'bridge-dot off'} />
-                          {agent.id} <span className="bridge-muted">{agent.enabled ? t('enabled') : t('disabled')}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className="bridge-muted">{t('noAgents')}</p>
-                  )}
-                </>
-              )}
-            </article>
-          )
-        })}
-      </section>
-
-      <div className="bridge-columns">
-        <section aria-label={t('delegate')} className="bridge-panel">
-          <h2>{t('delegate')}</h2>
+      <section aria-label={t('hierarchy')} className="bridge-tree">
+        <div className="bridge-brain">
+          <Bust />
           <label>
-            {t('from')}
-            <select onChange={e => setFrom(e.target.value)} value={from}>
+            {t('brain')}
+            <select onChange={e => setBrain(e.target.value)} value={layout.brain}>
               {status?.slots.map(slot => (
                 <option key={slot} value={slot}>
                   {slot}
@@ -230,36 +284,93 @@ export function BridgeView({ api = window.hermesDesktop?.spqrBridge }: { api?: B
               ))}
             </select>
           </label>
-          <label>
-            {t('to')}
-            <select onChange={e => setTo(e.target.value)} value={to}>
-              {fromAgents.map(agent => (
-                <option disabled={!agent.enabled} key={agent.id} value={agent.id}>
-                  {agent.id}
-                  {agent.enabled ? '' : ` (${t('disabled')})`}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            {t('task')}
-            <Textarea onChange={e => setTask(e.target.value)} placeholder={t('taskPlaceholder')} rows={5} value={task} />
-          </label>
-          <label>
-            {t('workspace')}
-            <Input onChange={e => setWorkspace(e.target.value)} value={workspace} />
-          </label>
-          <label>
-            {t('grant')}
-            <Input maxLength={32} onChange={e => setGrant(e.target.value)} value={grant} />
-          </label>
-          <label className="bridge-check">
-            <input checked={write} onChange={e => setWrite(e.target.checked)} type="checkbox" />
-            {t('write')}
-          </label>
-          <Button disabled={starting || !from || !to || !task.trim() || !workspace.trim()} onClick={() => void start()}>
-            {starting ? t('starting') : t('start')}
-          </Button>
+        </div>
+
+        <div aria-hidden="true" className="bridge-trunk" />
+
+        {ready && !brainState && <p className="bridge-muted">{t('loading')}</p>}
+        {brainState?.error && <p className="bridge-error">{brainState.error}</p>}
+        {brainState?.agents && !brainAgents.length && <p className="bridge-muted">{t('noAgents')}</p>}
+
+        {brainAgents.length > 0 && (
+          <ul aria-label={t('body')} className="bridge-body">
+            {layout.body.map((id, index) => {
+              const agent = brainAgents.find(a => a.id === id)
+
+              return (
+                <li className={active === index ? 'bridge-member selected' : 'bridge-member'} key={`${index}:${id}`}>
+                  <select
+                    aria-label={`${t('member')} ${index + 1}`}
+                    onChange={e => setMember(index, e.target.value)}
+                    value={id}
+                  >
+                    {brainAgents.map(option => (
+                      <option key={option.id} value={option.id}>
+                        {option.id}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="bridge-member-state" title={agent?.description}>
+                    <span className={agent?.enabled ? 'bridge-dot ok' : 'bridge-dot off'} />
+                    {agent?.enabled ? t('enabled') : t('disabled')}
+                  </span>
+                  <div className="bridge-member-actions">
+                    <Button
+                      disabled={!agent?.enabled}
+                      onClick={() => setActive(index)}
+                      size="sm"
+                      variant={active === index ? 'default' : 'outline'}
+                    >
+                      {t('giveTask')}
+                    </Button>
+                    <Button aria-label={`${t('removeMember')} ${id}`} onClick={() => removeMember(index)} size="sm" variant="ghost">
+                      ×
+                    </Button>
+                  </div>
+                </li>
+              )
+            })}
+            <li className="bridge-member bridge-add">
+              <Button onClick={addMember} size="sm" variant="ghost">
+                + {t('addMember')}
+              </Button>
+            </li>
+          </ul>
+        )}
+      </section>
+
+      <div className="bridge-columns">
+        <section aria-label={t('taskFor')} className="bridge-panel">
+          <h2>
+            {target ? `${layout.brain} → ${target}` : t('taskFor')}
+          </h2>
+          {!target && <p className="bridge-muted">{t('pickMember')}</p>}
+          {target && (
+            <>
+              <label>
+                {t('task')}
+                <Textarea onChange={e => setTask(e.target.value)} placeholder={t('taskPlaceholder')} rows={5} value={task} />
+              </label>
+              <label>
+                {t('workspace')}
+                <Input onChange={e => setWorkspace(e.target.value)} value={workspace} />
+              </label>
+              <label>
+                {t('grant')}
+                <Input maxLength={32} onChange={e => setGrant(e.target.value)} value={grant} />
+              </label>
+              <label className="bridge-check">
+                <input checked={write} onChange={e => setWrite(e.target.checked)} type="checkbox" />
+                {t('write')}
+              </label>
+              <Button
+                disabled={starting || !targetAgent?.enabled || !task.trim() || !workspace.trim()}
+                onClick={() => void start()}
+              >
+                {starting ? t('starting') : t('start')}
+              </Button>
+            </>
+          )}
         </section>
 
         <section aria-label={t('jobs')} className="bridge-panel bridge-jobs">

@@ -56,21 +56,27 @@ function fake(jobs: StoredJob[] = []): BridgeApi {
   }
 }
 
-describe('bridge page', () => {
-  it('shows every slot with the agents it may task', async () => {
-    render(<BridgeView api={fake()} />)
-    expect(await screen.findByRole('heading', { name: 'caesar' })).toBeTruthy()
-    expect(screen.getByRole('heading', { name: 'codex' })).toBeTruthy()
-    await waitFor(() => expect(screen.getAllByText('disabled').length).toBeGreaterThan(0))
-  })
+describe('bridge hierarchy', () => {
+  beforeEach(() => localStorage.clear())
 
-  it('delegates from the chosen slot and lists the job', async () => {
+  it('puts the Brain on top and fills the Body with what it may task, ready first', async () => {
     const api = fake()
     render(<BridgeView api={api} />)
-    await screen.findByRole('heading', { name: 'codex' })
-    fireEvent.change(screen.getByLabelText('From slot'), { target: { value: 'codex' } })
-    // The disabled agent is skipped; the first ready one is picked.
-    await waitFor(() => expect((screen.getByLabelText('To agent') as HTMLSelectElement).value).toBe('claude'))
+    await waitFor(() => expect((screen.getByLabelText('Brain') as HTMLSelectElement).value).toBe('caesar'))
+    fireEvent.change(screen.getByLabelText('Brain'), { target: { value: 'codex' } })
+    await waitFor(() => expect((screen.getByLabelText('Body member 1') as HTMLSelectElement).value).toBe('claude'))
+    expect((screen.getByLabelText('Body member 2') as HTMLSelectElement).value).toBe('omp')
+    expect(screen.getAllByText('disabled').length).toBe(1)
+  })
+
+  it('swaps a body member from its menu and delegates from the Brain to it', async () => {
+    const api = fake()
+    render(<BridgeView api={api} />)
+    fireEvent.change(await screen.findByLabelText('Brain'), { target: { value: 'codex' } })
+    const second = await screen.findByLabelText('Body member 2')
+    fireEvent.change(second, { target: { value: 'claude' } })
+    expect((screen.getByLabelText('Body member 2') as HTMLSelectElement).value).toBe('claude')
+    fireEvent.click(screen.getAllByRole('button', { name: 'Give task' })[1])
     fireEvent.change(screen.getByPlaceholderText('Bounded instructions for the agent'), { target: { value: 'review it' } })
     fireEvent.click(screen.getByRole('button', { name: 'Start task' }))
     await waitFor(() =>
@@ -79,6 +85,20 @@ describe('bridge page', () => {
       )
     )
     expect(await screen.findByText('review it')).toBeTruthy()
+  })
+
+  it('remembers the layout and lets members be added and removed', async () => {
+    const first = render(<BridgeView api={fake()} />)
+    fireEvent.change(await screen.findByLabelText('Brain'), { target: { value: 'codex' } })
+    await screen.findByLabelText('Body member 2')
+    fireEvent.click(screen.getByRole('button', { name: 'Remove claude' }))
+    await waitFor(() => expect(screen.queryByLabelText('Body member 2')).toBeNull())
+    first.unmount()
+    render(<BridgeView api={fake()} />)
+    await waitFor(() => expect((screen.getByLabelText('Brain') as HTMLSelectElement).value).toBe('codex'))
+    await waitFor(() => expect((screen.getByLabelText('Body member 1') as HTMLSelectElement).value).toBe('omp'))
+    fireEvent.click(screen.getByRole('button', { name: '+ Add body member' }))
+    await screen.findByLabelText('Body member 2')
   })
 
   it('renders agent output as plain text', async () => {

@@ -88,6 +88,10 @@ Object.assign(env, {
   SPQR_REPO: process.env.SPQR_REPO || path.join(os.homedir(), "Projects (jimmy's)", 'SPQR')
 })
 const FROM = process.env.SPQR_TEST_SLOT || 'caesar'
+// The bridge caps rounds and stops repeats per principal + agent + workspace each hour, so every
+// run uses its own empty workspace under the shared root and removes it afterwards.
+const checkWorkspace = path.join(env.SPQR_REPO, 'workspaces', `.bridge-check-${process.pid}-${Date.now()}`)
+fs.mkdirSync(checkWorkspace)
 const TO = process.env.SPQR_TEST_AGENT || 'claude'
 let app
 let page
@@ -105,17 +109,18 @@ try {
 
   await page.getByText('Bridge', { exact: true }).first().click()
   await page.getByRole('heading', { name: 'Bridge', exact: true }).waitFor({ timeout: 30000 })
-  const slots = page.getByRole('region', { name: 'Slots', exact: true })
-  for (const slot of status.slots) await expect(slots.getByRole('heading', { name: slot, exact: true })).toBeVisible()
-  await expect(slots.locator('.bridge-slot li').first()).toBeVisible({ timeout: 30000 })
-  assert.equal(await slots.locator('.bridge-error').count(), 0, 'every slot connects through the daemon')
-  checks.push('Sidebar opens /bridge; every slot lists its agents over a live spqr-v2 connection')
+  const tree = page.getByRole('region', { name: 'Hierarchy', exact: true })
+  await tree.getByLabel('Brain').selectOption(FROM)
+  const body = tree.getByRole('list', { name: 'Body', exact: true })
+  await expect(body.locator('select').first()).toBeVisible({ timeout: 30000 })
+  assert.equal(await tree.locator('.bridge-error').count(), 0, 'the Brain connects through the daemon')
+  checks.push(`Sidebar opens /bridge; Brain ${FROM} lists its Body over a live spqr-v2 connection`)
+  await body.locator('select').first().selectOption(TO)
+  await body.getByRole('button', { name: 'Give task', exact: true }).first().click()
   await page.screenshot({ path: path.join(here, 'bridge-electron.png') })
-
-  const form = page.getByRole('region', { name: 'Delegate', exact: true })
-  await form.getByLabel('From slot').selectOption(FROM)
-  await form.getByLabel('To agent').selectOption(TO)
-  await form.getByPlaceholder('Bounded instructions for the agent').fill('Reply with exactly the word pong. Do not read or change any files.')
+  const form = page.getByRole('region', { name: 'Task', exact: true })
+  await form.getByLabel('Workspace (absolute path)').fill(checkWorkspace)
+  await form.getByPlaceholder('Bounded instructions for the agent').fill(`Reply with exactly pong-${Date.now()} and nothing else. Do not read or change any files.`)
   await form.getByRole('button', { name: 'Start task', exact: true }).click()
   const jobs = page.getByRole('region', { name: 'Jobs', exact: true })
   await expect(jobs.locator('.bridge-route').first()).toHaveText(`${FROM} → ${TO}`, { timeout: 30000 })
@@ -139,6 +144,7 @@ try {
 } finally {
   fs.writeFileSync(path.join(here, 'bridge-electron-result.json'), JSON.stringify({ sandbox, checks, faults }, null, 2))
   await app?.close().catch(() => {})
+  fs.rmSync(checkWorkspace, { recursive: true, force: true })
   for (const socket of sockets.clients) socket.terminate()
   sockets.close()
   server.closeAllConnections()

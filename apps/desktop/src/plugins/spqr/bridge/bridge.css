@@ -49,7 +49,7 @@
   font-size: 0.75rem;
   padding: 0.2rem 0.6rem;
   border-radius: 999px;
-  border: 1px solid var(--ui-border);
+  border: 1px solid var(--ui-stroke-secondary);
 }
 .bridge-pill.ok {
   color: var(--ui-text-success, #3c9a5f);
@@ -57,29 +57,88 @@
 .bridge-pill.bad {
   color: var(--ui-text-danger, #d9534f);
 }
-.bridge-slots {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
-  gap: 0.75rem;
-}
-.bridge-slot,
-.bridge-panel {
-  border: 1px solid var(--ui-border);
-  border-radius: 8px;
-  padding: 0.75rem;
-  min-width: 0;
-}
-.bridge-slot ul,
-.bridge-jobs ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.bridge-slot li {
-  font-size: 0.85rem;
+.bridge-tree {
   display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
+}
+.bridge-brain {
+  display: flex;
+  flex-direction: column;
   align-items: center;
   gap: 0.4rem;
+  border: 1px solid var(--ui-stroke-secondary);
+  border-radius: 12px;
+  padding: 0.75rem 1.25rem;
+}
+.bridge-bust {
+  width: 3.5rem;
+  height: 3.5rem;
+  color: var(--ui-text-secondary, var(--ui-text-tertiary));
+}
+.bridge-brain label,
+.bridge-member select {
+  font-size: 0.8rem;
+}
+.bridge-brain label {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  color: var(--ui-text-tertiary);
+}
+.bridge-tree select {
+  height: 2rem;
+  min-width: 9rem;
+  border: 1px solid var(--ui-stroke-secondary);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ui-text-primary);
+  padding: 0 0.4rem;
+}
+.bridge-trunk {
+  width: 1px;
+  height: 1.25rem;
+  background: var(--ui-stroke-secondary);
+}
+.bridge-body {
+  list-style: none;
+  margin: 0;
+  padding: 1.25rem 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.75rem;
+  border-top: 1px solid var(--ui-stroke-secondary);
+  max-width: 100%;
+}
+.bridge-member {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
+  border: 1px solid var(--ui-stroke-secondary);
+  border-radius: 10px;
+  padding: 0.6rem;
+}
+.bridge-member.selected {
+  border-color: var(--ui-text-primary);
+}
+.bridge-member.bridge-add {
+  border-style: dashed;
+  justify-content: center;
+}
+.bridge-member-state {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.75rem;
+  color: var(--ui-text-tertiary);
+}
+.bridge-member-actions {
+  display: flex;
+  gap: 0.25rem;
 }
 .bridge-dot {
   width: 0.5rem;
@@ -109,7 +168,7 @@
 }
 .bridge-panel select {
   height: 2rem;
-  border: 1px solid var(--ui-border);
+  border: 1px solid var(--ui-stroke-secondary);
   border-radius: 6px;
   background: transparent;
   color: inherit;
@@ -123,7 +182,7 @@
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  border-bottom: 1px solid var(--ui-border);
+  border-bottom: 1px solid var(--ui-stroke-secondary);
 }
 .bridge-job {
   flex: 1;

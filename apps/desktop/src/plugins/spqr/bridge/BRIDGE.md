@@ -2,10 +2,14 @@
 
 `/bridge` in SPQR Desktop. One page for the shared SPQR bridge (the `spqr-bridge` daemon):
 
-- **Slots**: every `*.token` in `~/.config/spqr` (caesar, claude-code, codex, gemini, opencode, …),
-  each with the agents it may task and whether they are ready.
-- **Delegate**: pick a slot and one of its agents, write a bounded task, start it. Read-only unless
-  you enter a grant id and tick write.
+One window shows the hierarchy:
+
+- **Brain** (the bust, top): a pull-down of every slot in `~/.config/spqr` (caesar, claude-code,
+  codex, gemini, opencode, …). The Brain is who delegates.
+- **Body** (underneath): one pull-down per member, offering the agents the Brain may task (its
+  registry ceiling). Swap, add or remove members as needed; the layout is remembered per window.
+- **Give task** on a member opens the task form for Brain → that member. Read-only unless you enter a
+  grant id and tick write.
 - **Jobs**: tasks started from this page, polled until they finish. Click one for its result.
 
 ## How it connects
@@ -43,7 +47,7 @@ node src/plugins/spqr/bridge/verification/electron-bridge.mjs   # from the repo 
 
 Real Electron against the running daemon (`verification/`):
 
-- codex → omp: delegated from the UI, **succeeded**, result `pong` (`bridge-electron-codex-omp.png`).
+- Brain codex → Body omp: delegated from the hierarchy window, **succeeded** (`bridge-electron-codex-omp.png`).
 - caesar → claude: delegated and tracked, but the agent **failed**: the daemon's `claude` login expired
   ("OAuth session expired and could not be refreshed"). Re-login `claude`, then rerun the harness.
 
