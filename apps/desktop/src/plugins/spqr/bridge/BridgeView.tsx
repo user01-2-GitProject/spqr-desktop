@@ -4,6 +4,7 @@ import { Button, Input, Textarea } from '@hermes/plugin-sdk'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { useBridgeText } from './i18n'
+import { roman } from './roman'
 import type { BridgeAgent, BridgeAgents, BridgeApi, BridgeStatus, BridgeTask, StoredJob } from './types'
 
 const POLL_MS = 4000
@@ -44,11 +45,11 @@ function message(error: unknown): string {
 function age(ms: number): string {
   const s = Math.max(0, Math.round((Date.now() - ms) / 1000))
 
-  if (s < 60) {return `${s}s ago`}
+  if (s < 60) {return `${roman(s)}s ago`}
 
-  if (s < 3600) {return `${Math.round(s / 60)}m ago`}
+  if (s < 3600) {return `${roman(Math.round(s / 60))}m ago`}
 
-  return `${Math.round(s / 3600)}h ago`
+  return `${roman(Math.round(s / 3600))}h ago`
 }
 
 /** Placeholder bust for the Brain until there is real art. */

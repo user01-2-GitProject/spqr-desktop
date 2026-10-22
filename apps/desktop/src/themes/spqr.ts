@@ -29,7 +29,7 @@ export const spqrTheme: DesktopTheme = {
   // Cinzel is the display/header face (wordmark, headings, numerals); EB Garamond is the body.
   typography: {
     fontSans:
-      '"EB Garamond", Garamond, Georgia, serif, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", emoji',
+      '"EB Garamond", Garamond, "Times New Roman", Times, serif, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", emoji',
     fontUrl:
       'https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700;900&family=EB+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap'
   },

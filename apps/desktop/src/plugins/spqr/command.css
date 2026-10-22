@@ -1,5 +1,5 @@
 :root {
-  --spqr-display: 'Cinzel', Georgia, serif;
+  --spqr-display: 'Cinzel', 'Times New Roman', Times, serif;
 }
 
 /* SPQR display face: the empty-chat wordmark, the titlebar mark and headers. */

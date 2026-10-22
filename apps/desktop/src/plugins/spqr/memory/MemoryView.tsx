@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useMemoryText } from './i18n'
 import { parseLinks, resolveLinks } from './links'
 import { MemoryGraph } from './MemoryGraph'
+import { roman } from './roman'
 import type { MemoryApi, MemoryLibrary, MemoryNote } from './types'
 
 const DRAFT_KEY = 'spqr-shared-memory:draft'
@@ -242,7 +243,7 @@ export function MemoryView({ api = window.hermesDesktop?.sharedMemory }: { api?:
             value={query}
           />
           <small aria-live="polite">
-            {t('count')}: {shown.length}
+            {t('count')}: {roman(shown.length)}
             {loading ? ' …' : ''}
           </small>
           <div className="memory-note-list">
@@ -378,7 +379,7 @@ export function MemoryView({ api = window.hermesDesktop?.sharedMemory }: { api?:
                     canvasLabel: t('graphTitle'),
                     details: t('nodeList'),
                     missingSuffix: t('missing'),
-                    count: (nodes, links) => `${t('count')}: ${nodes} · ${t('links')}: ${links}`,
+                    count: (nodes, links) => `${t('count')}: ${roman(nodes)} · ${t('links')}: ${roman(links)}`,
                     missingLabel: title => `${title}: ${t('missing')}`,
                     openLabel: title => title
                   }}
