@@ -60,7 +60,7 @@ export function defaultBridgePaths(env: NodeJS.ProcessEnv = process.env): Bridge
 
   return {
     configDir: env.SPQR_CONFIG_DIR || path.join(home, '.config', 'spqr'),
-    repo: env.SPQR_REPO || path.join(home, "Projects (jimmy's)", 'SPQR')
+    repo: env.SPQR_REPO || path.join(home, 'Projects', 'SPQR')
   }
 }
 
