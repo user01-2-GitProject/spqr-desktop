@@ -6,7 +6,7 @@
  * Pages: Shared memory (/shared-memory) and Bridge (/bridge).
  */
 
-import { type HermesPlugin, ROUTES_AREA, SIDEBAR_NAV_AREA, STATUSBAR_AREAS, Tip } from '@hermes/plugin-sdk'
+import { type HermesPlugin, host, ROUTES_AREA, SIDEBAR_NAV_AREA, STATUSBAR_AREAS, Tip, TITLEBAR_AREAS } from '@hermes/plugin-sdk'
 
 import { BridgeView } from './bridge/BridgeView'
 import { registerBridgeLocales } from './bridge/i18n'
@@ -18,6 +18,23 @@ function SpqrMarker() {
     <Tip label="SPQR Desktop">
       <span className="inline-flex h-full items-center px-1.5 text-[0.6875rem] text-(--ui-text-tertiary)">SPQR</span>
     </Tip>
+  )
+}
+
+/** Always-visible SPQR doors in the titlebar, whichever sidebar tab or page is showing. */
+function SpqrTitlebar({ bridge, memory }: { bridge: string; memory: string }) {
+  const link = 'rounded px-2 py-0.5 text-[0.75rem] text-(--ui-text-secondary) hover:bg-(--ui-bg-tertiary) hover:text-(--ui-text-primary)'
+
+  return (
+    <div className="flex h-full items-center gap-1 px-2 [-webkit-app-region:no-drag]">
+      <span className="px-1 text-[0.75rem] font-semibold tracking-[0.2em] text-(--ui-text-primary)">SPQR</span>
+      <button className={link} onClick={() => host.navigate('/bridge')} type="button">
+        {bridge}
+      </button>
+      <button className={link} onClick={() => host.navigate('/shared-memory')} type="button">
+        {memory}
+      </button>
+    </div>
   )
 }
 
@@ -60,6 +77,12 @@ const plugin: HermesPlugin = {
 
     nav()
     ctx.i18n.onLocaleChange(nav)
+    ctx.register({
+      id: 'titlebar',
+      area: TITLEBAR_AREAS.left,
+      order: 50,
+      render: () => <SpqrTitlebar bridge={ctx.i18n.t('bridge.title')} memory={ctx.i18n.t('title')} />
+    })
     ctx.register({
       id: 'marker',
       area: STATUSBAR_AREAS.right,
