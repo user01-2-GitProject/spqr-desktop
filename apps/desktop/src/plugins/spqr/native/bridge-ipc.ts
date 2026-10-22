@@ -1,0 +1,28 @@
+/** Bridge IPC for the trusted shell document only. The renderer never supplies paths or tokens. */
+import type { IpcMain, IpcMainInvokeEvent } from 'electron'
+
+import { BridgeService, defaultBridgePaths } from './bridge-service'
+
+export function registerBridgeIpc(
+  ipc: Pick<IpcMain, 'handle'>,
+  stateDir: string,
+  trusted: (event: IpcMainInvokeEvent) => boolean,
+  service = new BridgeService(defaultBridgePaths(), stateDir)
+) {
+  const handle = (channel: string, operation: (input: unknown) => unknown) => {
+    ipc.handle(channel, (event, input) => {
+      if (!trusted(event)) {throw new Error('bridge_access_denied')}
+
+      return operation(input)
+    })
+  }
+
+  handle('spqr:bridge:status', () => service.status())
+  handle('spqr:bridge:agents', input => service.agents((input as { slot?: unknown })?.slot))
+  handle('spqr:bridge:start', input => service.start(input))
+  handle('spqr:bridge:get', input => service.get(input))
+  handle('spqr:bridge:cancel', input => service.cancel(input))
+  handle('spqr:bridge:jobs', () => service.jobs())
+
+  return service
+}

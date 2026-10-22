@@ -1,0 +1,26 @@
+CHECKS [
+  "Real preload reaches native bridge IPC; slots: caesar, claude-code, codex, gemini, opencode",
+  "Sidebar opens /bridge; every slot lists its agents over a live spqr-v2 connection",
+  "Delegated caesar -> claude read-only through the UI; job listed",
+  "Job reached failed; detail shows: \"exit 1: backend_error: success\""
+]
+node:internal/modules/run_main:111
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
++ actual - expected
+
++ 'failed'
+- 'succeeded'
+
+    at file:///home/jimmy/Projects%20(jimmy's)/SPQR/bridge-page-work/apps/desktop/src/plugins/spqr/bridge/verification/electron-bridge.mjs:129:10 {
+  generatedMessage: true,
+  code: 'ERR_ASSERTION',
+  actual: 'failed',
+  expected: 'succeeded',
+  operator: 'strictEqual',
+  diff: 'simple'
+}
+
+Node.js v26.12.0

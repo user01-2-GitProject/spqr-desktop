@@ -1,0 +1,10 @@
+{
+  "sandbox": "/tmp/spqr-electron-bridge-KriDjr",
+  "checks": [
+    "Real preload reaches native bridge IPC; slots: caesar, claude-code, codex, gemini, opencode",
+    "Sidebar opens /bridge; every slot lists its agents over a live spqr-v2 connection",
+    "Delegated caesar -> claude read-only through the UI; job listed",
+    "Job reached failed; detail shows: \"exit 1: backend_error: success\""
+  ],
+  "faults": []
+}

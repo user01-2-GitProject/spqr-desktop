@@ -31,6 +31,14 @@ contextBridge.exposeInMainWorld('hermesDesktop', {
     save: input => ipcRenderer.invoke('spqr:memory:save', input),
     delete: input => ipcRenderer.invoke('spqr:memory:delete', input)
   },
+  spqrBridge: {
+    status: () => ipcRenderer.invoke('spqr:bridge:status'),
+    agents: slot => ipcRenderer.invoke('spqr:bridge:agents', { slot }),
+    start: input => ipcRenderer.invoke('spqr:bridge:start', input),
+    get: input => ipcRenderer.invoke('spqr:bridge:get', input),
+    cancel: input => ipcRenderer.invoke('spqr:bridge:cancel', input),
+    jobs: () => ipcRenderer.invoke('spqr:bridge:jobs')
+  },
   glassSupported: translucencySupport?.glass === true,
   translucencySupported: translucencySupport?.translucency === true,
   // Launch-flag fact: the app was started with --local, so the renderer may
