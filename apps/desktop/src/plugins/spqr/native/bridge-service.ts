@@ -28,6 +28,8 @@ export interface BridgeStatus {
   daemonRunning: boolean
   scriptFound: boolean
   slots: string[]
+  /** Where tasks run by default: the SPQR project's workspaces folder, next to the bridge repo. */
+  defaultWorkspace: string
 }
 
 export interface StoredJob {
@@ -114,7 +116,8 @@ export class BridgeService {
       repo: this.paths.repo,
       daemonRunning: existsSync(this.socket),
       scriptFound: existsSync(this.script),
-      slots: this.slots()
+      slots: this.slots(),
+      defaultWorkspace: [path.join(path.dirname(this.paths.repo), 'workspaces'), path.join(this.paths.repo, 'workspaces')].find(existsSync) ?? path.join(this.paths.repo, 'workspaces')
     }
   }
 

@@ -5,6 +5,7 @@ export interface BridgeStatus {
   daemonRunning: boolean
   scriptFound: boolean
   slots: string[]
+  defaultWorkspace?: string
 }
 
 export interface BridgeAgent {

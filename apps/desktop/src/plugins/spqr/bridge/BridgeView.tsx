@@ -104,7 +104,7 @@ export function BridgeView({ api = window.hermesDesktop?.spqrBridge }: { api?: B
       setStatus(next)
       setJobs(await api.jobs())
       setError('')
-      setWorkspace(current => current || `${next.repo}/workspaces`)
+      setWorkspace(current => current || next.defaultWorkspace || `${next.repo}/workspaces`)
       setLayout(current =>
         current.brain && next.slots.includes(current.brain) ? current : { brain: next.slots[0] ?? '', body: [] }
       )
@@ -123,7 +123,8 @@ export function BridgeView({ api = window.hermesDesktop?.spqrBridge }: { api?: B
     if (ready && layout.brain) {void loadAgents(layout.brain)}
   }, [ready, layout.brain, loadAgents])
 
-  const brainAgents = useMemo(() => agentsBySlot[layout.brain]?.agents?.agents ?? [], [agentsBySlot, layout.brain])
+  const brainOf = layout.brain
+  const brainAgents = useMemo(() => agentsBySlot[brainOf]?.agents?.agents ?? [], [agentsBySlot, brainOf])
 
   // A fresh Brain (or one whose allowed agents changed) gets its whole allowed set as the Body.
   useEffect(() => {
@@ -131,13 +132,15 @@ export function BridgeView({ api = window.hermesDesktop?.spqrBridge }: { api?: B
     const allowed = new Set(brainAgents.map(agent => agent.id))
 
     setLayout(current => {
+      // These agents belong to the Brain of this render; if the Brain changed since, leave it.
+      if (current.brain !== brainOf) {return current}
       const kept = current.body.filter(id => allowed.has(id))
 
       if (kept.length && kept.length === current.body.length) {return current}
 
       return { ...current, body: kept.length ? kept : defaultBody(brainAgents) }
     })
-  }, [brainAgents])
+  }, [brainAgents, brainOf])
 
   useEffect(() => {
     if (layout.brain) {saveLayout(layout)}

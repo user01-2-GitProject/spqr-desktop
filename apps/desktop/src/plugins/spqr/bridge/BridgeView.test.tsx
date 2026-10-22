@@ -56,6 +56,12 @@ function fake(jobs: StoredJob[] = []): BridgeApi {
   }
 }
 
+// The Brain menu fills in once the bridge status arrives; pick only after its options exist.
+async function pickBrain(slot: string) {
+  await screen.findByRole('option', { name: slot })
+  fireEvent.change(screen.getByLabelText('Brain'), { target: { value: slot } })
+}
+
 describe('bridge hierarchy', () => {
   beforeEach(() => localStorage.clear())
 
@@ -63,7 +69,7 @@ describe('bridge hierarchy', () => {
     const api = fake()
     render(<BridgeView api={api} />)
     await waitFor(() => expect((screen.getByLabelText('Brain') as HTMLSelectElement).value).toBe('caesar'))
-    fireEvent.change(screen.getByLabelText('Brain'), { target: { value: 'codex' } })
+    await pickBrain('codex')
     await waitFor(() => expect((screen.getByLabelText('Body member 1') as HTMLSelectElement).value).toBe('claude'))
     expect((screen.getByLabelText('Body member 2') as HTMLSelectElement).value).toBe('omp')
     expect(screen.getAllByText('disabled').length).toBe(1)
@@ -72,7 +78,7 @@ describe('bridge hierarchy', () => {
   it('swaps a body member from its menu and delegates from the Brain to it', async () => {
     const api = fake()
     render(<BridgeView api={api} />)
-    fireEvent.change(await screen.findByLabelText('Brain'), { target: { value: 'codex' } })
+    await pickBrain('codex')
     const second = await screen.findByLabelText('Body member 2')
     fireEvent.change(second, { target: { value: 'claude' } })
     expect((screen.getByLabelText('Body member 2') as HTMLSelectElement).value).toBe('claude')
@@ -89,7 +95,7 @@ describe('bridge hierarchy', () => {
 
   it('remembers the layout and lets members be added and removed', async () => {
     const first = render(<BridgeView api={fake()} />)
-    fireEvent.change(await screen.findByLabelText('Brain'), { target: { value: 'codex' } })
+    await pickBrain('codex')
     await screen.findByLabelText('Body member 2')
     fireEvent.click(screen.getByRole('button', { name: 'Remove claude' }))
     await waitFor(() => expect(screen.queryByLabelText('Body member 2')).toBeNull())
