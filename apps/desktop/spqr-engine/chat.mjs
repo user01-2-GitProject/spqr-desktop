@@ -5,11 +5,15 @@
 import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 
+import { makeBrain, SPECS } from './brains/cli.mjs'
 import * as opencode from './brains/opencode.mjs'
 
-const BRAINS = { opencode }
+// Every agent that can be the Brain. The chat's model picker lists them; picking one
+// switches who answers that chat, and new chats start with the last one picked.
+const BRAINS = { opencode, ...Object.fromEntries(Object.keys(SPECS).map(id => [id, makeBrain(id)])) }
 
-export const brain = BRAINS[process.env.SPQR_BRAIN || 'opencode'] || opencode
+let currentBrain = BRAINS[process.env.SPQR_BRAIN] ? process.env.SPQR_BRAIN : 'opencode'
+const brainOf = s => BRAINS[s?.brain] || BRAINS[currentBrain]
 
 const sessions = new Map()
 let rowCounter = 0
@@ -36,7 +40,7 @@ function storedId() {
 function sessionInfo(s) {
   return {
     model: s.model,
-    provider: brain.id,
+    provider: brainOf(s).id,
     reasoning_effort: '',
     reasoning_effort_wire: '',
     service_tier: '',
@@ -69,28 +73,30 @@ function summary(s) {
   }
 }
 
-export function modelOptions() {
+export function modelOptions(session) {
+  const active = brainOf(session)
+
   return {
-    providers: [
-      {
-        slug: brain.id,
-        name: brain.label,
-        is_current: true,
-        is_user_defined: false,
-        models: brain.models(),
-        total_models: brain.models().length,
-        source: 'spqr',
-        authenticated: true,
-        capabilities: Object.fromEntries(brain.models().map(m => [m, { fast: false, reasoning: false }])),
-        featured_models: []
-      }
-    ],
-    model: brain.models()[0],
-    provider: brain.id
+    providers: Object.values(BRAINS).map(b => ({
+      slug: b.id,
+      name: b.label,
+      is_current: b.id === active.id,
+      is_user_defined: false,
+      models: b.models(),
+      total_models: b.models().length,
+      source: 'spqr',
+      authenticated: true,
+      capabilities: Object.fromEntries(b.models().map(m => [m, { fast: false, reasoning: false }])),
+      featured_models: []
+    })),
+    model: session?.model || active.models()[0],
+    provider: active.id
   }
 }
 
 export function modelInfo() {
+  const brain = BRAINS[currentBrain]
+
   return {
     model: brain.models()[0],
     provider: brain.id,
@@ -114,6 +120,8 @@ export function chatRpc({ broadcast, defaultCwd }) {
     s.messages.push({ role: 'user', content: text, row: userRow, at: Date.now() / 1000 })
     event('sessions.changed', '')
     event('message.start', s.id)
+
+    const brain = brainOf(s)
 
     try {
       const result = await brain.run({
@@ -152,7 +160,7 @@ export function chatRpc({ broadcast, defaultCwd }) {
         }
       })
     } catch (error) {
-      const message = `${brain.label} could not answer: ${error?.message || error}`
+      const message = `${brainOf(s).label} could not answer: ${error?.message || error}`
 
       s.messages.push({ role: 'assistant', content: message, row: ++rowCounter, at: Date.now() / 1000 })
       event('error', s.id, { message })
@@ -172,7 +180,8 @@ export function chatRpc({ broadcast, defaultCwd }) {
         id,
         stored: storedId(),
         cwd: params.cwd || defaultCwd,
-        model: brain.models()[0],
+        brain: currentBrain,
+        model: BRAINS[currentBrain].models()[0],
         title: '',
         messages: [],
         resume: null,
@@ -209,7 +218,7 @@ export function chatRpc({ broadcast, defaultCwd }) {
       }
 
       if (s.running) {
-        throw new Error(`${brain.label} is still answering the previous message`)
+        throw new Error(`${brainOf(s).label} is still answering the previous message`)
       }
 
       const text = String(params.text || '').trim()
@@ -225,7 +234,43 @@ export function chatRpc({ broadcast, defaultCwd }) {
     },
 
     'session.active_list': () => ({ sessions: [...sessions.values()].map(summary) }),
-    'model.options': () => modelOptions(),
+    'model.options': params => modelOptions(sessions.get(params.session_id)),
+
+    // The model picker: `<model> --provider <agent> [--session]`. Switching agent starts a
+    // fresh conversation on that agent's side (each agent keeps its own history).
+    'config.set': params => {
+      if (params.key !== 'model') {
+        return { value: params.value }
+      }
+
+      const [model, ...flags] = String(params.value || '').trim().split(/\s+/)
+      const i = flags.indexOf('--provider')
+      const id = i >= 0 ? flags[i + 1] : null
+
+      if (!id || !BRAINS[id]) {
+        throw new Error(`No agent named ${id || model} is available as the Brain`)
+      }
+
+      const s = sessions.get(params.session_id)
+
+      if (s && s.running) {
+        throw new Error(`${brainOf(s).label} is still answering; pick again when it's done`)
+      }
+
+      currentBrain = id
+
+      if (s) {
+        if (s.brain !== id) {
+          s.resume = null
+        }
+
+        s.brain = id
+        s.model = BRAINS[id].models().includes(model) ? model : BRAINS[id].models()[0]
+        event('session.info', s.id, sessionInfo(s))
+      }
+
+      return { value: `${model} --provider ${id}` }
+    },
     'subagent.list': () => ({ subagents: [], delegations: [] }),
     'process.list': () => ({ processes: [] }),
     'session.control.read': () => ({ control: { goal: null, loop: null, heartbeat: null, revision: '', updated_at: 0 } }),
