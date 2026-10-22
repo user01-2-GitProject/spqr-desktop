@@ -13,7 +13,7 @@ h3,
 
 /* Cinzel's Q tail drops below the baseline; give it room above the subtitle. */
 p.wordmark {
-  padding-bottom: 0.25em;
+  padding-bottom: 1.5rem;
 }
 
 .spqr-cmd {
@@ -166,4 +166,45 @@ p.wordmark {
   padding: 0.25rem 0.75rem;
   color: var(--ui-text-tertiary);
   font-size: 0.75rem;
+}
+
+/* ── SPQR backdrop: the Colosseum street scene behind the whole window ──
+   Same single-painter shape as window glass (styles.css): the field surfaces
+   go transparent and <body> paints once — the photo under an oxblood (dark)
+   or ivory (light) veil so text keeps its contrast. Raised content (cards,
+   popovers, bubbles, the composer) keeps its own opaque fills. */
+:root[data-hermes-theme='spqr'] {
+  --spqr-veil: color-mix(in srgb, #1a0709 84%, transparent);
+
+  background-color: #1a0709 !important;
+  --ui-chat-surface-background: transparent;
+  --ui-sidebar-surface-background: color-mix(in srgb, #1a0709 45%, transparent);
+  --ui-editor-surface-background: transparent;
+  --ui-terminal-surface-background: var(--ui-bg-chrome);
+}
+
+:root[data-hermes-theme='spqr'][data-hermes-mode='light'] {
+  --spqr-veil: color-mix(in srgb, #fbf8f1 86%, transparent);
+
+  background-color: #fbf8f1 !important;
+  --ui-sidebar-surface-background: color-mix(in srgb, #f4ecdd 55%, transparent);
+}
+
+:root[data-hermes-theme='spqr'] [data-contrib-shell],
+:root[data-hermes-theme='spqr'] [data-slot='sidebar-wrapper'] {
+  background-color: transparent !important;
+}
+
+/* Surfaces that mask their siblings stay filled (same contract as glass). */
+:root[data-hermes-theme='spqr'] [data-glass-opaque],
+:root[data-hermes-theme='spqr'] [data-glass-raised] {
+  --ui-chat-surface-background: var(--ui-bg-chrome);
+  --ui-editor-surface-background: var(--ui-bg-chrome);
+  --ui-sidebar-surface-background: var(--ui-bg-sidebar);
+}
+
+:root[data-hermes-theme='spqr'] body {
+  background:
+    linear-gradient(var(--spqr-veil), var(--spqr-veil)),
+    url('./assets/colosseum.webp') center / cover no-repeat fixed;
 }
