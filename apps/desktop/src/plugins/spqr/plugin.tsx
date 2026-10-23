@@ -14,6 +14,7 @@ import { BridgeView } from './bridge/BridgeView'
 import { registerBridgeLocales } from './bridge/i18n'
 import { ChatsColumn, Reserved } from './Columns'
 import { CommandPane } from './CommandPane'
+import { HomeScreen } from './HomeScreen'
 import { registerMemoryLocales } from './memory/i18n'
 import { MemoryView } from './memory/MemoryView'
 import { startRomanNumerals } from './numerals'
@@ -125,6 +126,14 @@ const plugin: HermesPlugin = {
       area: ROUTES_AREA,
       data: { path: '/shared-memory' },
       render: () => <MemoryView />
+    })
+
+    // Home screen route at root
+    ctx.register({
+      id: 'home-page',
+      area: ROUTES_AREA,
+      data: { path: '/' },
+      render: () => <HomeScreen />
     })
 
     registerBridgeLocales(ctx.i18n)
