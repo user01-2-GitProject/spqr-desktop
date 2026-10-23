@@ -1,6 +1,6 @@
 # SPQR game art and level direction
 
-This is the first art and level pass for the game surface. It keeps the StarNet-style separation between a logical tile map and the renderer, while replacing its station fiction and art with SPQR's Roman civic world. Home now displays the Forum concept and floor plan in its main viewer; the display is a preview, not a playable game runtime.
+This is the first art and level pass for the game surface. It keeps the StarNet-style separation between a logical tile map and the renderer, while replacing its station fiction and art with SPQR's Roman civic world. Home now displays the Forum concept and a schematic projected from the level geometry. The station adapter and walk-path projection are in `game/model/`; the viewer is still a preview, not a full game runtime.
 
 ## Art target
 
@@ -16,12 +16,15 @@ See the [level map](forum-map-v1.svg) and [`forum-level-v1.json`](forum-level-v1
 
 The rectangle coordinates are signed logical tile coordinates. Rooms and corridors are separate geometry records; the renderer adds the hull margin and projects them into its non-negative bake frame. Every room exceeds StarNet's 3-tile minimum, each connector exceeds its 2-tile minimum, and the complete plan is far inside the 240-tile per-axis span. The corridors touch both adjoining room edges, keeping all five rooms connected.
 
-The JSON is SPQR's design format, not a StarNet save document or `StationBake` input. A future adapter must translate `[x, y, width, height]` into the model's inclusive rectangle endpoints (`x1=x`, `y1=y`, `x2=x+width-1`, `y2=y+height-1`), add stable room IDs/order and presentation metadata, then ask the model to project geometry. The `connections` list documents intended routes; the world model derives doors from adjacent room/corridor boundaries. Do not pass this file straight to the bake or shift its signed coordinates a second time.
+The JSON is SPQR's design format, not a StarNet save document or `StationBake` input. The adapter translates `[x, y, width, height]` into the model's inclusive rectangle endpoints (`x1=x`, `y1=y`, `x2=x+width-1`, `y2=y+height-1`), adds stable room IDs/order, then projects signed coordinates into a margin-padded local grid. The `connections` list documents intended routes; the world model derives doors from adjacent room/corridor boundaries. The adapter checks that declared connections touch and each room is path-reachable. Do not pass the design file straight to the bake or shift its signed coordinates a second time.
+
+This is a small SPQR-owned geometry slice that follows the relevant rules in StarNet's [world model](https://github.com/androoAGI/starnet/blob/feat/harness-backend/frontend/app/worldmodel.js) and [station bake](https://github.com/androoAGI/starnet/blob/feat/harness-backend/frontend/app/stationbake.js); it is not a port of the complete editor or renderer. The upstream model uses a 12px tile, inclusive rectangles, a 3-tile projection margin, automatic open seams between adjacent zones, and cardinal path search. This first implementation covers those level-geometry needs only.
 
 ### Translation notes
 
-- Keep the level model deterministic and independent of canvas or art assets.
+- Keep geometry projection deterministic and independent of canvas or art assets; inject `createdAt` when creating the station document.
 - Treat zone palettes and decorative props as presentation metadata; they must not affect reachability.
 - Leave a clear 2-tile walking lane through every corridor and a 3-tile open landing at each room entrance.
 - Add doors, columns, furniture, and garden fixtures as a later art/prop pass after the room geometry is running.
 - Treat this as a first authored layout. Home displays the concept and floor plan; the viewer still needs the game runtime and level loader before the level becomes playable.
+- The current projection handles room/corridor geometry and cardinal pathfinding. Props, belts, sealing, chamfer blocking, rendering bake, movement input, and game-agent wiring remain later work.

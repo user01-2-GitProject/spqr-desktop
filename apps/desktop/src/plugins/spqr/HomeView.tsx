@@ -1,8 +1,8 @@
 import './home.css'
 
 import { useState } from 'react'
-import forumMap from './game/design/forum-map-v1.svg'
 import forumArt from './game/design/assets/forum-concept-v1.png'
+import { ForumLevelMap } from './game/ForumLevelMap'
 
 const SECOND_VIEWERS = [
   { id: 'off', label: 'Off' },
@@ -46,7 +46,7 @@ export function HomeView() {
             </figcaption>
           </figure>
           <aside aria-label="The Forum room layout" className="spqr-home-forum-map">
-            <img alt="Floor plan showing the atrium connected to four surrounding rooms" src={forumMap} />
+            <ForumLevelMap />
           </aside>
           {selectedViewer && selectedViewer.id !== 'off' && (
             <aside aria-label={`${selectedViewer.label} second viewer`} className="spqr-home-secondary-viewer">
