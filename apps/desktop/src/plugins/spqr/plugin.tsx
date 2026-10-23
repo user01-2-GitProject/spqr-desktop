@@ -12,6 +12,7 @@ import { type HermesPlugin, host, ROUTES_AREA, SIDEBAR_NAV_AREA, STATUSBAR_AREAS
 
 import { BridgeView } from './bridge/BridgeView'
 import { registerBridgeLocales } from './bridge/i18n'
+import { ChatsColumn, Reserved } from './Columns'
 import { CommandPane } from './CommandPane'
 import { registerMemoryLocales } from './memory/i18n'
 import { MemoryView } from './memory/MemoryView'
@@ -66,6 +67,43 @@ const plugin: HermesPlugin = {
         dock: { pane: 'sessions', pos: 'center', enforce: true }
       },
       render: () => <CommandPane />
+    })
+
+    // Right column: live group chat, individual chats I–IV, forum + research.
+    ctx.register({
+      id: 'chats',
+      area: 'panes',
+      title: 'Chats',
+      data: {
+        placement: 'main',
+        width: '300px',
+        dock: { pane: 'workspace', pos: 'right', enforce: true }
+      },
+      render: () => <ChatsColumn />
+    })
+
+    // Reserved strips above and below the main view; designs still to come.
+    ctx.register({
+      id: 'upper',
+      area: 'panes',
+      title: 'Menu',
+      data: { placement: 'main', height: '64px', dock: { pane: 'workspace', pos: 'top', enforce: true } },
+      render: () => (
+        <div className="spqr-pane-fill">
+          <Reserved label="Future menu" slot="spqr_upper" />
+        </div>
+      )
+    })
+    ctx.register({
+      id: 'lower',
+      area: 'panes',
+      title: 'Lower',
+      data: { placement: 'main', height: '140px', dock: { pane: 'workspace', pos: 'bottom', enforce: true } },
+      render: () => (
+        <div className="spqr-pane-fill">
+          <Reserved label="To be decided" slot="spqr_lower" />
+        </div>
+      )
     })
     ctx.register({
       id: 'shared-memory-page',
