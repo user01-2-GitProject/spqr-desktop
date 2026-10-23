@@ -1,0 +1,41 @@
+{
+  "permissions": {
+    "allowlist": [
+      {
+        "pattern": "**/*.tsx",
+        "operations": ["read", "write", "edit"]
+      },
+      {
+        "pattern": "**/*.ts",
+        "operations": ["read", "write", "edit"]
+      },
+      {
+        "pattern": "**/*.css",
+        "operations": ["read", "write", "edit"]
+      },
+      {
+        "pattern": "**/*.json",
+        "operations": ["read", "write", "edit"]
+      },
+      {
+        "pattern": "**/*.md",
+        "operations": ["read", "write", "edit"]
+      },
+      {
+        "pattern": "**/*.webp",
+        "operations": ["read"]
+      },
+      {
+        "pattern": "**/.gitignore",
+        "operations": ["read"]
+      }
+    ]
+  },
+  "tools": {
+    "allowlist": [
+      "Bash:git",
+      "Bash:npm",
+      "Bash:node"
+    ]
+  }
+}
