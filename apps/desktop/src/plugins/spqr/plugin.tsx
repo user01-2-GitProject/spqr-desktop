@@ -6,12 +6,17 @@
  * Pages: Shared memory (/shared-memory) and Bridge (/bridge).
  */
 
+import './command.css'
+
 import { type HermesPlugin, host, ROUTES_AREA, SIDEBAR_NAV_AREA, STATUSBAR_AREAS, Tip, TITLEBAR_AREAS } from '@hermes/plugin-sdk'
 
 import { BridgeView } from './bridge/BridgeView'
 import { registerBridgeLocales } from './bridge/i18n'
+import { ChatsColumn, Reserved } from './Columns'
+import { CommandPane } from './CommandPane'
 import { registerMemoryLocales } from './memory/i18n'
 import { MemoryView } from './memory/MemoryView'
+import { startRomanNumerals } from './numerals'
 
 function SpqrMarker() {
   return (
@@ -27,7 +32,12 @@ function SpqrTitlebar({ bridge, memory }: { bridge: string; memory: string }) {
 
   return (
     <div className="flex h-full items-center gap-1 px-2 [-webkit-app-region:no-drag]">
-      <span className="px-1 text-[0.75rem] font-semibold tracking-[0.2em] text-(--ui-text-primary)">SPQR</span>
+      <span
+        className="px-1 text-[0.8125rem] font-bold tracking-[0.2em] text-(--ui-text-primary)"
+        data-slot="spqr_titlebar_mark"
+      >
+        SPQR
+      </span>
       <button className={link} onClick={() => host.navigate('/bridge')} type="button">
         {bridge}
       </button>
@@ -45,6 +55,59 @@ const plugin: HermesPlugin = {
   defaultEnabled: true,
   register(ctx) {
     registerMemoryLocales(ctx.i18n)
+    // Every number in the interface is a Roman numeral while the SPQR skin is on.
+    startRomanNumerals(() => document.documentElement.dataset.hermesTheme === 'spqr')
+    // SPQR's left column, as a tab beside SESSIONS | BOTS in the sessions zone.
+    ctx.register({
+      id: 'command',
+      area: 'panes',
+      title: 'SPQR',
+      data: {
+        placement: 'left',
+        width: '300px',
+        collapsible: true,
+        hideOnly: true,
+        dock: { pane: 'sessions', pos: 'center', enforce: true }
+      },
+      render: () => <CommandPane />
+    })
+
+    // Right column: live group chat, individual chats I–IV, forum + research.
+    ctx.register({
+      id: 'chats',
+      area: 'panes',
+      title: 'Chats',
+      data: {
+        placement: 'main',
+        width: '300px',
+        dock: { pane: 'workspace', pos: 'right', enforce: true }
+      },
+      render: () => <ChatsColumn />
+    })
+
+    // Reserved strips above and below the main view; designs still to come.
+    ctx.register({
+      id: 'upper',
+      area: 'panes',
+      title: 'Menu',
+      data: { placement: 'main', height: '64px', dock: { pane: 'workspace', pos: 'top', enforce: true } },
+      render: () => (
+        <div className="spqr-pane-fill">
+          <Reserved label="Future menu" slot="spqr_upper" />
+        </div>
+      )
+    })
+    ctx.register({
+      id: 'lower',
+      area: 'panes',
+      title: 'Lower',
+      data: { placement: 'main', height: '140px', dock: { pane: 'workspace', pos: 'bottom', enforce: true } },
+      render: () => (
+        <div className="spqr-pane-fill">
+          <Reserved label="To be decided" slot="spqr_lower" />
+        </div>
+      )
+    })
     ctx.register({
       id: 'shared-memory-page',
       area: ROUTES_AREA,
