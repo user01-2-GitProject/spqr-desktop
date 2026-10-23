@@ -289,3 +289,80 @@ p.wordmark {
   --ui-green: #3f8f2a;
   --ui-text-success: #3f8f2a;
 }
+
+/* ── Workflow (bust) view in the left menu ── */
+.spqr-wf {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  margin: 0 0.625rem 0.625rem;
+  flex-direction: column;
+  border: 1px solid var(--dt-border);
+  border-radius: 0.5rem;
+  background: color-mix(in srgb, var(--dt-card) 70%, transparent);
+  text-align: left;
+}
+
+.spqr-wf:hover {
+  border-color: var(--dt-midground, var(--dt-ring));
+}
+
+.spqr-wf svg {
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+}
+
+.spqr-wf-caption {
+  padding: 0.375rem 0.625rem 0;
+  color: var(--ui-text-tertiary);
+  font-size: 0.6875rem;
+}
+
+.spqr-wf-empty {
+  display: grid;
+  flex: 1;
+  padding: 0.75rem;
+  place-items: center;
+  color: var(--ui-text-tertiary);
+  font-size: 0.75rem;
+  text-align: center;
+}
+
+.spqr-wf-edge {
+  stroke: color-mix(in srgb, var(--dt-midground, var(--dt-ring)) 55%, transparent);
+  stroke-width: 1.5;
+}
+
+.spqr-wf-brain {
+  fill: var(--dt-secondary);
+  stroke: var(--dt-midground, var(--dt-ring));
+  stroke-width: 2;
+}
+
+.spqr-wf-node {
+  fill: var(--dt-card);
+  stroke: var(--dt-primary);
+  stroke-width: 2;
+}
+
+.spqr-wf-num,
+.spqr-wf-name {
+  dominant-baseline: central;
+  fill: var(--ui-text-primary);
+  text-anchor: middle;
+}
+
+.spqr-wf-num {
+  font: 700 10px var(--spqr-display);
+}
+
+.spqr-wf-name {
+  font-size: 10px;
+  fill: var(--ui-text-secondary);
+}
+
+.spqr-cmd-task[data-selected] {
+  background: var(--dt-accent);
+  box-shadow: inset 2px 0 0 var(--dt-midground, var(--dt-ring));
+}

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react'
 
 import { roman } from './bridge/roman'
 import type { BridgeAgent, BridgeApi, StoredJob } from './bridge/types'
+import { WorkflowMini } from './Workflow'
 
 interface HermesReadDirEntry {
   name: string
@@ -97,6 +98,8 @@ export function CommandPane({
   }, [refresh])
 
   const tasks = [...jobs].sort((a, b) => a.created_at - b.created_at)
+  const [selected, setSelected] = useState<null | string>(null)
+  const selectedIndex = tasks.findIndex(job => job.task_id === selected)
 
   return (
     <div className="spqr-cmd" data-slot="spqr_command">
@@ -122,7 +125,10 @@ export function CommandPane({
 
       <section className="spqr-cmd-workflow">
         <h4>Workflow</h4>
-        <div className="spqr-cmd-placeholder">Bust workflow goes here</div>
+        <WorkflowMini
+          label={selectedIndex >= 0 ? `Task ${roman(selectedIndex + 1)}` : undefined}
+          taskId={selected}
+        />
       </section>
 
       <section className="spqr-cmd-bottom">
@@ -132,9 +138,10 @@ export function CommandPane({
             {tasks.map((job, i) => (
               <button
                 className="spqr-cmd-task"
+                data-selected={job.task_id === selected || undefined}
                 data-state={job.state}
                 key={job.task_id}
-                onClick={() => host.navigate('/bridge')}
+                onClick={() => setSelected(current => (current === job.task_id ? null : job.task_id))}
                 title={`${job.agent_id} · ${job.state}`}
                 type="button"
               >

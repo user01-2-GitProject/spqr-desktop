@@ -4,36 +4,11 @@ import { Button, Input, Textarea } from '@hermes/plugin-sdk'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { useBridgeText } from './i18n'
+import { type Layout, loadLayout, rememberTaskLayout, saveLayout } from './layout'
 import { roman } from './roman'
 import type { BridgeAgent, BridgeAgents, BridgeApi, BridgeStatus, BridgeTask, StoredJob } from './types'
 
 const POLL_MS = 4000
-// Window-local presentation choice (which slot is the Brain, who fills the Body); not bridge authority.
-const LAYOUT_KEY = 'spqr-bridge:hierarchy:v1'
-
-type Layout = { brain: string; body: string[] }
-
-function loadLayout(): Layout | null {
-  try {
-    const value = JSON.parse(localStorage.getItem(LAYOUT_KEY) || 'null')
-
-    if (value && typeof value.brain === 'string' && Array.isArray(value.body)) {
-      return { brain: value.brain, body: value.body.filter((id: unknown) => typeof id === 'string') }
-    }
-  } catch {
-    /* Storage can be unavailable; the page works without a remembered layout. */
-  }
-
-  return null
-}
-
-function saveLayout(layout: Layout) {
-  try {
-    localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout))
-  } catch {
-    /* Remembering the layout is a convenience only. */
-  }
-}
 
 function message(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error)
@@ -205,7 +180,7 @@ export function BridgeView({ api = window.hermesDesktop?.spqrBridge }: { api?: B
     setError('')
 
     try {
-      await api.start({
+      const started = await api.start({
         slot: layout.brain,
         agent_id: target,
         task: task.trim(),
@@ -213,6 +188,8 @@ export function BridgeView({ api = window.hermesDesktop?.spqrBridge }: { api?: B
         grant_id: grant.trim() || undefined,
         access: write ? 'write' : 'read_only'
       })
+
+      rememberTaskLayout(started.task_id, layout)
       setTask('')
       setJobs(await api.jobs())
     } catch (e) {
