@@ -18,6 +18,7 @@
 import {
   CHAT_EMPTY_AREA,
   COMPOSER_AREAS,
+  HermesOnly,
   host,
   LocalizedTabTitle,
   PALETTE_AREA,
@@ -25,8 +26,6 @@ import {
   translateNow
 } from '@hermes/plugin-sdk'
 import type { ChatEmptyProps, PluginContext, ProfileGroupRoute } from '@hermes/plugin-sdk'
-
-import { HermesOnly } from '@/components/spqr/hermes-only'
 
 import { startFaceClock, stopFaceClock } from './avatar'
 import {
