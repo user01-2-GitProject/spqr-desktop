@@ -3,8 +3,8 @@ import { type PluginI18n, usePluginI18n } from '@hermes/plugin-sdk'
 const namespace = 'spqr'
 
 const en = {
-  title: 'Shared memory',
-  subtitle: 'One library for every agent profile on this machine.',
+  title: 'Library of Alexandria',
+  subtitle: 'Every note your agents share, and the map that links them.',
   search: 'Search notes',
   newNote: 'New note',
   refresh: 'Refresh',
@@ -34,7 +34,7 @@ const en = {
   discard: 'Discard unsaved changes?',
   location: 'Library folder',
   agentHint: 'Agents can use the shared-memory CLI with this folder. Notes do not grant permissions.',
-  unavailable: 'Shared memory requires the desktop app.',
+  unavailable: 'The Library of Alexandria requires the desktop app.',
   duplicate: 'Ambiguous note title',
   createLinked: 'Create linked note',
   allNotes: 'All notes',

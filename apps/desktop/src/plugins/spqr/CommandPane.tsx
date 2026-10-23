@@ -1,8 +1,8 @@
 import './command.css'
 
-import { host } from '@hermes/plugin-sdk'
 import { useCallback, useEffect, useState } from 'react'
 
+import { Bust } from './bridge/busts/Bust'
 import { roman } from './bridge/roman'
 import type { BridgeAgent, BridgeApi, StoredJob } from './bridge/types'
 import { WorkflowMini } from './Workflow'
@@ -103,23 +103,16 @@ export function CommandPane({
 
   return (
     <div className="spqr-cmd" data-slot="spqr_command">
-      <section className="spqr-cmd-bots">
-        <h4>Bots</h4>
-        <div className="spqr-cmd-grid">
-          {agents.map(agent => (
-            <button
-              className="spqr-cmd-bot"
-              data-off={!agent.enabled || undefined}
-              key={agent.id}
-              onClick={() => host.navigate('/bridge')}
-              title={agent.description}
-              type="button"
-            >
-              <span className="spqr-cmd-avatar">{agent.id.charAt(0).toUpperCase()}</span>
-              <span className="truncate">{agent.id}</span>
-            </button>
-          ))}
-          {agents.length === 0 && <p className="spqr-cmd-empty">{error || 'No bots yet'}</p>}
+      <section className="spqr-cmd-feynman" data-slot="spqr_feynman">
+        <h4>Feynman</h4>
+        <div className="spqr-feynman">
+          <Bust id="feynman" label="Richard Feynman" />
+          <div>
+            <strong>Feynman</strong>
+            <p>{agents.length
+              ? `${roman(agents.length)} ${agents.length === 1 ? 'bot' : 'bots'} at his command`
+              : error || 'Waiting for bots'}</p>
+          </div>
         </div>
       </section>
 

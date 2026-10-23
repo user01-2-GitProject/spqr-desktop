@@ -207,3 +207,9 @@
     overflow: visible;
   }
 }
+
+.memory-burn-note {
+  margin: 0 0 0.75rem;
+  color: var(--ui-text-secondary);
+  font-size: 0.8125rem;
+}

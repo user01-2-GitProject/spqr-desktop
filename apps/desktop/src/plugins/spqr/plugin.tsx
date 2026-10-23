@@ -3,7 +3,7 @@
  * (bridge jobs, all-agent rooms, shared memory). Keep SPQR changes inside
  * this folder so upstream Hermes merges stay conflict-free.
  *
- * Pages: Shared memory (/shared-memory) and Bridge (/bridge).
+ * Pages: Library of Alexandria (/shared-memory) and Bridge (/bridge).
  */
 
 import './command.css'
@@ -15,6 +15,7 @@ import { registerBridgeLocales } from './bridge/i18n'
 import { ChatsColumn, Reserved } from './Columns'
 import { CommandPane } from './CommandPane'
 import { registerMemoryLocales } from './memory/i18n'
+import { LibrarySettings } from './memory/LibrarySettings'
 import { MemoryView } from './memory/MemoryView'
 import { startRomanNumerals } from './numerals'
 
@@ -67,6 +68,7 @@ const plugin: HermesPlugin = {
   defaultEnabled: true,
   register(ctx) {
     registerMemoryLocales(ctx.i18n)
+    ctx.registerSettingsPage({ id: 'library', title: 'Library of Alexandria', icon: 'library', render: () => <LibrarySettings /> })
     // Every number in the interface is a Roman numeral while the SPQR skin is on.
     startRomanNumerals(() => document.documentElement.dataset.hermesTheme === 'spqr')
     // SPQR's left column, as a tab beside SESSIONS | BOTS in the sessions zone.
@@ -84,11 +86,11 @@ const plugin: HermesPlugin = {
       render: () => <CommandPane />
     })
 
-    // Right column: live group chat, individual chats I–IV, forum + research.
+    // The Forum (right column): live group chat, individual chats I–IV, the memory map.
     ctx.register({
       id: 'chats',
       area: 'panes',
-      title: 'Chats',
+      title: 'The Forum',
       data: {
         placement: 'main',
         width: '300px',
