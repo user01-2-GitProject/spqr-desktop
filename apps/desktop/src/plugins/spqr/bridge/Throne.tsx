@@ -190,7 +190,7 @@ export function Throne({
   const cut = (id: string) => onBody(body.filter(member => member !== id))
 
   return (
-    <section className="throne" data-crowned={crowned || undefined}>
+    <section className="throne" data-austere={emperor.austere || undefined} data-crowned={crowned || undefined}>
       <div className="throne-stage" onPointerCancel={() => setDrag(null)} onPointerMove={move} onPointerUp={drop} ref={stage}>
         <svg aria-hidden="false" className="throne-vines">
           {body.map(id =>
@@ -203,7 +203,7 @@ export function Throne({
 
         <div className="throne-square">
           <div aria-hidden="true" className="throne-columns" />
-          <span className="throne-inscription">Imperator</span>
+          <span className="throne-inscription">{emperor.inscription ?? 'Imperator'}</span>
           <Bust
             className="throne-bust"
             id={emperor.id}

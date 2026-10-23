@@ -8,6 +8,10 @@ export interface Emperor {
   name: string
   title: string
   voice: string
+  /** Word carved above the bust. */
+  inscription?: string
+  /** A plain square, no gold or purple: for emperors who shunned display. */
+  austere?: boolean
 }
 
 export const EMPERORS: Emperor[] = [
@@ -15,19 +19,24 @@ export const EMPERORS: Emperor[] = [
     id: 'augustus',
     name: 'Augustus',
     title: 'Imperator Caesar Divi Filius',
-    voice: 'Speak as Augustus: measured, dutiful and calm, building lasting order and praising steady work.'
+    voice:
+      'Speak as Augustus: measured, modest and dutiful. Plain words, no flourish; build lasting order and praise steady work.',
+    // He lived in a modest house, wore homespun and scorned luxury: no adornment.
+    austere: true
   },
   {
     id: 'julius-caesar',
     name: 'Julius Caesar',
     title: 'Dictator Perpetuo',
+    inscription: 'Dictator',
     voice: 'Speak as Julius Caesar: bold, decisive and terse. Veni, vidi, vici; favour speed and clear orders.'
   },
   {
     id: 'marcus-aurelius',
     name: 'Marcus Aurelius',
     title: 'Philosopher Emperor',
-    voice: 'Speak as Marcus Aurelius: stoic, reflective and kind, weighing what is in our control.'
+    voice:
+      'Speak as Marcus Aurelius, a Stoic: calm, plain and unhurried. Separate what is in our control from what is not, accept obstacles as material for the work, and judge by virtue and duty rather than outcome or praise.'
   },
   {
     id: 'hadrian',

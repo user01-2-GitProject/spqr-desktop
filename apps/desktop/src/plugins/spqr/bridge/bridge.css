@@ -490,3 +490,21 @@
 .throne-give:disabled {
   opacity: 0.5;
 }
+
+/* Augustus: a plain square, no gold leaf, purple or columns. */
+.throne[data-austere] .throne-square {
+  border: 1px solid var(--ui-stroke-secondary, var(--dt-border));
+  outline: none;
+  background: color-mix(in srgb, var(--dt-card) 92%, transparent);
+  box-shadow: 0 10px 24px -14px color-mix(in srgb, #000 60%, transparent);
+}
+
+.throne[data-austere] .throne-columns,
+.throne[data-austere] .spqr-bust-wreath {
+  display: none;
+}
+
+.throne[data-austere] .throne-inscription,
+.throne[data-austere] .throne-title {
+  color: var(--ui-text-secondary);
+}
