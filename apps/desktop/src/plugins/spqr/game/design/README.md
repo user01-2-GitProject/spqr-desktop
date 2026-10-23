@@ -1,6 +1,6 @@
 # SPQR game art and level direction
 
-This is the first art and level pass for the game surface. It keeps the StarNet-style separation between a logical tile map and the renderer, while replacing its station fiction and art with SPQR's Roman civic world. Nothing here changes the active side panes or plugs a game runtime into Home yet.
+This is the first art and level pass for the game surface. It keeps the StarNet-style separation between a logical tile map and the renderer, while replacing its station fiction and art with SPQR's Roman civic world. Home now displays the Forum concept and floor plan in its main viewer; the display is a preview, not a playable game runtime.
 
 ## Art target
 
@@ -16,10 +16,12 @@ See the [level map](forum-map-v1.svg) and [`forum-level-v1.json`](forum-level-v1
 
 The rectangle coordinates are signed logical tile coordinates. Rooms and corridors are separate geometry records; the renderer adds the hull margin and projects them into its non-negative bake frame. Every room exceeds StarNet's 3-tile minimum, each connector exceeds its 2-tile minimum, and the complete plan is far inside the 240-tile per-axis span. The corridors touch both adjoining room edges, keeping all five rooms connected.
 
+The JSON is SPQR's design format, not a StarNet save document or `StationBake` input. A future adapter must translate `[x, y, width, height]` into the model's inclusive rectangle endpoints (`x1=x`, `y1=y`, `x2=x+width-1`, `y2=y+height-1`), add stable room IDs/order and presentation metadata, then ask the model to project geometry. The `connections` list documents intended routes; the world model derives doors from adjacent room/corridor boundaries. Do not pass this file straight to the bake or shift its signed coordinates a second time.
+
 ### Translation notes
 
 - Keep the level model deterministic and independent of canvas or art assets.
 - Treat zone palettes and decorative props as presentation metadata; they must not affect reachability.
 - Leave a clear 2-tile walking lane through every corridor and a 3-tile open landing at each room entrance.
 - Add doors, columns, furniture, and garden fixtures as a later art/prop pass after the room geometry is running.
-- Treat this as a first authored layout. The Home viewer still needs the game runtime and level loader before this becomes playable.
+- Treat this as a first authored layout. Home displays the concept and floor plan; the viewer still needs the game runtime and level loader before the level becomes playable.

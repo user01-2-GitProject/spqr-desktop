@@ -1,6 +1,8 @@
 import './home.css'
 
 import { useState } from 'react'
+import forumMap from './game/design/forum-map-v1.svg'
+import forumArt from './game/design/assets/forum-concept-v1.png'
 
 const SECOND_VIEWERS = [
   { id: 'off', label: 'Off' },
@@ -35,12 +37,17 @@ export function HomeView() {
 
       <section aria-label="Main game viewer" className="spqr-home-stage">
         <div className="spqr-home-viewport" data-viewer="main">
-          <span className="spqr-home-wordmark">SPQR</span>
-          <div className="spqr-home-runtime-note">
-            <span aria-hidden="true" className="spqr-home-runtime-mark">✦</span>
-            <p>Game viewer</p>
-            <small>Choose a game from the left rail to begin</small>
-          </div>
+          <figure className="spqr-home-forum-art">
+            <img alt="Pixel-art concept of the Roman Forum command complex" src={forumArt} />
+            <figcaption>
+              <span>WORLD I · LEVEL DESIGN</span>
+              <strong>The Forum</strong>
+              <small>Five rooms · four connecting routes</small>
+            </figcaption>
+          </figure>
+          <aside aria-label="The Forum room layout" className="spqr-home-forum-map">
+            <img alt="Floor plan showing the atrium connected to four surrounding rooms" src={forumMap} />
+          </aside>
           {selectedViewer && selectedViewer.id !== 'off' && (
             <aside aria-label={`${selectedViewer.label} second viewer`} className="spqr-home-secondary-viewer">
               <div className="spqr-home-secondary-title">
@@ -52,7 +59,7 @@ export function HomeView() {
           )}
           <div className="spqr-home-viewer-footer">
             <span>MAIN VIEWER</span>
-            <span>SPQR · GAME</span>
+            <span>SPQR · CONCEPT PREVIEW</span>
           </div>
         </div>
       </section>
