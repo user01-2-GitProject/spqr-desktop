@@ -1,0 +1,1 @@
+{"ok":true,"mode":"chained","available":false,"reason":"no OpenAI API key (set OPENAI_API_KEY or voice.gpt_live.api_key)","model":"gpt-live-1","voice":"marin"}

@@ -7,6 +7,7 @@ import { $freeTierStatus, refreshFreeTierStatus, setFreeTierRoute } from '@/stor
 import { $setupReadyTick } from '@/store/live-sync'
 import { dismissNotification, notify } from '@/store/notifications'
 import { $desktopOnboarding } from '@/store/onboarding'
+import { noteBackendStatus } from '@/store/spqr-engine'
 import type { StatusResponse } from '@/types/hermes'
 
 // Statusbar health is ambient chrome, not live data — nothing the user acts on
@@ -145,6 +146,7 @@ export function useStatusSnapshot(
 
         if (statusResult.status === 'fulfilled') {
           const next = statusResult.value
+          noteBackendStatus(next)
           // Preserve reference identity on a no-op: the 60s tick re-reads a
           // usually-unchanged snapshot, and a fresh object for the same content
           // re-renders every consumer for nothing.

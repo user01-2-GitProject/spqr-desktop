@@ -11,6 +11,7 @@ import { useStore } from '@nanostores/react'
 import { type ComponentProps, lazy, memo, type ReactNode, Suspense, useMemo } from 'react'
 import { Navigate, Route, Routes, useParams } from 'react-router'
 
+import { HermesOnly } from '@/components/spqr/hermes-only'
 import { ContribBoundary, ContribRender } from '@/contrib/react/boundary'
 import { useContributions } from '@/contrib/react/use-contributions'
 import { $activeConnectionId } from '@/store/connections'
@@ -188,9 +189,30 @@ export const ChatRoutesSurface = memo(function ChatRoutesSurface({
     <Routes>
       <Route element={chatView} index />
       <Route element={chatView} path=":sessionId" />
-      <Route element={page(<CapabilitiesView setStatusbarItemGroup={setStatusbarItemGroup} />)} path="capabilities" />
-      <Route element={page(<MessagingView setStatusbarItemGroup={setStatusbarItemGroup} />)} path="messaging" />
-      <Route element={page(<ArtifactsView setStatusbarItemGroup={setStatusbarItemGroup} />)} path="artifacts" />
+      <Route
+        element={page(
+          <HermesOnly what="Capabilities">
+            <CapabilitiesView setStatusbarItemGroup={setStatusbarItemGroup} />
+          </HermesOnly>
+        )}
+        path="capabilities"
+      />
+      <Route
+        element={page(
+          <HermesOnly what="Messaging">
+            <MessagingView setStatusbarItemGroup={setStatusbarItemGroup} />
+          </HermesOnly>
+        )}
+        path="messaging"
+      />
+      <Route
+        element={page(
+          <HermesOnly what="Artifacts">
+            <ArtifactsView setStatusbarItemGroup={setStatusbarItemGroup} />
+          </HermesOnly>
+        )}
+        path="artifacts"
+      />
       <Route element={null} path="agents" />
       <Route element={null} path="command-center" />
       <Route element={null} path="cron" />
