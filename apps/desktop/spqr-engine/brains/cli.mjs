@@ -4,7 +4,7 @@
 // conversation id), and makeBrain() turns a spec into the same Brain shape opencode.mjs has:
 //   id, label, models(), run({ text, cwd, resume, onText, signal }) -> { text, resume, usage }
 
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -27,7 +27,72 @@ const json = line => {
 
 const emptyUsage = () => ({ input: 0, output: 0, reasoning: 0, total: 0, cost: 0 })
 
+// Newest installed version of a mise tool whose binary sits in a nested folder.
+function miseNewest(tool, name) {
+  try {
+    const root = path.join(MISE, tool)
+    const versions = fs
+      .readdirSync(root)
+      .filter(v => /^\d/.test(v))
+      .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))
+
+    for (const v of versions) {
+      const dir = path.join(root, v)
+      const direct = path.join(dir, name)
+
+      if (fs.existsSync(direct)) {
+        return direct
+      }
+
+      for (const sub of fs.readdirSync(dir)) {
+        const nested = path.join(dir, sub, name)
+
+        if (fs.existsSync(nested)) {
+          return nested
+        }
+      }
+    }
+  } catch {
+    // not installed through mise
+  }
+
+  return null
+}
+
 export const SPECS = {
+  crush: {
+    label: 'crush',
+    bin: () => process.env.SPQR_CRUSH_BIN || miseNewest('crush', 'crush') || 'crush',
+    // Defaults to the local llama 3.2 (free, runs on this machine); SPQR_CRUSH_MODEL picks another.
+    // The prompt goes after `--` so text starting with "-" is never read as a flag. (crush reads a
+    // piped stdin only if it is already there when it starts, so stdin is not used.)
+    args: ({ text, resume }) => [
+      'run',
+      '-q',
+      '-m',
+      process.env.SPQR_CRUSH_MODEL || 'ollama/llama3.2:latest',
+      ...(resume ? ['-s', resume] : []),
+      '--',
+      text
+    ],
+    stdin: false,
+    // crush prints the plain answer; its session id comes from `crush session last` afterwards.
+    plain: true,
+    afterRun(cwd, bin) {
+      try {
+        const out = execFileSync(bin, ['session', 'last', '--json', '-c', cwd], {
+          encoding: 'utf8',
+          timeout: 15000,
+          stdio: ['ignore', 'pipe', 'ignore']
+        })
+
+        return JSON.parse(out)?.meta?.id || null
+      } catch {
+        return null
+      }
+    }
+  },
+
   claude: {
     label: 'Claude Code',
     bin: () => process.env.SPQR_CLAUDE_BIN || firstExisting(path.join(MISE, 'claude', 'latest', 'claude')) || 'claude',
@@ -182,6 +247,12 @@ export function makeBrain(id) {
         let stderr = ''
 
         child.stdout.on('data', chunk => {
+          if (spec.plain) {
+            turn.emit(String(chunk), { delta: true })
+
+            return
+          }
+
           buffer += chunk
           let nl
 
@@ -204,6 +275,18 @@ export function makeBrain(id) {
 
           if (tail) {
             spec.onEvent(tail, turn)
+          }
+
+          if (spec.plain && code !== 0) {
+            const lines = `${stderr}\n${turn.text}`.split('\n').map(l => l.trim()).filter(Boolean)
+
+            const meaningful = lines.filter(l => l !== 'ERROR')
+
+            turn.error = meaningful.find(l => /failed|error/i.test(l)) || meaningful[0] || null
+          }
+
+          if (spec.plain && !turn.error && spec.afterRun) {
+            turn.resume = spec.afterRun(cwd || os.homedir(), spec.bin()) || turn.resume
           }
 
           if (turn.error || (code !== 0 && !turn.text)) {
