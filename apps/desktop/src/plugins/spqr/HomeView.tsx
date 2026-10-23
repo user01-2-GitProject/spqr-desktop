@@ -1,8 +1,7 @@
 import './home.css'
 
 import { useState } from 'react'
-import forumArt from './game/design/assets/forum-concept-v1.png'
-import { ForumLevelMap } from './game/ForumLevelMap'
+import { ForumLevelView } from './game/ForumLevelView'
 
 const SECOND_VIEWERS = [
   { id: 'off', label: 'Off' },
@@ -37,17 +36,7 @@ export function HomeView() {
 
       <section aria-label="Main game viewer" className="spqr-home-stage">
         <div className="spqr-home-viewport" data-viewer="main">
-          <figure className="spqr-home-forum-art">
-            <img alt="Pixel-art concept of the Roman Forum command complex" src={forumArt} />
-            <figcaption>
-              <span>WORLD I · LEVEL DESIGN</span>
-              <strong>The Forum</strong>
-              <small>Five rooms · four connecting routes</small>
-            </figcaption>
-          </figure>
-          <aside aria-label="The Forum room layout" className="spqr-home-forum-map">
-            <ForumLevelMap />
-          </aside>
+          <ForumLevelView />
           {selectedViewer && selectedViewer.id !== 'off' && (
             <aside aria-label={`${selectedViewer.label} second viewer`} className="spqr-home-secondary-viewer">
               <div className="spqr-home-secondary-title">
@@ -59,7 +48,7 @@ export function HomeView() {
           )}
           <div className="spqr-home-viewer-footer">
             <span>MAIN VIEWER</span>
-            <span>SPQR · CONCEPT PREVIEW</span>
+            <span>SPQR · PLAYABLE GEOMETRY SLICE</span>
           </div>
         </div>
       </section>

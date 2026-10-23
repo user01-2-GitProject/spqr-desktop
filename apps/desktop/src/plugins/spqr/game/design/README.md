@@ -1,6 +1,6 @@
 # SPQR game art and level direction
 
-This is the first art and level pass for the game surface. It keeps the StarNet-style separation between a logical tile map and the renderer, while replacing its station fiction and art with SPQR's Roman civic world. Home now displays the Forum concept and a schematic projected from the level geometry. The station adapter and walk-path projection are in `game/model/`; the viewer is still a preview, not a full game runtime.
+This is the first level foundation for the game surface. It keeps the StarNet-style separation between a logical tile map and the renderer, while replacing its station fiction and art with SPQR's Roman civic world. Home now displays an interactive, geometry-first Forum navigation slice. The concept image remains an art-direction reference; its detailed art is deferred until the level and runtime contracts are established. The station adapter and walk-path projection are in `game/model/`.
 
 ## Art target
 
@@ -26,5 +26,5 @@ This is a small SPQR-owned geometry slice that follows the relevant rules in Sta
 - Treat zone palettes and decorative props as presentation metadata; they must not affect reachability.
 - Leave a clear 2-tile walking lane through every corridor and a 3-tile open landing at each room entrance.
 - Add doors, columns, furniture, and garden fixtures as a later art/prop pass after the room geometry is running.
-- Treat this as a first authored layout. Home displays the concept and floor plan; the viewer still needs the game runtime and level loader before the level becomes playable.
-- The current projection handles room/corridor geometry and cardinal pathfinding. Props, belts, sealing, chamfer blocking, rendering bake, movement input, and game-agent wiring remain later work.
+- Treat this as a first authored layout. Home can route a placeholder marker across the projected room geometry with pointer or keyboard input; this is a navigation slice, not a game agent or art-complete level.
+- The current projection handles room/corridor geometry and cardinal pathfinding. Props, belts, sealing, chamfer blocking, the production rendering bake, persistence, and Hermes/game-agent wiring remain later work.
