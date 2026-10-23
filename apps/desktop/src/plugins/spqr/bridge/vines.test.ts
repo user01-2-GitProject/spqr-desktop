@@ -24,9 +24,14 @@ describe('dropVine', () => {
     expect(dropVine(['a', 'b'], 'a', 'a')).toEqual(['a', 'b'])
   })
 
-  it('a lifted vine dropped on empty ground, or on another vined square, is cut', () => {
+  it('a lifted vine dropped on empty ground is cut', () => {
     expect(dropVine(['a', 'b'], 'a', null)).toEqual(['b'])
+  })
+
+  it('the newest vine takes an occupied square, keeping its own place in line', () => {
     expect(dropVine(['a', 'b'], 'a', 'b')).toEqual(['b'])
+    expect(dropVine(['a', 'b', 'c'], 'a', 'c')).toEqual(['c', 'b'])
+    expect(dropVine(['a', 'b', 'c'], 'c', 'a')).toEqual(['b', 'a'])
   })
 
   it('never mutates the body it was given', () => {

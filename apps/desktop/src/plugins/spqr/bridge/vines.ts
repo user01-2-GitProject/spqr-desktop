@@ -32,11 +32,15 @@ export function vineShape(from: Point, to: Point): { d: string; leaves: Point[];
  * off (null for a new vine from the throne); `target` is the square it landed
  * on (null for empty ground, which cuts a lifted vine).
  *
- * A new vine joins the end of the line; a moved vine keeps its place. A vine
- * can't land on a square that already has one, so dropping a lifted vine
- * there cuts it.
+ * A new vine joins the end of the line; a moved vine keeps its place. A
+ * lifted vine dropped on a square that already has one takes that square
+ * (the newest vine wins), and the square's old vine is cut.
  */
 export function dropVine(body: string[], from: string | null, target: string | null | undefined): string[] {
+  if (from && target && target !== from && body.includes(target)) {
+    return body.filter(id => id !== target).map(id => (id === from ? target : id))
+  }
+
   let next = from ? body.filter(id => id !== from) : [...body]
 
   if (target && !next.includes(target)) {
