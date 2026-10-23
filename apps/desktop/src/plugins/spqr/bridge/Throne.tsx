@@ -4,31 +4,11 @@ import { Bust } from './busts/Bust'
 import { type Emperor, EMPERORS } from './emperors'
 import { roman } from './roman'
 import type { BridgeAgent } from './types'
-
-interface Point {
-  x: number
-  y: number
-}
+import { dropVine, type Point, vineShape } from './vines'
 
 /** A grape vine from the throne to a square: a drooping curve with leaves and a cluster. */
 function Vine({ from, to, onCut, label }: { from: Point; to: Point; onCut?: () => void; label?: string }) {
-  const midY = (from.y + to.y) / 2
-  const d = `M${from.x},${from.y} C${from.x},${midY + 30} ${to.x},${midY - 30} ${to.x},${to.y}`
-
-  const at = (t: number): Point => {
-    // Point on the cubic, for placing leaves along the vine.
-    const u = 1 - t
-    const c1 = { x: from.x, y: midY + 30 }
-    const c2 = { x: to.x, y: midY - 30 }
-
-    return {
-      x: u * u * u * from.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * to.x,
-      y: u * u * u * from.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * to.y
-    }
-  }
-
-  const leaves = [0.25, 0.5, 0.75].map(at)
-  const grapes = at(0.62)
+  const { d, leaves, grapes } = vineShape(from, to)
 
   return (
     <g className="throne-vine" data-draft={onCut ? undefined : ''}>
@@ -175,13 +155,7 @@ export function Throne({
       .find(Boolean)
       ?.getAttribute('data-throne-square')
 
-    let next = drag.from ? body.filter(id => id !== drag.from) : [...body]
-
-    if (target && !next.includes(target)) {
-      // Moving a vine keeps its place in the order; a new vine joins the end.
-      const at = drag.from ? body.indexOf(drag.from) : next.length
-      next = [...next.slice(0, at), target, ...next.slice(at)]
-    }
+    const next = dropVine(body, drag.from, target)
 
     if (next.join('\n') !== body.join('\n')) {onBody(next)}
     setDrag(null)
