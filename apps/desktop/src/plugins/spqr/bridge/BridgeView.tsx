@@ -49,6 +49,7 @@ export function BridgeView({ api = window.hermesDesktop?.spqrBridge }: { api?: B
   const [grant, setGrant] = useState('')
   const [write, setWrite] = useState(false)
   const [starting, setStarting] = useState(false)
+  const [daemonBusy, setDaemonBusy] = useState(false)
   const [emperor, setEmperor] = useState(loadEmperor)
   // A Brain waiting for its default Body (fresh install or just switched); once seeded, an empty Body stays empty.
   const [seedBrain, setSeedBrain] = useState<null | string>(() => (loadLayout() === null ? '*' : null))
@@ -209,6 +210,27 @@ export function BridgeView({ api = window.hermesDesktop?.spqrBridge }: { api?: B
     }
   }
 
+  const setDaemonEnabled = async (enabled: boolean) => {
+    if (!api) {return}
+    setDaemonBusy(true)
+    setError('')
+
+    try {
+      const next = await api.setDaemonEnabled(enabled)
+      setStatus(next)
+      setJobs(await api.jobs())
+
+      if (enabled && layout.brain) {await loadAgents(layout.brain)}
+
+      if (!enabled) {setAgentsBySlot({})}
+    } catch (e) {
+      setError(message(e))
+      await refresh()
+    } finally {
+      setDaemonBusy(false)
+    }
+  }
+
   if (!api) {return <div className="spqr-bridge">{t('daemonDown')}</div>}
 
   const brainState = agentsBySlot[layout.brain]
@@ -225,10 +247,23 @@ export function BridgeView({ api = window.hermesDesktop?.spqrBridge }: { api?: B
             {status.daemonRunning ? t('daemonUp') : t('daemonDown')}
           </span>
         )}
+        {status && (
+          <Button
+            disabled={daemonBusy || (!status.daemonRunning && !status.scriptFound)}
+            onClick={() => void setDaemonEnabled(!status.daemonRunning)}
+            size="sm"
+            variant={status.daemonRunning ? 'destructive' : 'default'}
+          >
+            {daemonBusy ? (status.daemonRunning ? t('stopping') : t('startingDaemon')) :
+              status.daemonRunning ? t('turnOff') : t('turnOn')}
+          </Button>
+        )}
         <Button onClick={() => void refresh().then(() => loadAgents(layout.brain))} size="sm" variant="outline">
           {t('refresh')}
         </Button>
       </header>
+
+      {status?.daemonRunning && <p className="bridge-safety-note" role="note">{t('stopWarning')}</p>}
 
       {error && <p className="bridge-error" role="alert">{error}</p>}
       {status && !status.scriptFound && (

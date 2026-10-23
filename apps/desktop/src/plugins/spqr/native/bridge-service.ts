@@ -5,6 +5,7 @@
  * `*.token` files in the SPQR config dir. Jobs the page starts are remembered locally because
  * the bridge has no "list my jobs" tool.
  */
+import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
@@ -110,15 +111,42 @@ export class BridgeService {
     }
   }
 
-  status(): BridgeStatus {
+  async status(): Promise<BridgeStatus> {
+    let serviceActive: boolean | null = null
+
+    if (process.platform === 'linux') {
+      try {
+        const state = await this.systemctl(['show', '--property=ActiveState', '--value', 'spqr-bridge.service'])
+        serviceActive = state.trim() === 'active'
+      } catch {
+        // Keep the socket check as a fallback when systemd is unavailable to this process.
+      }
+    }
+
     return {
       configDir: this.paths.configDir,
       repo: this.paths.repo,
-      daemonRunning: existsSync(this.socket),
+      // systemd is authoritative when available: keep the Stop control available
+      // during startup or if the daemon's socket has gone stale.
+      daemonRunning: serviceActive ?? existsSync(this.socket),
       scriptFound: existsSync(this.script),
       slots: this.slots(),
       defaultWorkspace: [path.join(path.dirname(this.paths.repo), 'workspaces'), path.join(this.paths.repo, 'workspaces')].find(existsSync) ?? path.join(this.paths.repo, 'workspaces')
     }
+  }
+
+  async setDaemonEnabled(enabled: unknown): Promise<BridgeStatus> {
+    if (typeof enabled !== 'boolean') {throw new Error('enabled must be a boolean')}
+
+    if (process.platform !== 'linux') {throw new Error('SPQR bridge controls require Linux systemd')}
+
+    await this.systemctl([enabled ? 'start' : 'stop', 'spqr-bridge.service'])
+
+    // Drop desktop-owned MCP clients as the shared daemon shuts down. They will
+    // reconnect lazily after the user starts the bridge again.
+    if (!enabled) {this.close()}
+
+    return this.status()
   }
 
   async agents(slot: unknown) {
@@ -248,5 +276,17 @@ export class BridgeService {
     const tmp = `${this.jobsFile}.tmp`
     writeFileSync(tmp, JSON.stringify(jobs, null, 2), { mode: 0o600 })
     renameSync(tmp, this.jobsFile)
+  }
+
+  private systemctl(args: string[]): Promise<string> {
+    return new Promise((resolve, reject) => {
+      execFile('systemctl', ['--user', ...args], { timeout: 20_000, windowsHide: true }, (error, stdout, stderr) => {
+        if (error) {
+          reject(new Error(stderr.trim() || error.message))
+        } else {
+          resolve(stdout)
+        }
+      })
+    })
   }
 }

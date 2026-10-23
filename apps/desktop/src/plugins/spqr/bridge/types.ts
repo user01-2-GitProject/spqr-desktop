@@ -62,6 +62,7 @@ export interface StartInput {
 
 export interface BridgeApi {
   status(): Promise<BridgeStatus>
+  setDaemonEnabled(enabled: boolean): Promise<BridgeStatus>
   agents(slot: string): Promise<BridgeAgents>
   start(input: StartInput): Promise<BridgeTask>
   get(input: { slot: string; task_id: string; wait_seconds?: number }): Promise<BridgeTask>

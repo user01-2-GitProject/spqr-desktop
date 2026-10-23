@@ -18,6 +18,7 @@ export function registerBridgeIpc(
   }
 
   handle('spqr:bridge:status', () => service.status())
+  handle('spqr:bridge:set-enabled', input => service.setDaemonEnabled((input as { enabled?: unknown })?.enabled))
   handle('spqr:bridge:agents', input => service.agents((input as { slot?: unknown })?.slot))
   handle('spqr:bridge:start', input => service.start(input))
   handle('spqr:bridge:get', input => service.get(input))

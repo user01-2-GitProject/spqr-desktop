@@ -33,6 +33,7 @@ contextBridge.exposeInMainWorld('hermesDesktop', {
   },
   spqrBridge: {
     status: () => ipcRenderer.invoke('spqr:bridge:status'),
+    setDaemonEnabled: enabled => ipcRenderer.invoke('spqr:bridge:set-enabled', { enabled }),
     agents: slot => ipcRenderer.invoke('spqr:bridge:agents', { slot }),
     start: input => ipcRenderer.invoke('spqr:bridge:start', input),
     get: input => ipcRenderer.invoke('spqr:bridge:get', input),

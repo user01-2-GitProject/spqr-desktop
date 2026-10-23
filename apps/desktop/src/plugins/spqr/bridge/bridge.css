@@ -45,6 +45,11 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
+.bridge-safety-note {
+  color: var(--ui-text-danger, #d9534f);
+  font-size: 0.8rem;
+  margin: -0.5rem 0 0;
+}
 .bridge-pill {
   font-size: 0.75rem;
   padding: 0.2rem 0.6rem;

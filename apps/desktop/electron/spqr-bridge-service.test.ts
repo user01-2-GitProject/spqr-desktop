@@ -65,7 +65,7 @@ async function fixture({ daemon = true } = {}) {
 
 test('discovers valid slots and reports daemon state', async () => {
   const { service } = await fixture()
-  const status = service.status()
+  const status = await service.status()
   assert.deepEqual(status.slots, ['caesar', 'codex'])
   assert.equal(status.daemonRunning, true)
   assert.equal(status.scriptFound, true)

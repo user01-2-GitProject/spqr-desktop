@@ -12,6 +12,10 @@ One window shows the hierarchy:
   grant id and tick write.
 - **Jobs**: tasks started from this page, polled until they finish. Click one for its result.
 
+The header's **Turn bridge off** control stops the shared `spqr-bridge.service` for the user. This
+interrupts active SPQR jobs. **Turn bridge on** starts that same user service again. The control is
+available only on Linux systems with systemd; the bridge status reflects the service and socket.
+
 ## How it connects
 
 Electron main runs `scripts/spqr-v2 SLOT` once per slot, the same command every agent uses, and talks
