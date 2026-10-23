@@ -146,7 +146,9 @@ export function CommandPane({
                 type="button"
               >
                 <b>{roman(i + 1)}</b>
-                <span className="truncate">{job.task}</span>
+                <span className="truncate" data-spqr-arabic="">
+                  {job.task}
+                </span>
               </button>
             ))}
             {tasks.length === 0 && <p className="spqr-cmd-empty">No tasks</p>}

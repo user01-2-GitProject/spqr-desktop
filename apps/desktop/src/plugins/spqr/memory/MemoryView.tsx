@@ -256,7 +256,7 @@ export function MemoryView({ api = window.hermesDesktop?.sharedMemory }: { api?:
                 type="button"
               >
                 <strong>{note.title}</strong>
-                <small>{note.content.slice(0, 80)}</small>
+                <small data-spqr-arabic="">{note.content.slice(0, 80)}</small>
               </button>
             ))}
           </div>

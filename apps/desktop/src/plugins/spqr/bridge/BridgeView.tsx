@@ -365,7 +365,9 @@ export function BridgeView({ api = window.hermesDesktop?.spqrBridge }: { api?: B
                   <span className="bridge-route">
                     {job.slot} → {job.agent_id}
                   </span>
-                  <span className="bridge-task">{job.task}</span>
+                  <span className="bridge-task" data-spqr-arabic="">
+                    {job.task}
+                  </span>
                   <span className="bridge-muted">{age(job.created_at)}</span>
                 </button>
                 {!job.terminal && (

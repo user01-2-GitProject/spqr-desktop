@@ -16,6 +16,7 @@ import { ChatsColumn, Reserved } from './Columns'
 import { CommandPane } from './CommandPane'
 import { registerMemoryLocales } from './memory/i18n'
 import { MemoryView } from './memory/MemoryView'
+import { startRomanNumerals } from './numerals'
 
 function SpqrMarker() {
   return (
@@ -54,6 +55,8 @@ const plugin: HermesPlugin = {
   defaultEnabled: true,
   register(ctx) {
     registerMemoryLocales(ctx.i18n)
+    // Every number in the interface is a Roman numeral while the SPQR skin is on.
+    startRomanNumerals(() => document.documentElement.dataset.hermesTheme === 'spqr')
     // SPQR's left column, as a tab beside SESSIONS | BOTS in the sessions zone.
     ctx.register({
       id: 'command',
