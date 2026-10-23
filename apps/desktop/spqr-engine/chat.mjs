@@ -7,6 +7,7 @@ import { randomBytes } from 'node:crypto'
 
 import { makeBrain, SPECS } from './brains/cli.mjs'
 import * as opencode from './brains/opencode.mjs'
+import { loadSessions, saveSessions } from './store.mjs'
 
 // Every agent that can be the Brain. The chat's model picker lists them; picking one
 // switches who answers that chat, and new chats start with the last one picked.
@@ -17,6 +18,36 @@ const brainOf = s => BRAINS[s?.brain] || BRAINS[currentBrain]
 
 const sessions = new Map()
 let rowCounter = 0
+let storeFile = null
+
+// Load saved chats from `file` and keep saving there. Without a call, chats live in memory only.
+export function initSessions(file) {
+  storeFile = file
+
+  for (const saved of loadSessions(file)) {
+    const id = randomBytes(4).toString('hex')
+
+    sessions.set(id, { ...saved, id, running: false, title: saved.title || '' })
+
+    for (const m of saved.messages) {
+      rowCounter = Math.max(rowCounter, m.row)
+    }
+  }
+}
+
+function persist() {
+  if (!storeFile) {
+    return
+  }
+
+  try {
+    saveSessions(storeFile, sessions.values())
+  } catch (error) {
+    console.error(`[spqr-engine] could not save chats: ${error?.message || error}`)
+  }
+}
+
+const findSession = id => sessions.get(id) || [...sessions.values()].find(s => s.stored === id)
 
 function gitBranch(dir) {
   try {
@@ -168,6 +199,7 @@ export function chatRpc({ broadcast, defaultCwd }) {
     } finally {
       s.running = false
       s.lastActive = Date.now() / 1000
+      persist()
       event('session.info', s.id, sessionInfo(s))
       event('sessions.changed', '')
     }
@@ -233,6 +265,23 @@ export function chatRpc({ broadcast, defaultCwd }) {
       return { status: 'streaming', user_row_id: rowCounter + 1 }
     },
 
+    // Reopening a saved chat (sidebar click, /resume): the app names it by its stored id.
+    'session.resume': params => {
+      const s = findSession(params.session_id)
+
+      if (!s) {
+        throw new Error('unknown session')
+      }
+
+      return {
+        session_id: s.id,
+        stored_session_id: s.stored,
+        message_count: s.messages.length,
+        messages: s.messages.map(x => restMessage(s, x)),
+        info: sessionInfo(s)
+      }
+    },
+
     'session.active_list': () => ({ sessions: [...sessions.values()].map(summary) }),
     'model.options': params => modelOptions(sessions.get(params.session_id)),
 
@@ -266,6 +315,7 @@ export function chatRpc({ broadcast, defaultCwd }) {
 
         s.brain = id
         s.model = BRAINS[id].models().includes(model) ? model : BRAINS[id].models()[0]
+        persist()
         event('session.info', s.id, sessionInfo(s))
       }
 
@@ -307,7 +357,13 @@ export function sessionRest(pathname) {
     return { session_id: s.stored, profile: 'default', entries, pagination: page(entries.length) }
   }
 
-  const messages = s.messages.map(x => ({
+  const messages = s.messages.map(x => restMessage(s, x))
+
+  return { session_id: s.stored, profile: 'default', messages, pagination: page(messages.length) }
+}
+
+function restMessage(s, x) {
+  return {
     id: x.row,
     session_id: s.stored,
     role: x.role,
@@ -319,7 +375,32 @@ export function sessionRest(pathname) {
     token_count: null,
     finish_reason: x.role === 'assistant' ? 'stop' : null,
     reasoning: null
-  }))
+  }
+}
 
-  return { session_id: s.stored, profile: 'default', messages, pagination: page(messages.length) }
+// Saved chats as the sidebar's session rows (Hermes' SessionInfo), newest first.
+export function listSessions(limit = 50) {
+  return [...sessions.values()]
+    .filter(s => s.messages.length > 0)
+    .sort((a, b) => b.lastActive - a.lastActive)
+    .slice(0, limit)
+    .map(s => ({
+      id: s.stored,
+      title: s.title || null,
+      preview: s.messages.at(-1)?.content.slice(0, 120) ?? null,
+      source: 'desktop',
+      model: s.model,
+      cwd: s.cwd,
+      git_branch: null,
+      started_at: s.started,
+      last_active: s.lastActive,
+      ended_at: null,
+      is_active: s.running,
+      message_count: s.messages.length,
+      tool_call_count: 0,
+      input_tokens: 0,
+      output_tokens: 0,
+      profile: 'default',
+      is_default_profile: true
+    }))
 }

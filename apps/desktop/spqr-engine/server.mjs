@@ -20,7 +20,7 @@ import { randomUUID } from 'node:crypto'
 
 import { WebSocketServer } from 'ws'
 
-import { chatRpc, modelInfo, modelOptions, sessionRest } from './chat.mjs'
+import { chatRpc, initSessions, listSessions, modelInfo, modelOptions, sessionRest } from './chat.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const arg = name => {
@@ -37,6 +37,7 @@ const LOG_UNKNOWN = process.env.SPQR_ENGINE_LOG !== '0'
 const REPLAY_EPOCH = randomUUID()
 
 fs.mkdirSync(SPQR_HOME, { recursive: true })
+initSessions(path.join(SPQR_HOME, 'sessions.json'))
 
 function gitBranch(dir) {
   try {
@@ -67,8 +68,16 @@ const GET = {
   '/api/model/options': () => modelOptions(),
   '/api/profiles': () => fixture('profiles'),
   '/api/profiles/active': () => fixture('profiles_active'),
-  '/api/profiles/sessions': () => fixture('profiles_sessions'),
-  '/api/profiles/sessions/sidebar': () => fixture('profiles_sessions_sidebar'),
+  '/api/profiles/sessions': url => {
+    const sessions = listSessions(Number(url.searchParams.get('limit')) || 50)
+
+    return { ...fixture('profiles_sessions'), sessions, total: sessions.length, profile_totals: { default: sessions.length } }
+  },
+  '/api/profiles/sessions/sidebar': url => {
+    const base = fixture('profiles_sessions_sidebar')
+
+    return { ...base, recents: { ...base.recents, sessions: listSessions(Number(url.searchParams.get('recents_limit')) || 50) } }
+  },
   '/api/providers/oauth': () => fixture('providers_oauth'),
   '/api/tools/terminal/backends': () => fixture('tools_terminal_backends'),
   '/api/audio/voice-live/status': () => fixture('audio_voice-live_status'),
