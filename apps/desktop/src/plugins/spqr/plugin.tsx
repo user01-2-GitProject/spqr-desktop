@@ -3,7 +3,7 @@
  * (bridge jobs, all-agent rooms, shared memory). Keep SPQR changes inside
  * this folder so upstream Hermes merges stay conflict-free.
  *
- * Pages: Library of Alexandria (/shared-memory) and Bridge (/bridge).
+ * Pages: Home (/bridge), Bridge console (/bridge-console), and Library of Alexandria.
  */
 
 import './command.css'
@@ -14,6 +14,7 @@ import { BridgeView } from './bridge/BridgeView'
 import { registerBridgeLocales } from './bridge/i18n'
 import { ChatsColumn, Reserved } from './Columns'
 import { CommandPane } from './CommandPane'
+import { HomeView } from './HomeView'
 import { registerMemoryLocales } from './memory/i18n'
 import { LibrarySettings } from './memory/LibrarySettings'
 import { MemoryView } from './memory/MemoryView'
@@ -44,13 +45,16 @@ function SpqrTitlebar({ bridge, memory }: { bridge: string; memory: string }) {
         <button
           className="rounded px-1 text-[0.8125rem] font-bold tracking-[0.2em] text-(--ui-text-primary) hover:bg-(--ui-bg-tertiary)"
           data-slot="spqr_titlebar_mark"
-          onClick={() => host.navigate('/')}
+          onClick={() => host.navigate('/bridge')}
           type="button"
         >
           SPQR
         </button>
       </Tip>
       <button className={link} onClick={() => host.navigate('/bridge')} type="button">
+        Home
+      </button>
+      <button className={link} onClick={() => host.navigate('/bridge-console')} type="button">
         {bridge}
       </button>
       <button className={link} onClick={() => host.navigate('/shared-memory')} type="button">
@@ -135,9 +139,15 @@ const plugin: HermesPlugin = {
 
     registerBridgeLocales(ctx.i18n)
     ctx.register({
-      id: 'bridge-page',
+      id: 'home-page',
       area: ROUTES_AREA,
       data: { path: '/bridge' },
+      render: () => <HomeView />
+    })
+    ctx.register({
+      id: 'bridge-page',
+      area: ROUTES_AREA,
+      data: { path: '/bridge-console' },
       render: () => <BridgeView />
     })
 
@@ -149,10 +159,16 @@ const plugin: HermesPlugin = {
         data: { codicon: 'references', label: ctx.i18n.t('title'), path: '/shared-memory' }
       })
       ctx.register({
+        id: 'home-nav',
+        area: SIDEBAR_NAV_AREA,
+        order: 24,
+        data: { codicon: 'home', label: 'Home', path: '/bridge' }
+      })
+      ctx.register({
         id: 'bridge-nav',
         area: SIDEBAR_NAV_AREA,
-        order: 26,
-        data: { codicon: 'broadcast', label: ctx.i18n.t('bridge.title'), path: '/bridge' }
+        order: 27,
+        data: { codicon: 'broadcast', label: ctx.i18n.t('bridge.title'), path: '/bridge-console' }
       })
     }
 

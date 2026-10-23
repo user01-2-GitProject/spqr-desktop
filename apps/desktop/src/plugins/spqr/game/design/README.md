@@ -1,0 +1,25 @@
+# SPQR game art and level direction
+
+This is the first art and level pass for the game surface. It keeps the StarNet-style separation between a logical tile map and the renderer, while replacing its station fiction and art with SPQR's Roman civic world. Nothing here changes the active side panes or plugs a game runtime into Home yet.
+
+## Art target
+
+![Forum level concept](assets/forum-concept-v1.png)
+
+`assets/forum-concept-v1.png` is an original mood and composition concept, not a production tilesheet. It establishes the Forum as a civic command complex: pale travertine and marble, oxblood standards, bronze fittings, olive planting, warm torchlight, and cool readable shadows. Keep the camera top-down and the forms legible at small scale. The existing Colosseum image can inform atmosphere, but this art direction should not reproduce its photographic look.
+
+The production art should be built from repeatable 12-pixel logical tiles. Separate floor, wall, doorway, trim, lighting, and prop layers so material variants do not change pathing. Use small hue-shifted palettes per zone, with shared stone ramps to make the whole complex feel like one place. Avoid text baked into tiles; room names and UI belong to the app layer.
+
+## First level: The Forum
+
+See the [level map](forum-map-v1.svg) and [`forum-level-v1.json`](forum-level-v1.json) for the layout. It is a small hub with five rooms and four connecting corridors. The central Atrium is the visual and navigational anchor. The Curia, Tabularium, Officina, and Hortus each get their own floor and wall palette. The garden remains a normal traversable room in the logical map; its planters and fountain are renderer props with walkable clearances around them.
+
+The rectangle coordinates are signed logical tile coordinates. Rooms and corridors are separate geometry records; the renderer adds the hull margin and projects them into its non-negative bake frame. Every room exceeds StarNet's 3-tile minimum, each connector exceeds its 2-tile minimum, and the complete plan is far inside the 240-tile per-axis span. The corridors touch both adjoining room edges, keeping all five rooms connected.
+
+### Translation notes
+
+- Keep the level model deterministic and independent of canvas or art assets.
+- Treat zone palettes and decorative props as presentation metadata; they must not affect reachability.
+- Leave a clear 2-tile walking lane through every corridor and a 3-tile open landing at each room entrance.
+- Add doors, columns, furniture, and garden fixtures as a later art/prop pass after the room geometry is running.
+- Treat this as a first authored layout. The Home viewer still needs the game runtime and level loader before this becomes playable.

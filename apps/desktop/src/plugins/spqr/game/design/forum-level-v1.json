@@ -1,0 +1,77 @@
+{
+  "id": "spqr-forum-v1",
+  "name": "The Forum",
+  "version": 1,
+  "tileSizePx": 12,
+  "coordinateSystem": "signed logical tile coordinates; rectangles are [x, y, width, height]",
+  "rooms": [
+    {
+      "id": "atrium",
+      "name": "Atrium",
+      "rect": [-6, -4, 12, 10],
+      "role": "central hub",
+      "floorPalette": ["#bda77e", "#d4c39e", "#8c7759"],
+      "wallPalette": ["#a78f68", "#d2bb8f", "#514638"],
+      "landmarks": ["central mosaic", "statue plinth", "paired standards"]
+    },
+    {
+      "id": "curia",
+      "name": "Curia",
+      "rect": [-5, -14, 10, 6],
+      "role": "council and planning room",
+      "floorPalette": ["#ad9977", "#c4b08c", "#76644e"],
+      "wallPalette": ["#867354", "#b7a17a", "#40382d"],
+      "landmarks": ["council table", "red wall hangings"]
+    },
+    {
+      "id": "tabularium",
+      "name": "Tabularium",
+      "rect": [9, -3, 7, 6],
+      "role": "records and archives",
+      "floorPalette": ["#95866c", "#b7a584", "#615643"],
+      "wallPalette": ["#75674f", "#a49370", "#39352d"],
+      "landmarks": ["scroll shelves", "sealed record chest"]
+    },
+    {
+      "id": "officina",
+      "name": "Officina",
+      "rect": [-16, -3, 7, 6],
+      "role": "workshop and tools",
+      "floorPalette": ["#9f8060", "#bd9b70", "#6c5140"],
+      "wallPalette": ["#80634d", "#a9815f", "#3b3029"],
+      "landmarks": ["workbench", "bronze and timber storage"]
+    },
+    {
+      "id": "hortus",
+      "name": "Hortus",
+      "rect": [-5, 12, 10, 7],
+      "role": "quiet garden and training court",
+      "floorPalette": ["#95896c", "#b6a77a", "#655e45"],
+      "wallPalette": ["#71694e", "#a19870", "#38382f"],
+      "landmarks": ["shallow fountain", "olive planters", "hedge beds"]
+    }
+  ],
+  "corridors": [
+    { "id": "north-portico", "rect": [-2, -8, 4, 4], "connects": ["atrium", "curia"] },
+    { "id": "east-portico", "rect": [6, -1, 3, 3], "connects": ["atrium", "tabularium"] },
+    { "id": "west-portico", "rect": [-9, -1, 3, 3], "connects": ["atrium", "officina"] },
+    { "id": "south-walk", "rect": [-2, 6, 4, 6], "connects": ["atrium", "hortus"] }
+  ],
+  "connections": [
+    ["atrium", "north-portico"],
+    ["north-portico", "curia"],
+    ["atrium", "east-portico"],
+    ["east-portico", "tabularium"],
+    ["atrium", "west-portico"],
+    ["west-portico", "officina"],
+    ["atrium", "south-walk"],
+    ["south-walk", "hortus"]
+  ],
+  "navigation": {
+    "spawnRoom": "atrium",
+    "primaryLandmark": "central mosaic",
+    "minimumClearCorridorTiles": 2,
+    "minimumClearDoorLandingTiles": 3,
+    "decorationsBlockMovement": false
+  }
+}
