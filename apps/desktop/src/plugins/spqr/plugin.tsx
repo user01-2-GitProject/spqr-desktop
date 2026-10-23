@@ -27,23 +27,35 @@ function SpqrMarker() {
 }
 
 /** Always-visible SPQR doors in the titlebar, whichever sidebar tab or page is showing. */
+/** Every SPQR pane, so one click can bring any closed one back. */
+const SPQR_PANES = ['spqr:command', 'spqr:chats', 'spqr:upper', 'spqr:lower']
+
 function SpqrTitlebar({ bridge, memory }: { bridge: string; memory: string }) {
   const link = 'rounded px-2 py-0.5 text-[0.75rem] text-(--ui-text-secondary) hover:bg-(--ui-bg-tertiary) hover:text-(--ui-text-primary)'
 
   return (
     <div className="flex h-full items-center gap-1 px-2 [-webkit-app-region:no-drag]">
-      <span
-        className="px-1 text-[0.8125rem] font-bold tracking-[0.2em] text-(--ui-text-primary)"
-        data-slot="spqr_titlebar_mark"
-      >
-        SPQR
-      </span>
+      <Tip label="Home">
+        <button
+          className="rounded px-1 text-[0.8125rem] font-bold tracking-[0.2em] text-(--ui-text-primary) hover:bg-(--ui-bg-tertiary)"
+          data-slot="spqr_titlebar_mark"
+          onClick={() => host.navigate('/')}
+          type="button"
+        >
+          SPQR
+        </button>
+      </Tip>
       <button className={link} onClick={() => host.navigate('/bridge')} type="button">
         {bridge}
       </button>
       <button className={link} onClick={() => host.navigate('/shared-memory')} type="button">
         {memory}
       </button>
+      <Tip label="Bring back any closed SPQR panel">
+        <button className={link} onClick={() => SPQR_PANES.forEach(id => host.revealPane(id))} type="button">
+          Panels
+        </button>
+      </Tip>
     </div>
   )
 }
@@ -80,7 +92,7 @@ const plugin: HermesPlugin = {
       data: {
         placement: 'main',
         width: '300px',
-        dock: { pane: 'workspace', pos: 'right', enforce: true }
+        dock: { pane: 'workspace', pos: 'right' }
       },
       render: () => <ChatsColumn />
     })
@@ -90,7 +102,7 @@ const plugin: HermesPlugin = {
       id: 'upper',
       area: 'panes',
       title: 'Menu',
-      data: { placement: 'main', height: '64px', dock: { pane: 'workspace', pos: 'top', enforce: true } },
+      data: { placement: 'main', height: '64px', dock: { pane: 'workspace', pos: 'top' } },
       render: () => (
         <div className="spqr-pane-fill">
           <Reserved label="Future menu" slot="spqr_upper" />
@@ -101,7 +113,7 @@ const plugin: HermesPlugin = {
       id: 'lower',
       area: 'panes',
       title: 'Lower',
-      data: { placement: 'main', height: '140px', dock: { pane: 'workspace', pos: 'bottom', enforce: true } },
+      data: { placement: 'main', height: '140px', dock: { pane: 'workspace', pos: 'bottom' } },
       render: () => (
         <div className="spqr-pane-fill">
           <Reserved label="To be decided" slot="spqr_lower" />
