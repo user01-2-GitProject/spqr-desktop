@@ -278,3 +278,14 @@ p.wordmark {
 .spqr-pane-fill:has([data-slot='spqr_upper']) {
   padding-top: 0;
 }
+
+/* Grass green for the rare "stand out" states (ready, running, success). */
+:root[data-hermes-theme='spqr'] {
+  --ui-green: #5db84a;
+  --ui-text-success: #5db84a;
+}
+
+:root[data-hermes-theme='spqr'][data-hermes-mode='light'] {
+  --ui-green: #3f8f2a;
+  --ui-text-success: #3f8f2a;
+}

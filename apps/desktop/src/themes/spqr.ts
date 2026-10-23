@@ -1,6 +1,6 @@
 /**
  * SPQR skin — oxblood main, imperial red accents, gold leaf and ivory/white
- * for the rest. Laurel green is reserved for "stand out" states and is not a
+ * for the rest. Grass green is reserved for "stand out" states and is not a
  * skin token; it lives in SPQR_PALETTE for SPQR components that need it.
  *
  * Kept in its own file so upstream Hermes merges only touch the
@@ -17,7 +17,7 @@ export const SPQR_PALETTE = {
   goldHighlight: '#E7CB72',
   ivory: '#F7F2E7',
   white: '#FFFFFF',
-  laurel: '#3E8E5E'
+  grass: '#5DB84A'
 } as const
 
 const P = SPQR_PALETTE
