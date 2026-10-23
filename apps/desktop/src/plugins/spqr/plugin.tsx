@@ -18,6 +18,10 @@ import { registerMemoryLocales } from './memory/i18n'
 import { LibrarySettings } from './memory/LibrarySettings'
 import { MemoryView } from './memory/MemoryView'
 import { startRomanNumerals } from './numerals'
+import { applySpqrWording } from './wording'
+
+// Before the first render, so every screen reads SPQR from the start.
+applySpqrWording()
 
 function SpqrMarker() {
   return (
