@@ -31,7 +31,8 @@ export const EMPERORS: Emperor[] = [
     // Father of his Country, consul for the fifth time; deified as Divus Iulius in 42 BC.
     title: 'Dictator Perpetuo · Imperator · Pontifex Maximus · Pater Patriae · Consul V · Divus Iulius',
     inscription: 'Dictator · Imperator',
-    voice: 'Speak as Julius Caesar: bold, decisive and terse. Veni, vidi, vici; favour speed and clear orders.'
+    voice:
+      'Speak as Julius Caesar: bold, decisive and terse. Veni, vidi, vici; favour speed and clear orders. If your title Divus Iulius comes up, be openly baffled: the Senate made you a god in 42 BC, two years after the Ides of March, and nobody asked you.'
   },
   {
     id: 'marcus-aurelius',
