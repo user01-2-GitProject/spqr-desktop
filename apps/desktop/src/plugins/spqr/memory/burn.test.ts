@@ -42,3 +42,64 @@ describe('burnLibrary', () => {
     )
   })
 })
+
+describe('backupBeforeBurn', () => {
+  it('defaults to backing up and remembers the choice', async () => {
+    const { backupBeforeBurn, setBackupBeforeBurn } = await import('./burn')
+
+    localStorage.clear()
+    expect(backupBeforeBurn()).toBe(true)
+    setBackupBeforeBurn(false)
+    expect(backupBeforeBurn()).toBe(false)
+    setBackupBeforeBurn(true)
+    expect(backupBeforeBurn()).toBe(true)
+  })
+
+  it('falls back to backing up when storage is unavailable', async () => {
+    const { backupBeforeBurn, setBackupBeforeBurn } = await import('./burn')
+
+    const blocked = () => {
+      throw new Error('blocked')
+    }
+
+    vi.stubGlobal('localStorage', { getItem: blocked, setItem: blocked })
+
+    try {
+      expect(() => setBackupBeforeBurn(false)).not.toThrow()
+      expect(backupBeforeBurn()).toBe(true)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+})
+
+describe('burnLibrary edge cases', () => {
+  it('an empty library still leaves a backup and deletes nothing', async () => {
+    const a = api()
+    const writeText = vi.fn(async (path: string, _content: string) => ({ path }))
+    const empty = { ...library, notes: [] } as unknown as MemoryLibrary
+
+    const { backupPath } = await burnLibrary(a, empty, { backup: true, writeText })
+
+    expect(backupPath).toBeTruthy()
+    expect(JSON.parse(writeText.mock.calls[0][1]).notes).toEqual([])
+    expect(a.delete).not.toHaveBeenCalled()
+  })
+
+  it('a failed backup write stops the fire before any note is deleted', async () => {
+    const a = api()
+
+    const writeText = vi.fn(async () => {
+      throw new Error('disk full')
+    })
+
+    await expect(burnLibrary(a, library, { backup: true, writeText })).rejects.toThrow('disk full')
+    expect(a.delete).not.toHaveBeenCalled()
+  })
+
+  it('puts the ashes beside the folder whatever the slashes', () => {
+    const when = new Date('2026-10-23T02:00:00Z')
+
+    expect(ashesPath('C:\\Users\\u\\memory', when)).toBe('C:\\Users\\u/library-of-alexandria-ashes-2026-10-23T02-00-00-000Z.json')
+  })
+})
