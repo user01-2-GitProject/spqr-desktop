@@ -232,3 +232,261 @@
   border-radius: 6px;
   background: var(--ui-bg-secondary, rgba(127, 127, 127, 0.08));
 }
+
+/* ── Caesar's square: the emperor's throne and the vineyard beneath ── */
+.throne {
+  display: flex;
+  justify-content: center;
+}
+
+.throne-stage {
+  position: relative;
+  display: flex;
+  width: 100%;
+  max-width: 56rem;
+  flex-direction: column;
+  align-items: center;
+  gap: 4.5rem;
+  padding: 0.5rem 0 1rem;
+  touch-action: none;
+}
+
+.throne-vines {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.throne-vine-stem {
+  fill: none;
+  stroke: #6b4a2b;
+  stroke-linecap: round;
+  stroke-width: 3.5;
+}
+
+.throne-vine-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 16;
+  cursor: pointer;
+  pointer-events: stroke;
+}
+
+.throne-vine-hit:hover + .throne-vine-stem {
+  stroke: var(--dt-destructive);
+}
+
+.throne-vine-leaf {
+  fill: #4f8a33;
+  stroke: #2f5a1f;
+  stroke-width: 0.6;
+}
+
+.throne-vine-grape {
+  fill: #5b1f4a;
+  stroke: #3a0f2e;
+  stroke-width: 0.6;
+}
+
+.throne-vine[data-draft] .throne-vine-stem {
+  stroke-dasharray: 6 5;
+  opacity: 0.85;
+}
+
+/* The square itself: marble, a double gold frame, Tyrian purple and laurel. */
+.throne-square {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  width: min(100%, 22rem);
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 1.25rem 1.5rem 1.5rem;
+  border: 2px solid #c9a23a;
+  border-radius: 14px;
+  outline: 1px solid color-mix(in srgb, #e7cb72 70%, transparent);
+  outline-offset: -8px;
+  background:
+    radial-gradient(120% 80% at 50% 0%, color-mix(in srgb, #5b1f4a 55%, transparent), transparent 70%),
+    linear-gradient(180deg, color-mix(in srgb, var(--dt-secondary) 85%, #000), color-mix(in srgb, #2a0a0d 92%, #000));
+  box-shadow:
+    0 0 0 4px color-mix(in srgb, #c9a23a 18%, transparent),
+    0 18px 40px -12px color-mix(in srgb, #000 70%, transparent),
+    inset 0 1px 0 color-mix(in srgb, #e7cb72 45%, transparent);
+}
+
+.throne-columns {
+  position: absolute;
+  inset: 1.25rem 0.75rem auto;
+  height: 9rem;
+  pointer-events: none;
+  background:
+    repeating-linear-gradient(90deg, color-mix(in srgb, #e7cb72 22%, transparent) 0 2px, transparent 2px 7px) left / 1.25rem 100% no-repeat,
+    repeating-linear-gradient(90deg, color-mix(in srgb, #e7cb72 22%, transparent) 0 2px, transparent 2px 7px) right / 1.25rem 100% no-repeat;
+}
+
+.throne-inscription {
+  font: 700 0.6875rem var(--spqr-display);
+  letter-spacing: 0.4em;
+  color: #e7cb72;
+  text-transform: uppercase;
+}
+
+.throne-bust {
+  width: 7.5rem;
+  height: 8.5rem;
+  filter: drop-shadow(0 6px 10px color-mix(in srgb, #000 60%, transparent));
+  transition: filter 300ms ease;
+}
+
+.throne[data-crowned] .throne-bust {
+  filter:
+    drop-shadow(0 0 14px color-mix(in srgb, #e7cb72 45%, transparent))
+    drop-shadow(0 6px 10px color-mix(in srgb, #000 60%, transparent));
+}
+
+.throne-name {
+  font: 700 1.375rem var(--spqr-display);
+  letter-spacing: 0.08em;
+  color: #f4eee4;
+}
+
+.throne-title {
+  font-style: italic;
+  font-size: 0.8125rem;
+  color: #e7cb72;
+}
+
+.throne-controls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.75rem;
+  margin-top: 0.625rem;
+}
+
+.throne-controls label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  color: color-mix(in srgb, #e7cb72 80%, transparent);
+  font: 600 0.625rem var(--spqr-display);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.throne-controls select {
+  height: 2rem;
+  min-width: 8.5rem;
+  border: 1px solid color-mix(in srgb, #c9a23a 60%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, #000 35%, transparent);
+  color: #f4eee4;
+  padding: 0 0.4rem;
+  font: 0.8125rem var(--dt-font-sans);
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+/* The throne's port: grab here and drag a vine down to a square. */
+.throne-port,
+.throne-socket {
+  position: absolute;
+  left: 50%;
+  width: 1rem;
+  height: 1rem;
+  border: 2px solid #e7cb72;
+  border-radius: 999px;
+  background: #4f8a33;
+  box-shadow: 0 0 0 3px color-mix(in srgb, #4f8a33 30%, transparent);
+  cursor: grab;
+  transform: translateX(-50%);
+  touch-action: none;
+}
+
+.throne-port {
+  bottom: -0.55rem;
+}
+
+.throne-port:active,
+.throne-socket:active {
+  cursor: grabbing;
+}
+
+.throne-squares {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 1rem;
+}
+
+.throne-plot {
+  position: relative;
+  display: flex;
+  width: 8.5rem;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 1rem 0.625rem 0.75rem;
+  border: 1px dashed var(--ui-stroke-secondary, var(--dt-border));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--dt-card) 80%, transparent);
+  font-size: 0.8125rem;
+}
+
+.throne-plot[data-linked] {
+  border: 1px solid #c9a23a;
+  background: color-mix(in srgb, var(--dt-card) 92%, transparent);
+}
+
+.throne-plot[data-active] {
+  box-shadow: 0 0 0 2px var(--dt-primary);
+}
+
+.throne-socket {
+  top: -0.55rem;
+  background: var(--dt-card);
+  border-color: color-mix(in srgb, #e7cb72 60%, transparent);
+  box-shadow: none;
+}
+
+.throne-plot[data-linked] .throne-socket {
+  background: #4f8a33;
+  border-color: #e7cb72;
+}
+
+.throne-plot-num {
+  font: 700 0.75rem var(--spqr-display);
+  color: #e7cb72;
+}
+
+.throne-plot-state {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.6875rem;
+  color: var(--ui-text-tertiary);
+}
+
+.throne-give {
+  margin-top: 0.2rem;
+  padding: 0.2rem 0.6rem;
+  border: 1px solid var(--dt-border);
+  border-radius: 6px;
+  font-size: 0.75rem;
+}
+
+.throne-give:hover:not(:disabled) {
+  border-color: #c9a23a;
+}
+
+.throne-give:disabled {
+  opacity: 0.5;
+}

@@ -65,46 +65,61 @@ async function pickBrain(slot: string) {
 describe('bridge hierarchy', () => {
   beforeEach(() => localStorage.clear())
 
+  // The Body is the set of squares joined to the throne by a vine, in vine order.
+  const linked = () =>
+    Array.from(document.querySelectorAll('[data-throne-square][data-linked]')).map(el => el.getAttribute('data-throne-square'))
+
   it('puts the Brain on top and fills the Body with what it may task, ready first', async () => {
     const api = fake()
     render(<BridgeView api={api} />)
     await waitFor(() => expect((screen.getByLabelText('Brain') as HTMLSelectElement).value).toBe('caesar'))
     await pickBrain('codex')
-    await waitFor(() => expect((screen.getByLabelText('Body member 1') as HTMLSelectElement).value).toBe('claude'))
-    expect((screen.getByLabelText('Body member 2') as HTMLSelectElement).value).toBe('omp')
+    await waitFor(() => expect(linked()).toEqual(['claude', 'omp']))
     expect(screen.getAllByText('disabled').length).toBe(1)
   })
 
-  it('swaps a body member from its menu and delegates from the Brain to it', async () => {
+  it('delegates from the Brain to a joined square, in the emperor\'s voice', async () => {
     const api = fake()
     render(<BridgeView api={api} />)
     await pickBrain('codex')
-    const second = await screen.findByLabelText('Body member 2')
-    fireEvent.change(second, { target: { value: 'claude' } })
-    expect((screen.getByLabelText('Body member 2') as HTMLSelectElement).value).toBe('claude')
-    fireEvent.click(screen.getAllByRole('button', { name: 'Give task' })[1])
+    await waitFor(() => expect(linked()).toEqual(['claude', 'omp']))
+    fireEvent.change(screen.getByLabelText('Emperor'), { target: { value: 'marcus-aurelius' } })
+    fireEvent.click(screen.getAllByRole('button', { name: 'Give task' })[0])
     fireEvent.change(screen.getByPlaceholderText('Bounded instructions for the agent'), { target: { value: 'review it' } })
     fireEvent.click(screen.getByRole('button', { name: 'Start task' }))
     await waitFor(() =>
       expect(api.start).toHaveBeenCalledWith(
-        expect.objectContaining({ slot: 'codex', agent_id: 'claude', task: 'review it', workspace: '/r/workspaces', access: 'read_only' })
+        expect.objectContaining({
+          slot: 'codex',
+          agent_id: 'claude',
+          task: 'review it',
+          workspace: '/r/workspaces',
+          access: 'read_only',
+          context: expect.stringContaining('Marcus Aurelius')
+        })
       )
     )
     expect(await screen.findByText('review it')).toBeTruthy()
   })
 
-  it('remembers the layout and lets members be added and removed', async () => {
+  it('cuts a vine, remembers it, and plants a new one by dragging', async () => {
     const first = render(<BridgeView api={fake()} />)
     await pickBrain('codex')
-    await screen.findByLabelText('Body member 2')
-    fireEvent.click(screen.getByRole('button', { name: 'Remove claude' }))
-    await waitFor(() => expect(screen.queryByLabelText('Body member 2')).toBeNull())
+    await waitFor(() => expect(linked()).toEqual(['claude', 'omp']))
+    fireEvent.click(screen.getByRole('button', { name: 'Cut the vine to claude' }))
+    await waitFor(() => expect(linked()).toEqual(['omp']))
     first.unmount()
+
     render(<BridgeView api={fake()} />)
     await waitFor(() => expect((screen.getByLabelText('Brain') as HTMLSelectElement).value).toBe('codex'))
-    await waitFor(() => expect((screen.getByLabelText('Body member 1') as HTMLSelectElement).value).toBe('omp'))
-    fireEvent.click(screen.getByRole('button', { name: '+ Add body member' }))
-    await screen.findByLabelText('Body member 2')
+    await waitFor(() => expect(linked()).toEqual(['omp']))
+
+    // jsdom has no hit-testing: point the drop at claude's square.
+    const square = document.querySelector('[data-throne-square="claude"]')!
+    document.elementsFromPoint = () => [square]
+    fireEvent.pointerDown(document.querySelector('.throne-port')!, { pointerId: 1 })
+    fireEvent.pointerUp(document.querySelector('.throne-stage')!, { pointerId: 1 })
+    await waitFor(() => expect(linked()).toEqual(['omp', 'claude']))
   })
 
   it('renders agent output as plain text', async () => {

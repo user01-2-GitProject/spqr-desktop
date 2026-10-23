@@ -250,7 +250,7 @@ p.wordmark {
 }
 
 .spqr-chats-group,
-.spqr-chats-forum {
+.spqr-chats-map {
   flex: 2 1 0;
 }
 
@@ -365,4 +365,85 @@ p.wordmark {
 .spqr-cmd-task[data-selected] {
   background: var(--dt-accent);
   box-shadow: inset 2px 0 0 var(--dt-midground, var(--dt-ring));
+}
+
+/* The memory map tile: the graph fills it; its own toolbar stays compact. */
+.spqr-map {
+  flex: 1;
+  min-height: 0;
+  margin: 0 0.625rem 0.625rem;
+  overflow: hidden;
+  border: 1px solid var(--dt-border);
+  border-radius: 0.5rem;
+  font-size: 0.6875rem;
+}
+
+/* ── Busts (SVG until real art lands in bridge/busts/art) ── */
+.spqr-bust {
+  display: block;
+}
+
+.spqr-bust .spqr-bust-body {
+  fill: #e9e2d4;
+  stroke: #b9ad96;
+  stroke-width: 0.8;
+}
+
+.spqr-bust .spqr-bust-fold {
+  fill: none;
+  stroke: #b9ad96;
+  stroke-width: 1;
+}
+
+.spqr-bust .spqr-bust-plinth {
+  fill: var(--dt-secondary);
+}
+
+.spqr-bust .spqr-bust-wreath {
+  fill: var(--dt-midground, #c9a23a);
+}
+
+.spqr-bust[data-tone='silhouette'] .spqr-bust-body,
+.spqr-bust[data-tone='silhouette'] .spqr-bust-wreath {
+  fill: color-mix(in srgb, #000 70%, var(--dt-secondary));
+  stroke: color-mix(in srgb, var(--dt-midground, #c9a23a) 35%, transparent);
+}
+
+.spqr-bust[data-tone='silhouette'] .spqr-bust-fold {
+  stroke: transparent;
+}
+
+.spqr-bust-art {
+  object-fit: contain;
+}
+
+/* ── Feynman: the program that holds the bots ── */
+.spqr-cmd-feynman {
+  flex: 0 0 auto;
+}
+
+.spqr-feynman {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0 0.75rem 0.75rem;
+}
+
+.spqr-feynman .spqr-bust {
+  width: 4.5rem;
+  height: 5rem;
+  flex: none;
+}
+
+.spqr-feynman strong {
+  display: block;
+  font: 700 1rem var(--spqr-display);
+  letter-spacing: 0.08em;
+  color: var(--dt-midground, var(--dt-ring));
+}
+
+.spqr-feynman p {
+  margin: 0.125rem 0 0;
+  color: var(--ui-text-secondary);
+  font-size: 0.75rem;
 }

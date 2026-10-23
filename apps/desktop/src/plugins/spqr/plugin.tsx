@@ -3,7 +3,7 @@
  * (bridge jobs, all-agent rooms, shared memory). Keep SPQR changes inside
  * this folder so upstream Hermes merges stay conflict-free.
  *
- * Pages: Shared memory (/shared-memory) and Bridge (/bridge).
+ * Pages: Library of Alexandria (/shared-memory) and Bridge (/bridge).
  */
 
 import './command.css'
@@ -84,11 +84,11 @@ const plugin: HermesPlugin = {
       render: () => <CommandPane />
     })
 
-    // Right column: live group chat, individual chats I–IV, forum + research.
+    // The Forum (right column): live group chat, individual chats I–IV, the memory map.
     ctx.register({
       id: 'chats',
       area: 'panes',
-      title: 'Chats',
+      title: 'The Forum',
       data: {
         placement: 'main',
         width: '300px',

@@ -3,9 +3,11 @@ import './bridge.css'
 import { Button, Input, Textarea } from '@hermes/plugin-sdk'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
+import { EMPERORS, loadEmperor, saveEmperor } from './emperors'
 import { useBridgeText } from './i18n'
 import { type Layout, loadLayout, rememberTaskLayout, saveLayout } from './layout'
 import { roman } from './roman'
+import { Throne } from './Throne'
 import type { BridgeAgent, BridgeAgents, BridgeApi, BridgeStatus, BridgeTask, StoredJob } from './types'
 
 const POLL_MS = 4000
@@ -27,15 +29,6 @@ function age(ms: number): string {
   return `${roman(Math.round(s / 3600))}h ago`
 }
 
-/** Placeholder bust for the Brain until there is real art. */
-function Bust() {
-  return (
-    <svg aria-hidden="true" className="bridge-bust" viewBox="0 0 64 64">
-      <circle cx="32" cy="22" fill="currentColor" r="12" />
-      <path d="M10 60c0-13 10-22 22-22s22 9 22 22z" fill="currentColor" />
-    </svg>
-  )
-}
 
 /** Default Body: every agent the Brain may task, ready ones first. */
 function defaultBody(agents: BridgeAgent[]): string[] {
@@ -56,6 +49,9 @@ export function BridgeView({ api = window.hermesDesktop?.spqrBridge }: { api?: B
   const [grant, setGrant] = useState('')
   const [write, setWrite] = useState(false)
   const [starting, setStarting] = useState(false)
+  const [emperor, setEmperor] = useState(loadEmperor)
+  // A Brain waiting for its default Body (fresh install or just switched); once seeded, an empty Body stays empty.
+  const [seedBrain, setSeedBrain] = useState<null | string>(() => (loadLayout() === null ? '*' : null))
   const [open, setOpen] = useState<{ job: StoredJob; view?: BridgeTask; error?: string } | null>(null)
 
   const loadAgents = useCallback(
@@ -107,16 +103,21 @@ export function BridgeView({ api = window.hermesDesktop?.spqrBridge }: { api?: B
     if (!brainAgents.length) {return}
     const allowed = new Set(brainAgents.map(agent => agent.id))
 
+    const seed = seedBrain === '*' || seedBrain === brainOf
+
     setLayout(current => {
       // These agents belong to the Brain of this render; if the Brain changed since, leave it.
       if (current.brain !== brainOf) {return current}
+
+      if (seed && !current.body.length) {return { ...current, body: defaultBody(brainAgents) }}
       const kept = current.body.filter(id => allowed.has(id))
 
-      if (kept.length && kept.length === current.body.length) {return current}
-
-      return { ...current, body: kept.length ? kept : defaultBody(brainAgents) }
+      // Cutting every vine is a choice: an empty Body stays empty.
+      return kept.length === current.body.length ? current : { ...current, body: kept }
     })
-  }, [brainAgents, brainOf])
+
+    if (seed) {setSeedBrain(null)}
+  }, [brainAgents, brainOf, seedBrain])
 
   useEffect(() => {
     if (layout.brain) {saveLayout(layout)}
@@ -154,21 +155,8 @@ export function BridgeView({ api = window.hermesDesktop?.spqrBridge }: { api?: B
 
   const setBrain = (brain: string) => {
     setActive(null)
+    setSeedBrain(brain)
     setLayout({ brain, body: [] })
-  }
-
-  const setMember = (index: number, id: string) =>
-    setLayout(current => ({ ...current, body: current.body.map((value, i) => (i === index ? id : value)) }))
-
-  const addMember = () => {
-    const unused = brainAgents.find(agent => !layout.body.includes(agent.id)) ?? brainAgents[0]
-
-    if (unused) {setLayout(current => ({ ...current, body: [...current.body, unused.id] }))}
-  }
-
-  const removeMember = (index: number) => {
-    setActive(current => (current === index ? null : current !== null && current > index ? current - 1 : current))
-    setLayout(current => ({ ...current, body: current.body.filter((_, i) => i !== index) }))
   }
 
   const target = active !== null ? layout.body[active] : undefined
@@ -186,7 +174,9 @@ export function BridgeView({ api = window.hermesDesktop?.spqrBridge }: { api?: B
         task: task.trim(),
         workspace: workspace.trim(),
         grant_id: grant.trim() || undefined,
-        access: write ? 'write' : 'read_only'
+        access: write ? 'write' : 'read_only',
+        // The emperor on the throne sets the voice the work is reported in.
+        context: emperor.voice
       })
 
       rememberTaskLayout(started.task_id, layout)
@@ -252,73 +242,37 @@ export function BridgeView({ api = window.hermesDesktop?.spqrBridge }: { api?: B
         </p>
       )}
 
-      <section aria-label={t('hierarchy')} className="bridge-tree">
-        <div className="bridge-brain">
-          <Bust />
-          <label>
-            {t('brain')}
-            <select onChange={e => setBrain(e.target.value)} value={layout.brain}>
-              {status?.slots.map(slot => (
-                <option key={slot} value={slot}>
-                  {slot}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
+      {ready && !brainState && <p className="bridge-muted">{t('loading')}</p>}
+      {brainState?.error && <p className="bridge-error">{brainState.error}</p>}
+      {brainState?.agents && !brainAgents.length && <p className="bridge-muted">{t('noAgents')}</p>}
 
-        <div aria-hidden="true" className="bridge-trunk" />
-
-        {ready && !brainState && <p className="bridge-muted">{t('loading')}</p>}
-        {brainState?.error && <p className="bridge-error">{brainState.error}</p>}
-        {brainState?.agents && !brainAgents.length && <p className="bridge-muted">{t('noAgents')}</p>}
-
-        {brainAgents.length > 0 && (
-          <ul aria-label={t('body')} className="bridge-body">
-            {layout.body.map((id, index) => {
-              const agent = brainAgents.find(a => a.id === id)
-
-              return (
-                <li className={active === index ? 'bridge-member selected' : 'bridge-member'} key={`${index}:${id}`}>
-                  <select
-                    aria-label={`${t('member')} ${index + 1}`}
-                    onChange={e => setMember(index, e.target.value)}
-                    value={id}
-                  >
-                    {brainAgents.map(option => (
-                      <option key={option.id} value={option.id}>
-                        {option.id}
-                      </option>
-                    ))}
-                  </select>
-                  <span className="bridge-member-state" title={agent?.description}>
-                    <span className={agent?.enabled ? 'bridge-dot ok' : 'bridge-dot off'} />
-                    {agent?.enabled ? t('enabled') : t('disabled')}
-                  </span>
-                  <div className="bridge-member-actions">
-                    <Button
-                      disabled={!agent?.enabled}
-                      onClick={() => setActive(index)}
-                      size="sm"
-                      variant={active === index ? 'default' : 'outline'}
-                    >
-                      {t('giveTask')}
-                    </Button>
-                    <Button aria-label={`${t('removeMember')} ${id}`} onClick={() => removeMember(index)} size="sm" variant="ghost">
-                      ×
-                    </Button>
-                  </div>
-                </li>
-              )
-            })}
-            <li className="bridge-member bridge-add">
-              <Button onClick={addMember} size="sm" variant="ghost">
-                + {t('addMember')}
-              </Button>
-            </li>
-          </ul>
-        )}
-      </section>
+      <Throne
+        active={active}
+        agents={brainAgents}
+        body={layout.body}
+        brain={layout.brain}
+        crowned={Boolean(ready && layout.brain && brainAgents.length)}
+        emperor={emperor}
+        onBody={body => {
+          setActive(null)
+          setLayout(current => ({ ...current, body }))
+        }}
+        onBrain={setBrain}
+        onEmperor={id => {
+          saveEmperor(id)
+          setEmperor(EMPERORS.find(e => e.id === id) ?? EMPERORS[0])
+        }}
+        onGiveTask={setActive}
+        slots={status?.slots ?? []}
+        text={{
+          model: t('brain'),
+          emperor: 'Emperor',
+          giveTask: t('giveTask'),
+          ready: t('enabled'),
+          idle: t('disabled'),
+          dragHint: 'Drag a grape vine from the throne to a square to delegate to it'
+        }}
+      />
 
       <div className="bridge-columns">
         <section aria-label={t('taskFor')} className="bridge-panel">

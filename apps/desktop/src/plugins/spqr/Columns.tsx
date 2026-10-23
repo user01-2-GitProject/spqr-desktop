@@ -1,4 +1,9 @@
+import { host } from '@hermes/plugin-sdk'
+import { useEffect, useState } from 'react'
+
 import { roman } from './bridge/roman'
+import { MemoryGraph } from './memory/MemoryGraph'
+import type { MemoryApi, MemoryNote } from './memory/types'
 
 /** A reserved region of the SPQR layout whose design is still to come. */
 export function Reserved({ label, slot }: { label: string; slot: string }) {
@@ -9,9 +14,33 @@ export function Reserved({ label, slot }: { label: string; slot: string }) {
   )
 }
 
+/** The memory map: the shared-memory notes as a linked graph (Obsidian's graph view). */
+function MemoryMap({ api = window.hermesDesktop?.sharedMemory }: { api?: MemoryApi }) {
+  const [notes, setNotes] = useState<MemoryNote[]>([])
+
+  useEffect(() => {
+    let live = true
+
+    void api
+      ?.list()
+      .then(result => live && setNotes(result.notes))
+      .catch(() => undefined)
+
+    return () => {
+      live = false
+    }
+  }, [api])
+
+  return (
+    <div className="spqr-map">
+      <MemoryGraph notes={notes} onSelect={() => host.navigate('/shared-memory')} selectedId={null} />
+    </div>
+  )
+}
+
 /**
- * SPQR's right column: the live group chat on top, four individual chats,
- * and the forum + research chat at the bottom. Layout only for now.
+ * The Forum (SPQR's right column): the live group chat on top, four
+ * individual chats, and the memory map at the bottom. Chats are frames for now.
  */
 export function ChatsColumn() {
   return (
@@ -26,9 +55,9 @@ export function ChatsColumn() {
           <Reserved label="Individual chat" slot={`spqr_ind_chat_${n}`} />
         </section>
       ))}
-      <section className="spqr-chats-forum">
-        <h4>Forum &amp; research</h4>
-        <Reserved label="Forum + research chat" slot="spqr_forum" />
+      <section className="spqr-chats-map">
+        <h4>Library of Alexandria</h4>
+        <MemoryMap />
       </section>
     </div>
   )
