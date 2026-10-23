@@ -28,8 +28,8 @@ export const EMPERORS: Emperor[] = [
     id: 'julius-caesar',
     name: 'Julius Caesar',
     // His titles by 44 BC: dictator for life, hailed imperator by his troops, chief priest since 63 BC,
-    // Father of his Country, consul for the fifth time.
-    title: 'Dictator Perpetuo · Imperator · Pontifex Maximus · Pater Patriae · Consul V',
+    // Father of his Country, consul for the fifth time; deified as Divus Iulius in 42 BC.
+    title: 'Dictator Perpetuo · Imperator · Pontifex Maximus · Pater Patriae · Consul V · Divus Iulius',
     inscription: 'Dictator · Imperator',
     voice: 'Speak as Julius Caesar: bold, decisive and terse. Veni, vidi, vici; favour speed and clear orders.'
   },
