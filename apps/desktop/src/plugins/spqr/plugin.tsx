@@ -94,14 +94,16 @@ const plugin: HermesPlugin = {
       render: () => <CommandPane />
     })
 
-    // The Forum (right column): live group chat, individual chats I–IV, the memory map.
+    // Furthest-right column (per the home sketch): the Library of Alexandria on
+    // top, the Feynman terminal (running `feynman`) filling the space below.
     ctx.register({
       id: 'chats',
       area: 'panes',
-      title: 'The Forum',
+      title: 'Library',
       data: {
         placement: 'main',
         width: '300px',
+        lifecycleKeepAlive: true,
         dock: { pane: 'workspace', pos: 'right' }
       },
       render: () => <ChatsColumn />

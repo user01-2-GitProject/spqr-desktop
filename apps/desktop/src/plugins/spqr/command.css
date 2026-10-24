@@ -249,13 +249,13 @@ p.wordmark {
   border-top: 1px solid var(--dt-border);
 }
 
-.spqr-chats-group,
 .spqr-chats-map {
-  flex: 2 1 0;
+  flex: 1 1 0;
 }
 
-.spqr-chats-ind {
-  flex: 1 1 0;
+.spqr-chats-feynman {
+  flex: 2 1 0;
+  min-height: 0;
 }
 
 .spqr-chats h4 {
@@ -376,6 +376,75 @@ p.wordmark {
   border: 1px solid var(--dt-border);
   border-radius: 0.5rem;
   font-size: 0.6875rem;
+}
+
+/* The Feynman terminal tile: a slim launch strip over a space-filling xterm,
+   bordered like the map tile so the two read as one stacked column. */
+.spqr-feynman-term {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  margin: 0 0.625rem 0.625rem;
+  overflow: hidden;
+  border: 1px solid var(--dt-border);
+  border-radius: 0.5rem;
+  /* Fixed dark backdrop (matches ROMAN_TERMINAL_THEME.background): feynman is a
+     complete TUI that assumes a dark terminal, so the tile must stay dark even
+     when the SPQR light skin paints chrome in parchment — a dark tablet inset
+     into the desk rather than a parchment frame around a dark screen. */
+  background: #1a0709;
+}
+
+/* Launch strip: one gold-on-oxblood button that types `feynman` into the shell
+   so the user starts the agent when they want. Fixed dark colors (not skin vars)
+   so it reads as part of the dark terminal, not the parchment chrome. */
+.spqr-feynman-bar {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  padding: 0.25rem 0.375rem;
+  border-bottom: 1px solid color-mix(in srgb, #c9a23a 20%, transparent);
+}
+
+.spqr-feynman-launch {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+  padding: 0.15rem 0.6rem;
+  border: 1px solid color-mix(in srgb, #c9a23a 45%, transparent);
+  border-radius: 0.3125rem;
+  background: color-mix(in srgb, #c9a23a 14%, transparent);
+  color: #e8c45a;
+  font: 600 0.6875rem / 1 var(--dt-font-mono, monospace);
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+.spqr-feynman-launch:hover {
+  border-color: #c9a23a;
+  background: color-mix(in srgb, #c9a23a 24%, transparent);
+  color: #fbf8f1;
+}
+
+.spqr-feynman-launch:active {
+  transform: translateY(0.5px);
+}
+
+.spqr-feynman-launch-glyph {
+  font-size: 0.75em;
+}
+
+/* The xterm fills everything below the launch strip. */
+.spqr-feynman-term-host {
+  flex: 1;
+  min-height: 0;
+}
+
+.spqr-feynman-term-host .xterm,
+.spqr-feynman-term-host .xterm-viewport,
+.spqr-feynman-term-host .xterm-screen {
+  height: 100% !important;
 }
 
 /* ── Busts (SVG until real art lands in bridge/busts/art) ── */
