@@ -1,0 +1,106 @@
+{
+  "id": "spqr-forum-v2",
+  "name": "The Forum",
+  "version": 2,
+  "tileSizePx": 12,
+  "coordinateSystem": "signed logical tile coordinates; rectangles are [x, y, width, height]",
+  "rooms": [
+    {
+      "id": "atrium",
+      "name": "Emperor's Court",
+      "rect": [-12, -10, 24, 20],
+      "role": "central emperor gathering and navigation hub",
+      "floorPalette": ["#bda77e", "#d4c39e", "#8c7759"],
+      "wallPalette": ["#a78f68", "#d2bb8f", "#514638"],
+      "landmarks": ["central statue plinth", "processional mosaic", "clear gathering space"]
+    },
+    {
+      "id": "curia",
+      "name": "Curia",
+      "rect": [-60, -24, 52, 14],
+      "role": "northwest council and banquet hall",
+      "floorPalette": ["#ad9977", "#c4b08c", "#76644e"],
+      "wallPalette": ["#867354", "#b7a17a", "#40382d"],
+      "landmarks": ["long council table", "red standards", "northwest palace wing"]
+    },
+    {
+      "id": "basilica",
+      "name": "Basilica",
+      "rect": [8, -24, 52, 14],
+      "role": "northeast assembly and banquet hall",
+      "floorPalette": ["#ad9977", "#c4b08c", "#76644e"],
+      "wallPalette": ["#867354", "#b7a17a", "#40382d"],
+      "landmarks": ["long council table", "wall reliefs", "northeast palace wing"]
+    },
+    {
+      "id": "tabularium",
+      "name": "Tabularium",
+      "rect": [-60, 10, 52, 14],
+      "role": "southwest records and archive hall",
+      "floorPalette": ["#95866c", "#b7a584", "#615643"],
+      "wallPalette": ["#75674f", "#a49370", "#39352d"],
+      "landmarks": ["scroll shelves", "sealed record chest", "southwest palace wing"]
+    },
+    {
+      "id": "praetorium",
+      "name": "Praetorium",
+      "rect": [8, 10, 52, 14],
+      "role": "southeast command and reception hall",
+      "floorPalette": ["#9f8060", "#bd9b70", "#6c5140"],
+      "wallPalette": ["#80634d", "#a9815f", "#3b3029"],
+      "landmarks": ["command table", "bronze fittings", "southeast palace wing"]
+    },
+    {
+      "id": "west-garden",
+      "name": "Hortus Occidentalis",
+      "rect": [-26, -7, 14, 14],
+      "role": "west approach garden",
+      "floorPalette": ["#95896c", "#b6a77a", "#655e45"],
+      "wallPalette": ["#71694e", "#a19870", "#38382f"],
+      "landmarks": ["fountain", "olive planters", "open path to emperor's court"]
+    },
+    {
+      "id": "east-garden",
+      "name": "Hortus Orientalis",
+      "rect": [12, -7, 14, 14],
+      "role": "east approach garden",
+      "floorPalette": ["#95896c", "#b6a77a", "#655e45"],
+      "wallPalette": ["#71694e", "#a19870", "#38382f"],
+      "landmarks": ["fountain", "olive planters", "open path to emperor's court"]
+    }
+  ],
+  "corridors": [
+    { "id": "north-gate", "rect": [-8, -24, 16, 14], "connects": ["processional-entry", "atrium"] },
+    { "id": "south-gallery", "rect": [-8, 10, 16, 14], "connects": ["atrium", "south-entry"] },
+    { "id": "processional-entry", "rect": [-3, -34, 6, 10], "connects": ["north-gate"] },
+    { "id": "west-approach", "rect": [-36, -2, 10, 4], "connects": ["west-garden"] },
+    { "id": "east-approach", "rect": [26, -2, 10, 4], "connects": ["east-garden"] },
+    { "id": "south-entry", "rect": [-3, 24, 6, 10], "connects": ["south-gallery"] }
+  ],
+  "connections": [
+    ["processional-entry", "north-gate"],
+    ["north-gate", "atrium"],
+    ["north-gate", "curia"],
+    ["north-gate", "basilica"],
+    ["west-approach", "west-garden"],
+    ["west-garden", "atrium"],
+    ["east-approach", "east-garden"],
+    ["east-garden", "atrium"],
+    ["atrium", "south-gallery"],
+    ["south-gallery", "tabularium"],
+    ["south-gallery", "praetorium"],
+    ["south-gallery", "south-entry"]
+  ],
+  "navigation": {
+    "spawnRoom": "atrium",
+    "primaryLandmark": "central statue plinth",
+    "approachRoutes": [
+      ["processional-entry", "north-gate", "atrium"],
+      ["west-approach", "west-garden", "atrium"],
+      ["east-approach", "east-garden", "atrium"]
+    ],
+    "minimumClearCorridorTiles": 4,
+    "minimumClearDoorLandingTiles": 4,
+    "decorationsBlockMovement": false
+  }
+}

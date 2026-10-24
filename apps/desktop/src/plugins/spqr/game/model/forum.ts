@@ -1,4 +1,5 @@
-import rawLevel from '../design/forum-level-v1.json'
+import rawLevel from '../design/forum-level-v2.json'
+
 import type { StationDocument, StationRoom, TilePoint } from './station'
 import { projectStation } from './station'
 
@@ -15,17 +16,25 @@ type DesignRoom = {
 type DesignCorridor = {
   id: string
   rect: [number, number, number, number]
-  connects: [string, string]
+  connects: string[]
 }
 
 type ForumDesign = {
   id: string
   name: string
+  version: number
   tileSizePx: number
   rooms: DesignRoom[]
   corridors: DesignCorridor[]
   connections: string[][]
-  navigation: { spawnRoom: string }
+  navigation: {
+    spawnRoom: string
+    primaryLandmark: string
+    approachRoutes: string[][]
+    minimumClearCorridorTiles: number
+    minimumClearDoorLandingTiles: number
+    decorationsBlockMovement: boolean
+  }
 }
 
 export type ForumZonePresentation = Pick<DesignRoom, 'role' | 'floorPalette' | 'wallPalette' | 'landmarks'> & {
@@ -68,8 +77,17 @@ function stationRoom(id: string, kind: StationRoom['kind'], name: string, rect: 
 
 /** Convert the SPQR design layout to the documented v2 StarNet station save shape. */
 export function createForumWorld(createdAt: number): ForumWorld {
-  if (!Number.isFinite(createdAt) || createdAt < 0) throw new Error('createdAt must be a non-negative number')
-  if (design.tileSizePx !== 12) throw new Error('Forum design tile size must match the 12px station tile contract')
+  if (!Number.isFinite(createdAt) || createdAt < 0) {
+    throw new Error('createdAt must be a non-negative number')
+  }
+
+  if (design.version !== 2) {
+    throw new Error('Forum design version must be 2')
+  }
+
+  if (design.tileSizePx !== 12) {
+    throw new Error('Forum design tile size must match the 12px station tile contract')
+  }
 
   const zoneIdByDesignId: Record<string, string> = {}
   const rooms: Record<string, StationRoom> = {}

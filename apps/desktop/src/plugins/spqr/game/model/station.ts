@@ -1,4 +1,4 @@
-/** Pure station data and geometry projection for SPQR's first level. */
+/** Pure station data and geometry projection for SPQR's levels. */
 
 export type TileRect = { x1: number; y1: number; x2: number; y2: number }
 export type TilePoint = { x: number; y: number }
