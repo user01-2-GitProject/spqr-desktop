@@ -57,6 +57,7 @@ export interface StartInput {
 }
 
 type ClientFactory = (spec: SpawnSpec) => Pick<McpStdioClient, 'callTool' | 'close'>
+type SystemctlRunner = (args: string[]) => Promise<string>
 
 export function defaultBridgePaths(env: NodeJS.ProcessEnv = process.env): BridgePaths {
   const home = env.HOME || os.homedir()
@@ -82,13 +83,16 @@ function text(value: unknown, field: string, max: number, required = true): stri
 export class BridgeService {
   private clients = new Map<string, Pick<McpStdioClient, 'callTool' | 'close'>>()
   private readonly jobsFile: string
+  private readonly runSystemctl: SystemctlRunner
 
   constructor(
     private readonly paths: BridgePaths,
     stateDir: string,
-    private readonly makeClient: ClientFactory = spec => new McpStdioClient(spec)
+    private readonly makeClient: ClientFactory = spec => new McpStdioClient(spec),
+    systemctlRunner?: SystemctlRunner
   ) {
     this.jobsFile = path.join(stateDir, 'jobs.json')
+    this.runSystemctl = systemctlRunner ?? (args => this.systemctl(args))
   }
 
   private get script() {
@@ -116,7 +120,7 @@ export class BridgeService {
 
     if (process.platform === 'linux') {
       try {
-        const state = await this.systemctl(['show', '--property=ActiveState', '--value', 'spqr-bridge.service'])
+        const state = await this.runSystemctl(['show', '--property=ActiveState', '--value', 'spqr-bridge.service'])
         serviceActive = state.trim() === 'active'
       } catch {
         // Keep the socket check as a fallback when systemd is unavailable to this process.
@@ -140,7 +144,7 @@ export class BridgeService {
 
     if (process.platform !== 'linux') {throw new Error('SPQR bridge controls require Linux systemd')}
 
-    await this.systemctl([enabled ? 'start' : 'stop', 'spqr-bridge.service'])
+    await this.runSystemctl([enabled ? 'start' : 'stop', 'spqr-bridge.service'])
 
     // Drop desktop-owned MCP clients as the shared daemon shuts down. They will
     // reconnect lazily after the user starts the bridge again.

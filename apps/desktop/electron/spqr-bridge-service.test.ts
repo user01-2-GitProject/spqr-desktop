@@ -57,10 +57,22 @@ async function fixture({ daemon = true } = {}) {
     onTestFinished(() => new Promise<void>(resolve => server.close(() => resolve())))
   }
 
-  const service = new BridgeService({ configDir, repo }, path.join(root, 'state'))
+  let serviceState = daemon ? 'active' : 'inactive'
+  const systemctlCalls: string[][] = []
+
+  const service = new BridgeService({ configDir, repo }, path.join(root, 'state'), undefined, async args => {
+    systemctlCalls.push(args)
+
+    if (args[0] === 'show') {return serviceState}
+
+    serviceState = args[0] === 'start' ? 'active' : 'inactive'
+
+    return ''
+  })
+
   onTestFinished(() => service.close())
 
-  return { service, root }
+  return { service, root, systemctlCalls }
 }
 
 test('discovers valid slots and reports daemon state', async () => {
@@ -69,6 +81,20 @@ test('discovers valid slots and reports daemon state', async () => {
   assert.deepEqual(status.slots, ['caesar', 'codex'])
   assert.equal(status.daemonRunning, true)
   assert.equal(status.scriptFound, true)
+})
+
+test('starts and stops the shared bridge through its fixed systemd unit', async () => {
+  const { service, systemctlCalls } = await fixture()
+
+  const stopped = await service.setDaemonEnabled(false)
+  assert.equal(stopped.daemonRunning, false)
+  assert.equal(systemctlCalls[0][0], 'stop')
+  assert.equal(systemctlCalls[0][1], 'spqr-bridge.service')
+
+  const started = await service.setDaemonEnabled(true)
+  assert.equal(started.daemonRunning, true)
+  assert.equal(systemctlCalls[2][0], 'start')
+  assert.equal(systemctlCalls[2][1], 'spqr-bridge.service')
 })
 
 test('each slot gets its own connection and jobs are remembered', async () => {
