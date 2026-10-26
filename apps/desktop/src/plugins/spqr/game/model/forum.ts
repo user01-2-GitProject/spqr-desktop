@@ -1,6 +1,6 @@
-import rawLevel from './design/forum-level-v2.json'
-import type { StationDocument, StationRoom, TilePoint } from './model/station'
-import { projectStation } from './model/station'
+import rawLevel from '../design/forum-level-v2.json'
+import type { StationDocument, StationRoom, TilePoint } from './station'
+import { projectStation } from './station'
 
 type DesignRoom = {
   id: string

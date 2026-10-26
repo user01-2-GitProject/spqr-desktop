@@ -55,10 +55,10 @@ export type StationProjection = {
   zoneGrid: Array<string | null>
   doorSeams: DoorSeam[]
   zoneAt: (local: TilePoint) => string | null
-  canStep: (from: TilePoint, to: TilePoint) => boolean
+  canStep: (from: TilePoint, to: TilePoint, sealedZoneIds?: ReadonlySet<string>) => boolean
   worldToLocal: (world: TilePoint) => TilePoint
   localToWorld: (local: TilePoint) => TilePoint
-  findPath: (fromWorld: TilePoint, toWorld: TilePoint) => TilePoint[] | null
+  findPath: (fromWorld: TilePoint, toWorld: TilePoint, sealedZoneIds?: ReadonlySet<string>) => TilePoint[] | null
 }
 
 const TILE_SIZE = 12 as const
@@ -96,8 +96,9 @@ function pointKey(point: TilePoint): string {
 
 /**
  * Projects signed world tile rectangles into a bounded local grid, deriving
- * walkable zone seams from adjacency as StarNet's WorldModel does.
- * This first SPQR slice intentionally has no props, belts, seals, or chamfers.
+ * walkable zone seams from adjacency as StarNet's WorldModel does. Callers can
+ * close every boundary of selected zones without changing interior walkability.
+ * Props, belts, and chamfer blocking remain separate model inputs.
  */
 export function projectStation(document: StationDocument): StationProjection {
   const orderedRooms = document.order.map(id => {
@@ -221,7 +222,7 @@ export function projectStation(document: StationDocument): StationProjection {
 
   const doorSet = new Set(doorKeys)
 
-  const canStep = (from: TilePoint, to: TilePoint) => {
+  const canStep = (from: TilePoint, to: TilePoint, sealedZoneIds: ReadonlySet<string> = new Set()) => {
     const dx = Math.abs(from.x - to.x)
     const dy = Math.abs(from.y - to.y)
 
@@ -230,6 +231,7 @@ export function projectStation(document: StationDocument): StationProjection {
     const toZone = zoneAt(to)
 
     if (fromZone === toZone) {return Boolean(fromZone)}
+    if (sealedZoneIds.has(fromZone ?? '') || sealedZoneIds.has(toZone ?? '')) {return false}
 
     return doorSet.has(`${pointKey(from)}>${pointKey(to)}`)
   }
@@ -237,7 +239,7 @@ export function projectStation(document: StationDocument): StationProjection {
   const worldToLocal = (world: TilePoint) => ({ x: world.x - origin.x, y: world.y - origin.y })
   const localToWorld = (local: TilePoint) => ({ x: local.x + origin.x, y: local.y + origin.y })
 
-  const findPath = (fromWorld: TilePoint, toWorld: TilePoint): TilePoint[] | null => {
+  const findPath = (fromWorld: TilePoint, toWorld: TilePoint, sealedZoneIds: ReadonlySet<string> = new Set()): TilePoint[] | null => {
     const start = worldToLocal(fromWorld)
     const goal = worldToLocal(toWorld)
 
@@ -256,7 +258,7 @@ export function projectStation(document: StationDocument): StationProjection {
         const next = { x: current.x + step.x, y: current.y + step.y }
         const key = pointKey(next)
 
-        if (previous.has(key) || !canStep(current, next)) {continue}
+        if (previous.has(key) || !canStep(current, next, sealedZoneIds)) {continue}
         previous.set(key, current)
         queue.push(next)
       }

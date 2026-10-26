@@ -2,13 +2,16 @@ import { useStore } from '@nanostores/react'
 import { type KeyboardEvent, type PointerEvent, useEffect, useMemo } from 'react'
 
 import forumTravertineFloor from './design/assets/forum-travertine-floor-v1.png'
-import { $forumActiveEntityId, $forumEntities, advanceForumEntity, moveForumEntity, routeForumEntityTo } from './entities'
-import { FORUM_WORLD } from './forum'
+import { $forumActiveEntityId, $forumEntities, advanceForumEntity, forumRoomIdAt, moveForumEntity, routeForumEntityTo } from './entities'
+import { $forumSealedRooms } from './doors'
+import { FORUM_WORLD } from './model/forum'
 import { ForumEntityOverlay } from './ForumEntityOverlay'
 import type { TilePoint } from './model/station'
 import {
   $forumGameState,
+  $forumNavigationMessage,
   $forumNavigationRequest,
+  $forumTaskRoom,
   advanceForumRoute,
   forumDestinationPoint,
   moveForumOneTile,
@@ -45,7 +48,9 @@ const LOCAL_SPAWN = forumWorld.projection.worldToLocal(forumWorld.spawn)
 export function ForumLevelView() {
   const { projection, presentationByZone } = forumWorld
   const gameState = useStore($forumGameState)
+  const navigationMessage = useStore($forumNavigationMessage)
   const navigationRequest = useStore($forumNavigationRequest)
+  const sealedRooms = useStore($forumSealedRooms)
   const entities = useStore($forumEntities)
   const availableEntities = useMemo(() => entities.filter(entity => entity.available), [entities])
   const activeEntityId = useStore($forumActiveEntityId)
@@ -72,8 +77,21 @@ export function ForumLevelView() {
       return
     }
 
-    if (activeEntity) {routeForumEntityTo(activeEntity.id, requestedPoint)}
-    else {routeForumTo(requestedPoint, destinationId)}
+    const requestedZone = projection.zoneAt(projection.worldToLocal(requestedPoint))
+    const roomId = destinationId ?? Object.entries(forumWorld.zoneIdByDesignId)
+      .find(([, zoneId]) => zoneId === requestedZone)?.[0] ?? null
+
+    if (activeEntity) {
+      if (routeForumEntityTo(activeEntity.id, requestedPoint)) {
+        $forumNavigationMessage.set(null)
+        $forumTaskRoom.set(roomId)
+      } else {
+        $forumTaskRoom.set(forumRoomIdAt(activeEntity.position))
+        $forumNavigationMessage.set('No open route to that location. Check whether its room is sealed.')
+      }
+    } else if (routeForumTo(requestedPoint, destinationId)) {
+      $forumTaskRoom.set(roomId)
+    }
   }, [activeEntity, navigationRequest, projection])
 
   useEffect(() => {
@@ -89,7 +107,7 @@ export function ForumLevelView() {
     }, 110)
 
     return () => window.clearTimeout(timer)
-  }, [availableEntities, gameState.route])
+  }, [availableEntities, gameState.route, sealedRooms])
 
   const handlePointerDown = (event: PointerEvent<SVGSVGElement>) => {
     event.currentTarget.focus()
@@ -140,9 +158,11 @@ export function ForumLevelView() {
     .join(' ')
 
   const currentRoomName = currentZone ? presentationByZone[currentZone]?.name : undefined
+  const currentRoomId = Object.entries(forumWorld.zoneIdByDesignId).find(([, zoneId]) => zoneId === currentZone)?.[0]
   const destination = activeEntity?.destination ?? gameState.destination
   const targetZone = destination ? projection.zoneAt(projection.worldToLocal(destination)) : null
   const targetRoom = targetZone ? presentationByZone[targetZone]?.name : undefined
+  const targetRoomId = targetZone ? Object.entries(forumWorld.zoneIdByDesignId).find(([, zoneId]) => zoneId === targetZone)?.[0] : null
 
   return (
     <div className="spqr-game-level">
@@ -278,8 +298,8 @@ export function ForumLevelView() {
         <ForumEntityOverlay activeEntityId={activeEntityId} entities={availableEntities} projection={projection} />
       </svg>
       <div aria-live="polite" className="spqr-game-level-status">
-        <span>{activeEntity ? `${activeEntity.agentId} · ${currentRoomName ?? '—'}` : `LOCAL PREVIEW · ${currentRoomName ?? '—'}`}</span>
-        <span>{targetRoom ? `ROUTE · ${targetRoom}` : 'ROUTE · SELECT A TILE'}</span>
+        <span>{activeEntity ? `${activeEntity.agentId} · ${currentRoomName ?? '—'}` : `LOCAL PREVIEW · ${currentRoomName ?? '—'}`}{currentRoomId && sealedRooms.includes(currentRoomId) ? ' · SEALED' : ''}</span>
+        <span>{navigationMessage ?? (targetRoom ? `${targetRoomId && sealedRooms.includes(targetRoomId) ? 'SEALED · ' : ''}ROUTE · ${targetRoom}` : 'ROUTE · SELECT A TILE')}</span>
       </div>
     </div>
   )

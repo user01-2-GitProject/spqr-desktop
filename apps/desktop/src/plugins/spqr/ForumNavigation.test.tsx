@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, expect, test, vi } from 'vitest'
 
 import { CommandPane } from './CommandPane'
+import { $forumSealedRooms } from './game/doors'
 import { ForumLevelView } from './game/ForumLevelView'
 import { $forumCurrentRoom, $forumGameState, $forumNavigationRequest, forumDestinationPoint, resetForumGame, routeForumTo } from './game/navigation'
 import { HomeView } from './HomeView'
@@ -12,6 +13,7 @@ import { HomeView } from './HomeView'
 afterEach(() => {
   cleanup()
   resetForumGame()
+  $forumSealedRooms.set([])
   $forumNavigationRequest.set(null)
   window.localStorage.clear()
   vi.useRealTimers()
@@ -26,6 +28,38 @@ test('choosing a Forum room in the game menu routes Hermes in the main viewer', 
   await waitFor(() => expect(screen.getByText('LOCAL PREVIEW · Basilica')).toBeTruthy(), { timeout: 14_000 })
   expect($forumCurrentRoom.get()).toBe('basilica')
   expect($forumNavigationRequest.get()).toBeNull()
+})
+
+test('the room menu seals non-trunk rooms and keeps the atrium open', () => {
+  render(<CommandPane />)
+
+  fireEvent.click(screen.getByRole('button', { name: 'Seal Basilica' }))
+
+  expect($forumSealedRooms.get()).toContain('basilica')
+  expect(screen.getByRole('button', { name: 'Unseal Basilica' }).getAttribute('aria-pressed')).toBe('true')
+  expect((screen.getByRole('button', { name: 'Trunk Atrium' }) as HTMLButtonElement).disabled).toBe(true)
+})
+
+test('the room menu keeps a room open while the local unit is inside it', () => {
+  const basilica = forumDestinationPoint('basilica')
+
+  expect(basilica).toBeTruthy()
+
+  if (!basilica) {return}
+  $forumGameState.set({ position: basilica, route: [], destination: null })
+  render(<CommandPane />)
+
+  expect((screen.getByRole('button', { name: 'Occupied Basilica' }) as HTMLButtonElement).disabled).toBe(true)
+})
+
+test('navigation reports when a sealed room has no open route', () => {
+  $forumSealedRooms.set(['basilica'])
+  render(<CommandPane />)
+  render(<ForumLevelView />)
+
+  fireEvent.click(screen.getByRole('button', { name: 'Basilica' }))
+
+  expect(screen.getByText(/No open route to that location/)).toBeTruthy()
 })
 
 test('the game Party opens Hermes-owned one-to-one and group chat choices', () => {

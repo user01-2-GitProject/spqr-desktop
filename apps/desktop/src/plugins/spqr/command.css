@@ -137,9 +137,16 @@ p.wordmark {
   padding-bottom: 0.5rem;
 }
 
+.spqr-cmd-room-row {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--dt-border) 50%, transparent);
+}
+
 .spqr-cmd-room {
   display: flex;
-  width: 100%;
+  flex: 1;
   min-width: 0;
   gap: 0.5rem;
   align-items: center;
@@ -164,6 +171,33 @@ p.wordmark {
   width: 1rem;
   font-size: 0.75rem;
   color: var(--dt-midground, var(--dt-ring));
+}
+
+.spqr-cmd-room-sealed {
+  flex: none;
+  margin-left: auto;
+  color: var(--dt-midground, var(--dt-ring));
+  font-size: 0.625rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.spqr-cmd-room-toggle {
+  flex: none;
+  min-width: 3.7rem;
+  padding: 0 0.45rem;
+  color: var(--ui-text-secondary);
+  font-size: 0.625rem;
+}
+
+.spqr-cmd-room-toggle:hover:not(:disabled) {
+  background: var(--dt-accent);
+  color: var(--ui-text-primary);
+}
+
+.spqr-cmd-room-toggle:disabled {
+  color: var(--ui-text-tertiary);
+  cursor: not-allowed;
 }
 
 /* ── SPQR backdrop: the Colosseum street scene behind the whole window ──
