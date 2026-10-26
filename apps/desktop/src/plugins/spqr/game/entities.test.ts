@@ -178,8 +178,33 @@ test('sealing a room during agent travel reroutes or stops before the closed sea
 
   const stopped = $forumEntities.get().find(item => item.id === entity.id)
 
-  expect(stopped?.position).toEqual(entity.position)
+  expect(stopped?.position).toEqual(outside)
   expect(stopped).toMatchObject({ route: [], destination: null })
   expect($forumTaskRoom.get()).not.toBe('basilica')
-  expect($forumNavigationMessage.get()).toMatch(/room was sealed/i)
+  expect($forumNavigationMessage.get()).toMatch(/route is blocked/i)
+})
+
+test('restores a bot roster when a saved position is newly blocked by a prop', async () => {
+  syncForumAgentRoster([{ slot: 'caesar', agentId: 'codex' }])
+  const entity = $forumEntities.get()[0]
+
+  expect(entity).toBeTruthy()
+
+  if (!entity) {return}
+  const blockedPosition = { x: -4, y: -2 }
+  window.localStorage.setItem('spqr.game.forum-entities-v1', JSON.stringify({
+    version: 1,
+    entities: [{ ...entity, position: blockedPosition, route: [], destination: null }],
+    activeEntityId: entity.id
+  }))
+  vi.resetModules()
+
+  const restored = await import('./entities')
+  const saved = restored.$forumEntities.get()[0]
+
+  expect(saved?.id).toBe(entity.id)
+  expect(saved?.position).not.toEqual(blockedPosition)
+  expect(saved?.route).toEqual([])
+  expect(saved?.destination).toBeNull()
+  expect(FORUM_WORLD.projection.isWalkable(FORUM_WORLD.projection.worldToLocal(saved?.position ?? blockedPosition))).toBe(true)
 })

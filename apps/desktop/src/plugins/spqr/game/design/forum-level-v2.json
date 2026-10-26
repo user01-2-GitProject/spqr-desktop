@@ -77,6 +77,15 @@
     { "id": "east-approach", "rect": [26, -2, 10, 4], "connects": ["east-garden"] },
     { "id": "south-entry", "rect": [-3, 24, 6, 10], "connects": ["south-gallery"] }
   ],
+  "props": [
+    { "id": "court-plinth", "type": "statue-plinth", "rect": [-4, -2, 3, 3], "blocksMovement": true },
+    { "id": "curia-table", "type": "council-table", "rect": [-50, -18, 8, 2], "blocksMovement": true },
+    { "id": "basilica-table", "type": "assembly-table", "rect": [18, -18, 8, 2], "blocksMovement": true },
+    { "id": "archive-shelves", "type": "scroll-shelves", "rect": [-50, 15, 6, 2], "blocksMovement": true },
+    { "id": "praetorium-table", "type": "command-table", "rect": [18, 15, 8, 2], "blocksMovement": true },
+    { "id": "west-fountain", "type": "fountain", "rect": [-24, -5, 2, 2], "blocksMovement": true },
+    { "id": "east-fountain", "type": "fountain", "rect": [22, -5, 2, 2], "blocksMovement": true }
+  ],
   "connections": [
     ["processional-entry", "north-gate"],
     ["north-gate", "atrium"],

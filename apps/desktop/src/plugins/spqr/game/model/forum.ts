@@ -18,6 +18,13 @@ type DesignCorridor = {
   connects: string[]
 }
 
+type DesignProp = {
+  id: string
+  type: string
+  rect: [number, number, number, number]
+  blocksMovement: boolean
+}
+
 export type ForumDesign = {
   id: string
   name: string
@@ -25,6 +32,7 @@ export type ForumDesign = {
   tileSizePx: number
   rooms: DesignRoom[]
   corridors: DesignCorridor[]
+  props: DesignProp[]
   connections: string[][]
   navigation: {
     spawnRoom: string
@@ -201,7 +209,15 @@ export function createForumWorld(createdAt: number, level: ForumDesign = design)
     },
     rooms,
     order,
-    props: [],
+    props: level.props.map(({ id, type, rect: [x, y, width, height], blocksMovement }) => ({
+      id,
+      type,
+      x,
+      y,
+      width,
+      height,
+      blocksMovement
+    })),
     belts: {},
     edges: []
   }

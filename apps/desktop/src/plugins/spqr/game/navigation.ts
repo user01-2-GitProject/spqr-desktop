@@ -32,8 +32,12 @@ function isTilePoint(value: unknown): value is TilePoint {
   return Number.isInteger(point.x) && Number.isInteger(point.y)
 }
 
-function isWalkable(point: TilePoint): boolean {
+function isOnFloor(point: TilePoint): boolean {
   return Boolean(world.projection.zoneAt(world.projection.worldToLocal(point)))
+}
+
+function isWalkable(point: TilePoint): boolean {
+  return world.projection.isWalkable(world.projection.worldToLocal(point))
 }
 
 function defaultState(): ForumGameState {
@@ -60,9 +64,15 @@ function loadGameState(): ForumGameState {
 
     const candidate = value as Partial<ForumGameState>
 
-    if (!isTilePoint(candidate.position) || !isWalkable(candidate.position)) {
+    if (!isTilePoint(candidate.position) || !isOnFloor(candidate.position)) {
       return defaultState()
     }
+
+    const position = isWalkable(candidate.position)
+      ? candidate.position
+      : world.projection.nearestWalkable(candidate.position)
+
+    if (!position) {return defaultState()}
 
     const route = Array.isArray(candidate.route) ? candidate.route : []
 
@@ -71,13 +81,16 @@ function loadGameState(): ForumGameState {
     }
 
     let previous = candidate.position
+    let routeValid = true
 
     for (const point of route) {
       if (!isTilePoint(point) || !world.projection.canStep(
         world.projection.worldToLocal(previous),
-        world.projection.worldToLocal(point)
+        world.projection.worldToLocal(point),
+        forumSealedZoneIds()
       )) {
-        return defaultState()
+        routeValid = false
+        break
       }
 
       previous = point
@@ -87,19 +100,16 @@ function loadGameState(): ForumGameState {
       ? candidate.destination
       : null
 
-    if (destination && !isWalkable(destination)) {
-      return defaultState()
-    }
+    const destinationIsWalkable = destination && isWalkable(destination)
+    const routeIsValid = routeValid
+      && (!route.length || destination && route.at(-1)?.x === destination.x && route.at(-1)?.y === destination.y)
+      && (!destination || destinationIsWalkable)
+      && (route.length > 0 || !destination || position.x === destination.x && position.y === destination.y)
+      && (position.x === candidate.position.x && position.y === candidate.position.y)
 
-    if (route.length > 0 && (!destination || route[route.length - 1]?.x !== destination.x || route[route.length - 1]?.y !== destination.y)) {
-      return defaultState()
-    }
-
-    if (route.length === 0 && destination && (candidate.position.x !== destination.x || candidate.position.y !== destination.y)) {
-      return defaultState()
-    }
-
-    return { position: candidate.position, route, destination }
+    return routeIsValid
+      ? { position, route, destination }
+      : { position, route: [], destination: null }
   } catch {
     return defaultState()
   }
@@ -150,7 +160,7 @@ export function routeForumTo(point: TilePoint, destinationId: string | null = nu
     $forumGameState.set({ position: state.position, route: [], destination: null })
     $forumSelectedDestination.set(null)
     $forumTaskRoom.set(currentRoomFor(state.position))
-    $forumNavigationMessage.set('No open route to that location. Check whether its room is sealed.')
+    $forumNavigationMessage.set('No open route to that location. It may be blocked or its room may be sealed.')
 
     return false
   }
@@ -191,7 +201,7 @@ export function advanceForumRoute(): void {
     $forumGameState.set({ position: state.position, route: [], destination: null })
     $forumSelectedDestination.set(null)
     $forumTaskRoom.set(currentRoomFor(state.position))
-    $forumNavigationMessage.set('A room was sealed and the current route is blocked.')
+    $forumNavigationMessage.set('The current route is blocked. A room may be sealed or an obstacle may be in the way.')
 
     return
   }

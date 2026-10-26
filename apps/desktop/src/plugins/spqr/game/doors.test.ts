@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { afterEach, expect, test } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 
 import { $forumSealedRooms, canSealForumRoom, forumSealedZoneIds, setForumRoomSealed } from './doors'
 import { FORUM_WORLD } from './model/forum'
@@ -109,4 +109,23 @@ test('a failed solo route clears the previous destination and restores current-r
   expect(routeForumTo(sealedTarget, 'basilica')).toBe(false)
   expect($forumGameState.get()).toEqual({ position: currentPosition, route: [], destination: null })
   expect($forumTaskRoom.get()).toBe('atrium')
+})
+
+test('restores the solo unit at a nearby tile when its saved tile is newly blocked', async () => {
+  const blockedPosition = { x: -4, y: -2 }
+
+  window.localStorage.setItem('spqr.game.forum-v2', JSON.stringify({
+    position: blockedPosition,
+    route: [],
+    destination: null
+  }))
+  vi.resetModules()
+
+  const restored = await import('./navigation')
+  const state = restored.$forumGameState.get()
+  const local = FORUM_WORLD.projection.worldToLocal(state.position)
+
+  expect(state.position).not.toEqual(blockedPosition)
+  expect(FORUM_WORLD.projection.zoneAt(local)).toBe(FORUM_WORLD.zoneIdByDesignId.atrium)
+  expect(FORUM_WORLD.projection.isWalkable(local)).toBe(true)
 })
