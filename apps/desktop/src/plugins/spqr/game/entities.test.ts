@@ -13,7 +13,7 @@ import {
   selectForumEntity,
   syncForumAgentRoster
 } from './entities'
-import { FORUM_WORLD } from './forum'
+import { FORUM_WORLD } from './model/forum'
 
 beforeEach(() => {
   window.localStorage.clear()

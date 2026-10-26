@@ -1,7 +1,7 @@
 import { useStore } from '@nanostores/react'
 
 import { $forumActiveEntityId, $forumEntities } from './entities'
-import { FORUM_WORLD } from './forum'
+import { FORUM_WORLD } from './model/forum'
 import { ForumEntityOverlay } from './ForumEntityOverlay'
 import { $forumGameState } from './navigation'
 

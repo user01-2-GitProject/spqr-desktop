@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 
-import { resetForumEntities } from './entities'
-import { $forumSelectedDestination, resetForumGame } from './navigation'
+import { $forumActiveEntityId, $forumEntities, forumEntityDestination, forumRoomIdAt, moveForumEntity, resetForumEntities, routeForumEntityTo, syncForumAgentRoster } from './entities'
+import { FORUM_LOCATION_NAMES, FORUM_WORLD } from './model/forum'
+import { $forumNavigationRequest, $forumSelectedDestination, $forumTaskRoom, resetForumGame } from './navigation'
+import { ForumLevelView } from './ForumLevelView'
 import { RoomTaskPanel } from './RoomTaskPanel'
 
 type BridgeApi = NonNullable<Window['hermesDesktop']['spqrBridge']>
@@ -52,12 +54,61 @@ test('Home dispatches only after explicit submit and keeps room tasks read-only'
   expect(screen.getByLabelText('Agent result').textContent).toBe('Room reviewed.')
 })
 
+test('a room selected in navigation becomes the task dock context', async () => {
+  const api = fakeApi({
+    status: vi.fn(async () => ({ configDir: '/config', repo: '/spqr', daemonRunning: true, scriptFound: true, slots: [] }))
+  })
+  render(<ForumLevelView />)
+  render(<RoomTaskPanel api={api} />)
+
+  $forumNavigationRequest.set({ destinationId: 'basilica' })
+
+  const taskDock = screen.getByRole('region', { name: 'Room task dock' })
+
+  expect(await within(taskDock).findByText('Basilica')).toBeTruthy()
+})
+
 test('the task dock stays disabled when the bridge is offline', async () => {
   const api = fakeApi({ status: vi.fn(async () => ({ configDir: '/config', repo: '/spqr', daemonRunning: false, scriptFound: true, slots: ['caesar'] })) })
   render(<RoomTaskPanel api={api} />)
 
   await waitFor(() => expect(screen.getByText('Bridge offline')).toBeTruthy())
   expect((screen.getByRole('button', { name: 'Send read-only task' }) as HTMLButtonElement).disabled).toBe(true)
+})
+
+test('the task dock follows the selected unit after its route is interrupted', async () => {
+  syncForumAgentRoster([{ slot: 'caesar', agentId: 'codex' }])
+  const entity = $forumEntities.get()[0]
+  const target = forumEntityDestination('basilica')
+
+  expect(entity).toBeTruthy()
+  expect(target).not.toBeNull()
+
+  if (!entity || !target) {return}
+  $forumActiveEntityId.set(entity.id)
+  $forumTaskRoom.set('basilica')
+  expect(routeForumEntityTo(entity.id, target)).toBe(true)
+  const local = FORUM_WORLD.projection.worldToLocal(entity.position)
+  const step = [{ x: 1, y: 0 }, { x: -1, y: 0 }, { x: 0, y: 1 }, { x: 0, y: -1 }].find(candidate =>
+    FORUM_WORLD.projection.canStep(local, { x: local.x + candidate.x, y: local.y + candidate.y })
+      && forumRoomIdAt(FORUM_WORLD.projection.localToWorld({ x: local.x + candidate.x, y: local.y + candidate.y })) !== 'basilica'
+  )
+
+  expect(step).toBeTruthy()
+
+  if (!step) {return}
+  expect(moveForumEntity(entity.id, step)).toBe(true)
+  const moved = $forumEntities.get().find(item => item.id === entity.id)
+  const roomId = moved ? forumRoomIdAt(moved.position) : null
+
+  expect(moved?.destination).toBeNull()
+  expect(roomId).toBeTruthy()
+
+  if (!roomId) {return}
+
+  render(<RoomTaskPanel api={fakeApi()} />)
+
+  expect(screen.getByText(FORUM_LOCATION_NAMES[roomId])).toBeTruthy()
 })
 
 test('room task dock does not duplicate the Hermes conversations entry in the game menu', async () => {

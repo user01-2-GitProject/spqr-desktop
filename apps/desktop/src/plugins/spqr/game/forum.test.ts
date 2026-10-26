@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 
-import { createForumWorld } from './forum'
+import { createForumWorld } from './model/forum'
 
 test('projects the Forum palace layout with reachable marked approaches', () => {
   const world = createForumWorld(1)

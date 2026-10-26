@@ -4,7 +4,7 @@ import { host } from '@hermes/plugin-sdk'
 import { useStore } from '@nanostores/react'
 
 import { $forumActiveEntityId, $forumEntities, forumRoomIdAt, selectForumEntity } from './game/entities'
-import { FORUM_DESTINATIONS, FORUM_LOCATION_NAMES } from './game/forum'
+import { FORUM_DESTINATIONS, FORUM_LOCATION_NAMES } from './game/model/forum'
 import { navigateToForumRoom } from './game/navigation'
 
 /** The left SPQR pane is the game's room menu and character roster. */

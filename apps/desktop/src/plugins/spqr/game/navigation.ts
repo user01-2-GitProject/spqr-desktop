@@ -1,6 +1,6 @@
 import { atom } from 'nanostores'
 
-import { FORUM_DESTINATIONS, FORUM_WORLD } from './forum'
+import { FORUM_DESTINATIONS, FORUM_WORLD } from './model/forum'
 import type { TilePoint } from './model/station'
 
 export type ForumNavigationRequest = { destinationId: string } | { point: TilePoint }
@@ -14,6 +14,8 @@ export interface ForumGameState {
 export const $forumNavigationRequest = atom<ForumNavigationRequest | null>(null)
 export const $forumCurrentRoom = atom<string | null>(null)
 export const $forumSelectedDestination = atom<string | null>(null)
+/** Room context selected for task dispatch, retained as the unit travels there. */
+export const $forumTaskRoom = atom<string | null>(null)
 
 const world = FORUM_WORLD
 const STORAGE_KEY = 'spqr.game.forum-v2'
@@ -179,6 +181,7 @@ export function moveForumOneTile(step: TilePoint): boolean {
   $forumGameState.set({ position: world.projection.localToWorld(nextLocal), route: [], destination: null })
   $forumNavigationRequest.set(null)
   $forumSelectedDestination.set(null)
+  $forumTaskRoom.set(currentRoomFor(world.projection.localToWorld(nextLocal)))
 
   return true
 }
@@ -192,12 +195,14 @@ export function cancelForumRoute(): void {
 
   $forumNavigationRequest.set(null)
   $forumSelectedDestination.set(null)
+  $forumTaskRoom.set(currentRoomFor(state.position))
 }
 
 export function resetForumGame(): void {
   $forumGameState.set(defaultState())
   $forumNavigationRequest.set(null)
   $forumSelectedDestination.set(null)
+  $forumTaskRoom.set(null)
 }
 
 export function forumDestinationPoint(destinationId: string): TilePoint | null {

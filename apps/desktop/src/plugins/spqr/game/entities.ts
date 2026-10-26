@@ -1,6 +1,6 @@
 import { atom } from 'nanostores'
 
-import { FORUM_DESTINATIONS, FORUM_WORLD } from './forum'
+import { FORUM_DESTINATIONS, FORUM_WORLD } from './model/forum'
 import type { TilePoint } from './model/station'
 
 export type ForumAgent = { slot: string; agentId: string }

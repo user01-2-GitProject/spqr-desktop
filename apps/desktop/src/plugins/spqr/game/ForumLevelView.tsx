@@ -3,12 +3,13 @@ import { type KeyboardEvent, type PointerEvent, useEffect, useMemo } from 'react
 
 import forumTravertineFloor from './design/assets/forum-travertine-floor-v1.png'
 import { $forumActiveEntityId, $forumEntities, advanceForumEntity, moveForumEntity, routeForumEntityTo } from './entities'
-import { FORUM_WORLD } from './forum'
+import { FORUM_WORLD } from './model/forum'
 import { ForumEntityOverlay } from './ForumEntityOverlay'
 import type { TilePoint } from './model/station'
 import {
   $forumGameState,
   $forumNavigationRequest,
+  $forumTaskRoom,
   advanceForumRoute,
   forumDestinationPoint,
   moveForumOneTile,
@@ -72,8 +73,15 @@ export function ForumLevelView() {
       return
     }
 
-    if (activeEntity) {routeForumEntityTo(activeEntity.id, requestedPoint)}
-    else {routeForumTo(requestedPoint, destinationId)}
+    const requestedZone = projection.zoneAt(projection.worldToLocal(requestedPoint))
+    const roomId = destinationId ?? Object.entries(forumWorld.zoneIdByDesignId)
+      .find(([, zoneId]) => zoneId === requestedZone)?.[0] ?? null
+
+    if (activeEntity) {
+      if (routeForumEntityTo(activeEntity.id, requestedPoint)) {$forumTaskRoom.set(roomId)}
+    } else if (routeForumTo(requestedPoint, destinationId)) {
+      $forumTaskRoom.set(roomId)
+    }
   }, [activeEntity, navigationRequest, projection])
 
   useEffect(() => {

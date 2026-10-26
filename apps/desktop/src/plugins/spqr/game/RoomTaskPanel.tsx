@@ -11,8 +11,8 @@ import {
   syncForumAgentJobs,
   syncForumAgentRoster
 } from './entities'
-import { FORUM_LOCATION_NAMES } from './forum'
-import { $forumCurrentRoom, $forumSelectedDestination } from './navigation'
+import { FORUM_LOCATION_NAMES } from './model/forum'
+import { $forumCurrentRoom, $forumSelectedDestination, $forumTaskRoom } from './navigation'
 
 type BridgeApi = NonNullable<Window['hermesDesktop']['spqrBridge']>
 type BridgeAgent = Awaited<ReturnType<BridgeApi['agents']>>['agents'][number]
@@ -34,15 +34,14 @@ export function RoomTaskPanel({ api = window.hermesDesktop?.spqrBridge }: { api?
   const entities = useStore($forumEntities)
   const activeEntityId = useStore($forumActiveEntityId)
   const fallbackDestination = useStore($forumSelectedDestination)
+  const taskRoom = useStore($forumTaskRoom)
   const activeEntity = entities.find(entity => entity.id === activeEntityId && entity.available)
   const activeEntitySlot = activeEntity?.slot
   const activeEntityAgentId = activeEntity?.agentId
 
-  const roomId = activeEntity?.destination
-    ? forumRoomIdAt(activeEntity.destination)
-    : activeEntity
-      ? forumRoomIdAt(activeEntity.position)
-      : fallbackDestination ?? currentRoom
+  const roomId = activeEntity
+    ? forumRoomIdAt(activeEntity.destination ?? activeEntity.position)
+    : taskRoom ?? fallbackDestination ?? currentRoom
 
   const roomName = roomId ? FORUM_LOCATION_NAMES[roomId] : 'Forum'
   const [status, setStatus] = useState<BridgeStatus | null>(null)
