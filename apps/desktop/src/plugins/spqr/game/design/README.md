@@ -1,0 +1,34 @@
+# SPQR game art and level direction
+
+This is the first level foundation for the game surface. It keeps the StarNet-style separation between a logical tile map and the renderer, while replacing its station fiction and art with SPQR's Roman civic world. Home displays an interactive, geometry-first Forum navigation slice. The concept image remains an art-direction reference; its detailed art is deferred until the level and runtime contracts are established. The station adapter is in `game/forum.ts`; reusable tile projection lives in `game/model/station.ts`.
+
+## Art target
+
+![Forum level concept](assets/forum-concept-v1.png)
+
+`assets/forum-concept-v1.png` is an original mood and composition concept, not a production tilesheet. It establishes the Forum as a civic command complex: pale travertine and marble, oxblood standards, bronze fittings, olive planting, warm torchlight, and cool readable shadows. Keep the camera top-down and the forms legible at small scale. The existing Colosseum image can inform atmosphere, but this art direction should not reproduce its photographic look.
+
+The production art should be built from repeatable 12-pixel logical tiles. Separate floor, wall, doorway, trim, lighting, and prop layers so material variants do not change pathing. Use small hue-shifted palettes per zone, with shared stone ramps to make the whole complex feel like one place. Avoid text baked into tiles; room names and UI belong to the app layer.
+
+## Playable level: The Forum palace court
+
+See the [current level map](forum-map-v2.svg) and [`forum-level-v2.json`](forum-level-v2.json) for the layout. It follows the supplied palace composition: a broad emperor's court, mirrored gardens, four palace wings, a north processional entry, and a south gallery. The marked north, west, and east approaches converge on the central court. All regions are walkable in the logical map; statues, emperors, columns, furniture, hedges, and fountains will be renderer props or character sprites, not baked into navigation geometry.
+
+The earlier compact hub is retained as [`forum-level-v1.json`](forum-level-v1.json) and [its map](forum-map-v1.svg) as the first geometry prototype.
+
+The rectangle coordinates are signed logical tile coordinates. Rooms and corridors are separate geometry records; the renderer adds the hull margin and projects them into its non-negative bake frame. Every room exceeds StarNet's 3-tile minimum, each connector exceeds its 2-tile minimum, and the complete plan is far inside the 240-tile per-axis span. The corridors touch adjoining room edges, keeping every palace wing and approach connected.
+
+The JSON is SPQR's design format, not a StarNet save document or `StationBake` input. The adapter translates `[x, y, width, height]` into the model's inclusive rectangle endpoints (`x1=x`, `y1=y`, `x2=x+width-1`, `y2=y+height-1`), adds stable room IDs/order, then projects signed coordinates into a margin-padded local grid. The `connections` list documents the walkable graph; the world model derives doors from adjacent room/corridor boundaries. The adapter checks both directions of that contract: every declared edge has a doorway at least the minimum landing width, and every geometric doorway is declared. It also validates route links, corridor clearance, and room reachability. Do not pass the design file straight to the bake or shift its signed coordinates a second time.
+
+This is a small SPQR-owned geometry slice that follows the relevant rules in StarNet's [world model](https://github.com/androoAGI/starnet/blob/feat/harness-backend/frontend/app/worldmodel.js) and [station bake](https://github.com/androoAGI/starnet/blob/feat/harness-backend/frontend/app/stationbake.js); it is not a port of the complete editor or renderer. The upstream model uses a 12px tile, inclusive rectangles, a 3-tile projection margin, automatic open seams between adjacent zones, and cardinal path search. This first implementation covers those level-geometry needs only.
+
+### Translation notes
+
+- Keep geometry projection deterministic and independent of canvas or art assets; inject `createdAt` when creating the station document.
+- Treat zone palettes and decorative props as presentation metadata; they must not affect reachability.
+- The palace map plans 4-tile minimum approach corridors and 4-tile entrance landings; preserve that clearance when props are added.
+- Add doors, columns, furniture, and garden fixtures as a later art/prop pass after the room geometry is running.
+- The authored level loads through `game/forum.ts` and the reusable `game/model/station.ts` projection. `game/entities.ts` creates one persistent unit per enabled bridge agent, keyed by slot and agent ID; each unit owns a walkable position, route, destination, and current task state. Keyboard movement and room routing affect the selected unit and avoid occupied tiles.
+- The SPQR Bridge remains Hermes-owned execution: selecting a unit and submitting a room task calls the existing read-only bridge API with that unit's agent identity and room context. SPQR owns the unit, its position, route, and presentation state; Hermes Bridge owns task execution and results. No conversation, profile, or tool state is duplicated here.
+- `ForumEntityOverlay.tsx` is the art attachment point. It receives stable entity identity, map position, route, destination, selection, and task state through the game model; the current circles and route lines are temporary symbols. Replace that overlay with sprites without changing the authored level or movement rules.
+- The current projection handles room/corridor geometry and cardinal pathfinding. The production tileset, character sprites, decorative props, doors/sealing, chamfer blocking, and full renderer bake remain art/runtime work. Agent units are explicitly moved by the player; bridge tasks receive their destination context but do not autonomously control game movement.

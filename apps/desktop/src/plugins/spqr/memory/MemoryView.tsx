@@ -3,9 +3,11 @@ import './memory.css'
 import { Button, CompactMarkdown, ConfirmDialog, Input, Textarea } from '@hermes/plugin-sdk'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
+import { backupBeforeBurn, burnLibrary } from './burn'
 import { useMemoryText } from './i18n'
 import { parseLinks, resolveLinks } from './links'
 import { MemoryGraph } from './MemoryGraph'
+import { roman } from './roman'
 import type { MemoryApi, MemoryLibrary, MemoryNote } from './types'
 
 const DRAFT_KEY = 'spqr-shared-memory:draft'
@@ -40,6 +42,8 @@ export function MemoryView({ api = window.hermesDesktop?.sharedMemory }: { api?:
   const [lastSaved, setLastSaved] = useState(false)
   const generation = useRef(0)
   const busy = useRef(false)
+  const [burning, setBurning] = useState(false)
+  const [burnNote, setBurnNote] = useState('')
   const notes = useMemo(() => library?.notes ?? [], [library])
   const selected = notes.find(note => note.id === draft.id)
   const dirty = draft.title !== (selected?.title ?? '') || draft.content !== (selected?.content ?? '')
@@ -224,7 +228,16 @@ export function MemoryView({ api = window.hermesDesktop?.sharedMemory }: { api?:
         <Button disabled={saving} onClick={() => choose()}>
           {t('newNote')}
         </Button>
+        <Button
+          disabled={saving || !library?.notes.length}
+          onClick={() => setBurning(true)}
+          title="Caesar's decree: burn the library and start fresh"
+          variant="destructive"
+        >
+          Burn the library
+        </Button>
       </header>
+      {burnNote && <p className="memory-burn-note">{burnNote}</p>}
       {(error || conflict) && (
         <div className="memory-error" role="alert">
           {conflict ? t('conflict') : error === 'ambiguous_title' ? t('duplicate') : `${t('loadError')} (${error})`}{' '}
@@ -242,7 +255,7 @@ export function MemoryView({ api = window.hermesDesktop?.sharedMemory }: { api?:
             value={query}
           />
           <small aria-live="polite">
-            {t('count')}: {shown.length}
+            {t('count')}: {roman(shown.length)}
             {loading ? ' …' : ''}
           </small>
           <div className="memory-note-list">
@@ -255,7 +268,7 @@ export function MemoryView({ api = window.hermesDesktop?.sharedMemory }: { api?:
                 type="button"
               >
                 <strong>{note.title}</strong>
-                <small>{note.content.slice(0, 80)}</small>
+                <small data-spqr-arabic="">{note.content.slice(0, 80)}</small>
               </button>
             ))}
           </div>
@@ -378,7 +391,7 @@ export function MemoryView({ api = window.hermesDesktop?.sharedMemory }: { api?:
                     canvasLabel: t('graphTitle'),
                     details: t('nodeList'),
                     missingSuffix: t('missing'),
-                    count: (nodes, links) => `${t('count')}: ${nodes} · ${t('links')}: ${links}`,
+                    count: (nodes, links) => `${t('count')}: ${roman(nodes)} · ${t('links')}: ${roman(links)}`,
                     missingLabel: title => `${title}: ${t('missing')}`,
                     openLabel: title => title
                   }}
@@ -391,6 +404,34 @@ export function MemoryView({ api = window.hermesDesktop?.sharedMemory }: { api?:
           </div>
         </div>
       </div>
+      <ConfirmDialog
+        cancelLabel={t('cancel')}
+        confirmLabel="Burn it down"
+        description={
+          backupBeforeBurn()
+            ? 'Every note will be deleted. A backup of the whole library is written first, beside the library folder.'
+            : 'Every note will be deleted for good. Backups are off in Settings, so this cannot be undone.'
+        }
+        destructive
+        onClose={() => setBurning(false)}
+        onConfirm={async () => {
+          if (!api || !library) {return}
+
+          try {
+            const writeText = window.hermesDesktop?.writeTextFile
+            const { backupPath } = await burnLibrary(api, library, { backup: backupBeforeBurn(), writeText })
+            setBurnNote(backupPath ? `The library burned. Its ashes are kept at ${backupPath}` : 'The library burned.')
+            choose()
+          } catch (e) {
+            setBurnNote(`The library did not burn: ${e instanceof Error ? e.message : String(e)}`)
+          } finally {
+            setBurning(false)
+            void refresh()
+          }
+        }}
+        open={burning}
+        title="Burn the Library of Alexandria?"
+      />
       <ConfirmDialog
         cancelLabel={t('cancel')}
         confirmLabel={t('delete')}

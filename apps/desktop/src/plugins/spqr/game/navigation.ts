@@ -1,0 +1,218 @@
+import { atom } from 'nanostores'
+
+import { FORUM_DESTINATIONS, FORUM_WORLD } from './forum'
+import type { TilePoint } from './model/station'
+
+export type ForumNavigationRequest = { destinationId: string } | { point: TilePoint }
+export interface ForumGameState {
+  position: TilePoint
+  route: TilePoint[]
+  destination: TilePoint | null
+}
+
+/** Shared between the SPQR left pane and the main viewer's separate React root. */
+export const $forumNavigationRequest = atom<ForumNavigationRequest | null>(null)
+export const $forumCurrentRoom = atom<string | null>(null)
+export const $forumSelectedDestination = atom<string | null>(null)
+
+const world = FORUM_WORLD
+const STORAGE_KEY = 'spqr.game.forum-v2'
+
+function isTilePoint(value: unknown): value is TilePoint {
+  if (typeof value !== 'object' || value === null) {
+    return false
+  }
+
+  const point = value as Partial<TilePoint>
+
+  return Number.isInteger(point.x) && Number.isInteger(point.y)
+}
+
+function isWalkable(point: TilePoint): boolean {
+  return Boolean(world.projection.zoneAt(world.projection.worldToLocal(point)))
+}
+
+function defaultState(): ForumGameState {
+  return { position: world.spawn, route: [], destination: null }
+}
+
+function loadGameState(): ForumGameState {
+  if (typeof window === 'undefined') {
+    return defaultState()
+  }
+
+  try {
+    const saved = window.localStorage.getItem(STORAGE_KEY)
+
+    if (!saved) {
+      return defaultState()
+    }
+
+    const value: unknown = JSON.parse(saved)
+
+    if (typeof value !== 'object' || value === null) {
+      return defaultState()
+    }
+
+    const candidate = value as Partial<ForumGameState>
+
+    if (!isTilePoint(candidate.position) || !isWalkable(candidate.position)) {
+      return defaultState()
+    }
+
+    const route = Array.isArray(candidate.route) ? candidate.route : []
+
+    if (route.length > world.projection.cols * world.projection.rows) {
+      return defaultState()
+    }
+
+    let previous = candidate.position
+
+    for (const point of route) {
+      if (!isTilePoint(point) || !world.projection.canStep(
+        world.projection.worldToLocal(previous),
+        world.projection.worldToLocal(point)
+      )) {
+        return defaultState()
+      }
+
+      previous = point
+    }
+
+    const destination = candidate.destination === null || isTilePoint(candidate.destination)
+      ? candidate.destination
+      : null
+
+    if (destination && !isWalkable(destination)) {
+      return defaultState()
+    }
+
+    if (route.length > 0 && (!destination || route[route.length - 1]?.x !== destination.x || route[route.length - 1]?.y !== destination.y)) {
+      return defaultState()
+    }
+
+    if (route.length === 0 && destination && (candidate.position.x !== destination.x || candidate.position.y !== destination.y)) {
+      return defaultState()
+    }
+
+    return { position: candidate.position, route, destination }
+  } catch {
+    return defaultState()
+  }
+}
+
+export const $forumGameState = atom<ForumGameState>(loadGameState())
+
+function saveGameState(state: ForumGameState) {
+  if (typeof window === 'undefined') {
+    return
+  }
+
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
+  } catch {
+    // The game remains usable when browser storage is unavailable or full.
+  }
+}
+
+function currentRoomFor(position: TilePoint): string | null {
+  const zone = world.projection.zoneAt(world.projection.worldToLocal(position))
+
+  return Object.entries(world.zoneIdByDesignId).find(([, zoneId]) => zoneId === zone)?.[0] ?? null
+}
+
+$forumGameState.listen(state => {
+  $forumCurrentRoom.set(currentRoomFor(state.position))
+  saveGameState(state)
+})
+
+$forumCurrentRoom.set(currentRoomFor($forumGameState.get().position))
+
+export function navigateToForumRoom(destinationId: string) {
+  $forumNavigationRequest.set({ destinationId })
+}
+
+export function navigateToForumPoint(point: TilePoint) {
+  $forumNavigationRequest.set({ point })
+}
+
+export function routeForumTo(point: TilePoint, destinationId: string | null = null): boolean {
+  const state = $forumGameState.get()
+  const route = world.projection.findPath(state.position, point)
+
+  if (!route) {
+    $forumSelectedDestination.set(null)
+
+    return false
+  }
+
+  $forumGameState.set({ position: state.position, route: route.slice(1), destination: point })
+  $forumSelectedDestination.set(route.length > 1 ? destinationId : null)
+
+  return true
+}
+
+export function advanceForumRoute(): void {
+  const state = $forumGameState.get()
+  const [next, ...remaining] = state.route
+
+  if (!next) {
+    return
+  }
+
+  $forumGameState.set({ ...state, position: next, route: remaining })
+
+  if (remaining.length === 0) {
+    $forumSelectedDestination.set(null)
+  }
+}
+
+export function moveForumOneTile(step: TilePoint): boolean {
+  const state = $forumGameState.get()
+  const local = world.projection.worldToLocal(state.position)
+  const nextLocal = { x: local.x + step.x, y: local.y + step.y }
+
+  if (!world.projection.canStep(local, nextLocal)) {
+    return false
+  }
+
+  $forumGameState.set({ position: world.projection.localToWorld(nextLocal), route: [], destination: null })
+  $forumNavigationRequest.set(null)
+  $forumSelectedDestination.set(null)
+
+  return true
+}
+
+export function cancelForumRoute(): void {
+  const state = $forumGameState.get()
+
+  if (state.route.length || state.destination) {
+    $forumGameState.set({ ...state, route: [], destination: null })
+  }
+
+  $forumNavigationRequest.set(null)
+  $forumSelectedDestination.set(null)
+}
+
+export function resetForumGame(): void {
+  $forumGameState.set(defaultState())
+  $forumNavigationRequest.set(null)
+  $forumSelectedDestination.set(null)
+}
+
+export function forumDestinationPoint(destinationId: string): TilePoint | null {
+  if (!FORUM_DESTINATIONS.some(destination => destination.id === destinationId)) {
+    return null
+  }
+
+  const zoneId = world.zoneIdByDesignId[destinationId]
+  const bounds = zoneId ? world.projection.zones[zoneId] : null
+
+  if (!bounds) {
+    return null
+  }
+
+  const local = { x: Math.floor((bounds.x1 + bounds.x2) / 2), y: Math.floor((bounds.y1 + bounds.y2) / 2) }
+
+  return world.projection.localToWorld(local)
+}

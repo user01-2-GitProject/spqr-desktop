@@ -42,6 +42,9 @@ import {
 } from 'electron'
 import type { Session } from 'electron'
 
+import { registerBridgeIpc } from '../src/plugins/spqr/native/bridge-ipc'
+import { memoryRendererUrlMatches, registerMemoryIpc } from '../src/plugins/spqr/native/memory-ipc'
+
 import { type ActiveRuntimeState, classifyActiveRuntime } from './active-runtime-state'
 import { HERMES_API_EXPECTED_404 } from './api-expected-404'
 import {
@@ -266,7 +269,6 @@ import {
   stopFind
 } from './find-in-page'
 import { createFirstRunSetupGate } from './first-run-setup-gate'
-import { memoryRendererUrlMatches, registerMemoryIpc } from '../src/plugins/spqr/native/memory-ipc'
 import { registerFsIpc } from './fs-ipc'
 import { downloadViaTokenToFile as downloadViaNativeGatewayToFile } from './gateway-download-transport'
 import type {
@@ -12466,7 +12468,7 @@ function spawnSecondaryWindow({
     height: SESSION_WINDOW_MIN_HEIGHT,
     minWidth: SESSION_WINDOW_MIN_WIDTH,
     minHeight: SESSION_WINDOW_MIN_HEIGHT,
-    title: 'Hermes',
+    title: APP_NAME,
     titleBarStyle: 'hidden',
     titleBarOverlay: getTitleBarOverlayOptions(),
     trafficLightPosition: IS_MAC ? WINDOW_BUTTON_POSITION : undefined,
@@ -15277,6 +15279,7 @@ ipcMain.handle('hermes:gateway:ws-url-for', async (_event, payload) => {
 
 const pluginWsUrl = createPluginWsUrlHandler({ ensureBackend, ensureRegistryBackend, forgetLocalGatewayDescriptor,
   forgetRegistryLocalGatewayDescriptor, launchHome: HERMES_HOME, prepare: localGatewayDials.preparePlugin })
+
 ipcMain.handle('hermes:plugin:ws-url', (event, payload) => pluginWsUrl(payload ?? {}, event.sender.id))
 
 // Transactional update for a Desktop-managed SSH install. Unlike the generic
@@ -17321,6 +17324,15 @@ registerMemoryIpc(ipcMain, path.join(app.getPath('userData'), 'shared-memory'), 
 
   return memoryRendererUrlMatches(event.senderFrame.url, DEV_SERVER || pathToFileURL(resolveRendererIndex()).toString())
 })
+
+// SPQR bridge: one stdio connection per slot to the shared spqr-bridge daemon.
+const spqrBridge = registerBridgeIpc(ipcMain, path.join(app.getPath('userData'), 'spqr-bridge'), event => {
+  if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame) {return false}
+
+  return memoryRendererUrlMatches(event.senderFrame.url, DEV_SERVER || pathToFileURL(resolveRendererIndex()).toString())
+})
+
+app.on('will-quit', () => spqrBridge.close())
 
 // Local filesystem + plugin-root IPC (readDir/reveal/rename/trash/…) — see fs-ipc.ts.
 registerFsIpc({

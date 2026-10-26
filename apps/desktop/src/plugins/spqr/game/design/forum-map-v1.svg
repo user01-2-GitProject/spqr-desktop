@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 552 568" role="img" aria-labelledby="title desc">
+  <title id="title">The Forum level plan</title>
+  <desc id="desc">Five Roman civic rooms connected to a central atrium by four walkable corridors.</desc>
+  <rect width="552" height="568" fill="#171817"/>
+  <g stroke="#e2d2ad" stroke-width="2" shape-rendering="crispEdges">
+    <!-- Corridors: 16 px per logical tile, shifted from signed coordinates into this diagram. -->
+    <rect x="244" y="116" width="64" height="64" fill="#82745b"/>
+    <rect x="372" y="228" width="48" height="48" fill="#82745b"/>
+    <rect x="180" y="228" width="48" height="48" fill="#82745b"/>
+    <rect x="244" y="340" width="64" height="96" fill="#82745b"/>
+    <!-- Rooms -->
+    <rect x="180" y="180" width="192" height="160" fill="#bda77e"/>
+    <rect x="196" y="20" width="160" height="96" fill="#ad9977"/>
+    <rect x="420" y="196" width="112" height="96" fill="#95866c"/>
+    <rect x="20" y="196" width="112" height="96" fill="#9f8060"/>
+    <rect x="196" y="436" width="160" height="112" fill="#95896c"/>
+  </g>
+  <g fill="#2b2923" font-family="ui-monospace, monospace" font-size="14" text-anchor="middle">
+    <text x="276" y="64" fill="#f0dfb7">CURIA</text>
+    <text x="276" y="248" fill="#f0dfb7" font-size="17">ATRIUM</text>
+    <text x="476" y="244" fill="#f0dfb7">TABULARIUM</text>
+    <text x="76" y="244" fill="#f0dfb7">OFFICINA</text>
+    <text x="276" y="488" fill="#f0dfb7">HORTUS</text>
+  </g>
+  <g fill="none" stroke="#8d302e" stroke-width="4" opacity="0.85">
+    <path d="M228 212h96v96h-96z"/>
+    <path d="M212 212v96M340 212v96M212 212h16M324 212h16M212 308h16M324 308h16"/>
+  </g>
+  <g fill="#d2b06a">
+    <circle cx="276" cy="260" r="8"/>
+    <circle cx="276" cy="132" r="4"/><circle cx="396" cy="252" r="4"/>
+    <circle cx="260" cy="388" r="4"/><circle cx="292" cy="388" r="4"/>
+  </g>
+</svg>

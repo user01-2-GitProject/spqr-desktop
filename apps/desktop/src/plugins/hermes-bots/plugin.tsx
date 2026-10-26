@@ -18,6 +18,7 @@
 import {
   CHAT_EMPTY_AREA,
   COMPOSER_AREAS,
+  HermesOnly,
   host,
   LocalizedTabTitle,
   PALETTE_AREA,
@@ -480,7 +481,12 @@ export default {
           enforce: true
         }
       },
-      render: () => <BotsPane />
+      // SPQR: the Bots tab always stays; it is inactive unless Hermes (a bot-making agent) is connected.
+      render: () => (
+        <HermesOnly what="Bots">
+          <BotsPane />
+        </HermesOnly>
+      )
     })
 
     // Routines — its OWN tiling pane splitting the workspace's right edge

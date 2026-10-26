@@ -137,6 +137,7 @@ import { markSessionUnread } from '@/store/session-unread-remote'
 import { $archivedSessions, loadArchivedSessions } from '@/store/sidebar-archive'
 import { applySidebarNavPrefs, SIDEBAR_NAV_PREFS_AREA } from '@/store/sidebar-nav'
 import { $sidebarSessionRankIds } from '@/store/sidebar-sort'
+import { $hermesConnected, HERMES_ONLY_NAV } from '@/store/spqr-engine'
 
 import {
   type AppView,
@@ -448,9 +449,17 @@ export function ChatSidebar({
   // disposes its contribution and the rows come straight back.
   const navPrefs = useContributions(SIDEBAR_NAV_PREFS_AREA)
 
+  const hermesConnected = useStore($hermesConnected)
+
   const navItems = useMemo(
-    () => applySidebarNavPrefs([...SIDEBAR_NAV, ...contributedNav].filter(shownInMode(interfaceMode)), navPrefs),
-    [contributedNav, interfaceMode, navPrefs]
+    () =>
+      applySidebarNavPrefs(
+        [...SIDEBAR_NAV, ...contributedNav]
+          .filter(shownInMode(interfaceMode))
+          .filter(item => hermesConnected || !HERMES_ONLY_NAV.has(item.id)),
+        navPrefs
+      ),
+    [contributedNav, hermesConnected, interfaceMode, navPrefs]
   )
 
   const panesFlipped = useStore($panesFlipped)

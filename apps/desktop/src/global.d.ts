@@ -13,6 +13,7 @@ import type { UpdateRunReport } from '../electron/updater/update-metrics'
 import type { WindowSizeMode } from '../electron/window-size-types'
 
 import type { WakeIndicatorState } from './lib/wake-indicator'
+import type { BridgeApi } from './plugins/spqr/bridge/types'
 import type { MemoryApi } from './plugins/spqr/memory/types'
 import type {
   PetOverlayBounds,
@@ -35,6 +36,7 @@ declare global {
   interface Window {
     hermesDesktop: {
       sharedMemory?: MemoryApi
+      spqrBridge?: BridgeApi
       // Resolve a backend connection. Omit `profile` (or pass the primary) for
       // the window's backend; pass a named profile to dial/reuse that profile's
       // cached gateway descriptor.
