@@ -139,7 +139,7 @@ function assertAuthoredRoutes(level: ForumDesign): void {
 }
 
 /** Convert the SPQR design layout to the documented v2 StarNet station save shape. */
-export function createForumWorld(createdAt: number, level: ForumDesign = design): ForumWorld {
+export function createForumWorld(createdAt: number, level: ForumDesign = design, savedStation?: StationDocument): ForumWorld {
   if (!Number.isFinite(createdAt) || createdAt < 0) {
     throw new Error('createdAt must be a non-negative number')
   }
@@ -196,7 +196,7 @@ export function createForumWorld(createdAt: number, level: ForumDesign = design)
 
   if (!spawnRoomId || !rooms[spawnRoomId]) {throw new Error(`Missing spawn room: ${level.navigation.spawnRoom}`)}
 
-  const station: StationDocument = {
+  const authoredStation: StationDocument = {
     schema: 'starnet.station',
     version: 2,
     _nid: nextId,
@@ -222,8 +222,30 @@ export function createForumWorld(createdAt: number, level: ForumDesign = design)
     edges: []
   }
 
+  const station = savedStation ? structuredClone(savedStation) : authoredStation
+
+  if (station.schema !== 'starnet.station' || station.version !== 2
+    || station.order.length !== order.length || station.meta.spawnRoomId !== spawnRoomId) {
+    throw new Error('Saved Forum station does not match the current level schema')
+  }
+
+  for (let index = 0; index < order.length; index++) {
+    const id = order[index]
+    const savedId = station.order[index]
+
+    if (!id || savedId !== id || !station.rooms[savedId]) {throw new Error('Saved Forum station room order does not match the authored level')}
+  }
+
+  for (const [designId, zoneId] of Object.entries(zoneIdByDesignId)) {
+    const room = station.rooms[zoneId]
+    const presentation = presentationByZone[zoneId]
+
+    if (!room || !presentation || !room.rects[0]) {throw new Error(`Saved Forum station is missing room geometry: ${designId}`)}
+    presentation.rect = [room.rects[0].x1, room.rects[0].y1, room.rects[0].x2 - room.rects[0].x1 + 1, room.rects[0].y2 - room.rects[0].y1 + 1]
+  }
+
   const projection = projectStation(station)
-  const spawnRect = rooms[spawnRoomId]?.rects[0]
+  const spawnRect = station.rooms[spawnRoomId]?.rects[0]
 
   if (!spawnRect) {throw new Error('Spawn room has no floor rectangle')}
 
@@ -277,7 +299,7 @@ export function createForumWorld(createdAt: number, level: ForumDesign = design)
 
   for (const room of level.rooms) {
     const id = zoneIdByDesignId[room.id]
-    const rect = id ? rooms[id]?.rects[0] : null
+    const rect = id ? station.rooms[id]?.rects[0] : null
 
     if (!rect) {throw new Error(`Missing Forum room geometry: ${room.id}`)}
     const target = { x: Math.floor((rect.x1 + rect.x2) / 2), y: Math.floor((rect.y1 + rect.y2) / 2) }

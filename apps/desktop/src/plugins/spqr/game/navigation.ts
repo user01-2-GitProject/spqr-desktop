@@ -1,7 +1,8 @@
 import { atom } from 'nanostores'
 
 import { forumSealedZoneIds } from './doors'
-import { FORUM_DESTINATIONS, FORUM_WORLD } from './model/forum'
+import { FORUM_DESTINATIONS } from './model/forum'
+import { $forumWorld, getForumWorld } from './model/forum-store'
 import type { TilePoint } from './model/station'
 
 export type ForumNavigationRequest = { destinationId: string } | { point: TilePoint }
@@ -19,7 +20,7 @@ export const $forumSelectedDestination = atom<string | null>(null)
 /** Room context selected for task dispatch, retained as the unit travels there. */
 export const $forumTaskRoom = atom<string | null>(null)
 
-const world = FORUM_WORLD
+let world = getForumWorld()
 const STORAGE_KEY = 'spqr.game.forum-v2'
 
 function isTilePoint(value: unknown): value is TilePoint {
@@ -116,6 +117,43 @@ function loadGameState(): ForumGameState {
 }
 
 export const $forumGameState = atom<ForumGameState>(loadGameState())
+
+$forumWorld.listen(nextWorld => {
+  world = nextWorld
+  const current = $forumGameState.get()
+  const currentLocal = world.projection.worldToLocal(current.position)
+  const position = world.projection.zoneAt(currentLocal)
+    ? world.projection.isWalkable(currentLocal) ? current.position : world.projection.nearestWalkable(current.position)
+    : world.spawn
+
+  if (!position) {return}
+  let previous = position
+  const routeOpen = position.x === current.position.x && position.y === current.position.y
+    && current.route.every(point => {
+      const canStep = world.projection.canStep(
+        world.projection.worldToLocal(previous),
+        world.projection.worldToLocal(point),
+        forumSealedZoneIds()
+      )
+
+      previous = point
+
+      return canStep
+    })
+  const destinationOpen = current.destination === null
+    || world.projection.isWalkable(world.projection.worldToLocal(current.destination))
+  const routeMatchesDestination = current.route.length === 0
+    ? current.destination === null || position.x === current.destination.x && position.y === current.destination.y
+    : current.route.at(-1)?.x === current.destination?.x && current.route.at(-1)?.y === current.destination?.y
+
+  const next = routeOpen && destinationOpen && routeMatchesDestination
+    ? { ...current, position }
+    : { position, route: [], destination: null }
+
+  if (next.position !== current.position || next.route !== current.route || next.destination !== current.destination) {
+    $forumGameState.set(next)
+  }
+})
 
 function saveGameState(state: ForumGameState) {
   if (typeof window === 'undefined') {

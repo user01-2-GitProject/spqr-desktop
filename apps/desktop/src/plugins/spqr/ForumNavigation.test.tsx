@@ -37,7 +37,7 @@ test('the room menu seals non-trunk rooms and keeps the atrium open', () => {
 
   expect($forumSealedRooms.get()).toContain('basilica')
   expect(screen.getByRole('button', { name: 'Unseal Basilica' }).getAttribute('aria-pressed')).toBe('true')
-  expect((screen.getByRole('button', { name: 'Trunk Atrium' }) as HTMLButtonElement).disabled).toBe(true)
+  expect((screen.getByRole('button', { name: "Trunk Emperor's Court" }) as HTMLButtonElement).disabled).toBe(true)
 })
 
 test('the room menu keeps a room open while the local unit is inside it', () => {

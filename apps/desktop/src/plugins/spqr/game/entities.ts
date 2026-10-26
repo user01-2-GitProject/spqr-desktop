@@ -1,7 +1,8 @@
 import { atom } from 'nanostores'
 
 import { forumSealedZoneIds } from './doors'
-import { FORUM_DESTINATIONS, FORUM_WORLD } from './model/forum'
+import { FORUM_DESTINATIONS } from './model/forum'
+import { $forumWorld, getForumWorld } from './model/forum-store'
 import type { TilePoint } from './model/station'
 import { $forumNavigationMessage, $forumTaskRoom } from './navigation'
 
@@ -20,7 +21,8 @@ export type ForumEntity = ForumAgent & {
 type SavedEntities = { version: 1; entities: ForumEntity[]; activeEntityId: string | null }
 
 const STORAGE_KEY = 'spqr.game.forum-entities-v1'
-const projection = FORUM_WORLD.projection
+let world = getForumWorld()
+let projection = world.projection
 
 function entityId({ slot, agentId }: ForumAgent): string {
   return `${encodeURIComponent(slot)}:${encodeURIComponent(agentId)}`
@@ -148,8 +150,45 @@ function persist() {
 $forumEntities.listen(persist)
 $forumActiveEntityId.listen(persist)
 
+$forumWorld.listen(nextWorld => {
+  world = nextWorld
+  projection = nextWorld.projection
+
+  const entities = $forumEntities.get()
+  const updated = entities.map(entity => {
+    const currentLocal = projection.worldToLocal(entity.position)
+    const position = projection.zoneAt(currentLocal)
+      ? projection.isWalkable(currentLocal) ? entity.position : projection.nearestWalkable(entity.position)
+      : projection.nearestWalkable(world.spawn)
+
+    if (!position) {return { ...entity, route: [], destination: null }}
+    let previous = position
+    const routeOpen = position.x === entity.position.x && position.y === entity.position.y && entity.route.every(point => {
+      const canStep = projection.canStep(
+        projection.worldToLocal(previous),
+        projection.worldToLocal(point),
+        forumSealedZoneIds()
+      )
+
+      previous = point
+
+      return canStep
+    })
+    const destinationOpen = entity.destination === null || isWalkable(entity.destination)
+    const routeMatchesDestination = entity.route.length === 0
+      ? entity.destination === null || position.x === entity.destination.x && position.y === entity.destination.y
+      : entity.route.at(-1)?.x === entity.destination?.x && entity.route.at(-1)?.y === entity.destination?.y
+
+    return routeOpen && destinationOpen && routeMatchesDestination
+      ? { ...entity, position }
+      : { ...entity, position, route: [], destination: null }
+  })
+
+  if (updated.some((entity, index) => entity !== entities[index])) {$forumEntities.set(updated)}
+})
+
 function freeSpawn(entities: ForumEntity[]): TilePoint | null {
-  const spawnZone = projection.zoneAt(projection.worldToLocal(FORUM_WORLD.spawn))
+  const spawnZone = projection.zoneAt(projection.worldToLocal(world.spawn))
   const bounds = spawnZone ? projection.zones[spawnZone] : null
   const occupied = new Set(entities.map(entity => `${entity.position.x},${entity.position.y}`))
   const points: TilePoint[] = []
@@ -160,8 +199,8 @@ function freeSpawn(entities: ForumEntity[]): TilePoint | null {
     }
   }
 
-  points.sort((a, b) => Math.abs(a.x - FORUM_WORLD.spawn.x) + Math.abs(a.y - FORUM_WORLD.spawn.y)
-    - Math.abs(b.x - FORUM_WORLD.spawn.x) - Math.abs(b.y - FORUM_WORLD.spawn.y))
+  points.sort((a, b) => Math.abs(a.x - world.spawn.x) + Math.abs(a.y - world.spawn.y)
+    - Math.abs(b.x - world.spawn.x) - Math.abs(b.y - world.spawn.y))
 
   return points.find(point => isWalkable(point) && !occupied.has(`${point.x},${point.y}`)) ?? null
 }
@@ -385,7 +424,7 @@ export function setForumEntityTask(id: string, taskId: string | null, taskState:
 
 export function forumEntityDestination(roomId: string): TilePoint | null {
   if (!FORUM_DESTINATIONS.some(destination => destination.id === roomId)) {return null}
-  const zoneId = FORUM_WORLD.zoneIdByDesignId[roomId]
+  const zoneId = world.zoneIdByDesignId[roomId]
   const bounds = zoneId ? projection.zones[zoneId] : null
 
   if (!bounds) {return null}
@@ -397,5 +436,5 @@ export function forumEntityDestination(roomId: string): TilePoint | null {
 export function forumRoomIdAt(point: TilePoint): string | null {
   const zoneId = projection.zoneAt(projection.worldToLocal(point))
 
-  return Object.entries(FORUM_WORLD.zoneIdByDesignId).find(([, id]) => id === zoneId)?.[0] ?? null
+  return Object.entries(world.zoneIdByDesignId).find(([, id]) => id === zoneId)?.[0] ?? null
 }

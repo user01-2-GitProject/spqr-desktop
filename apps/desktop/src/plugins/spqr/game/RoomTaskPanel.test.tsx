@@ -5,6 +5,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 
 import { $forumActiveEntityId, $forumEntities, forumEntityDestination, forumRoomIdAt, moveForumEntity, resetForumEntities, routeForumEntityTo, syncForumAgentRoster } from './entities'
 import { FORUM_LOCATION_NAMES, FORUM_WORLD } from './model/forum'
+import { $forumStation, $forumWorld } from './model/forum-store'
 import { $forumNavigationRequest, $forumSelectedDestination, $forumTaskRoom, resetForumGame } from './navigation'
 import { ForumLevelView } from './ForumLevelView'
 import { RoomTaskPanel } from './RoomTaskPanel'
@@ -116,6 +117,46 @@ test('room task dock does not duplicate the Hermes conversations entry in the ga
 
   await screen.findByRole('option', { name: 'caesar · codex' })
   expect(screen.queryByRole('button', { name: 'Hermes conversations' })).toBeNull()
+})
+
+test('the layout editor saves a prop move and exposes undo', () => {
+  const before = $forumStation.get().props.find(prop => prop.id === 'west-fountain')
+
+  expect(before).toBeTruthy()
+
+  if (!before) {return}
+  render(<ForumLevelView />)
+  fireEvent.click(screen.getByText('Edit Forum layout'))
+  fireEvent.change(screen.getByLabelText('Select Forum prop'), { target: { value: before.id } })
+  fireEvent.click(screen.getByRole('button', { name: 'Move prop left' }))
+
+  expect($forumStation.get().props.find(prop => prop.id === before.id)?.x).toBe(before.x - 1)
+  expect($forumWorld.get().projection.props.find(prop => prop.id === before.id)?.x).toBe(before.x - 1 - $forumWorld.get().projection.origin.x)
+
+  const undo = screen.getByRole('button', { name: 'Undo' })
+
+  expect((undo as HTMLButtonElement).disabled).toBe(false)
+  fireEvent.click(undo)
+  expect($forumStation.get().props.find(prop => prop.id === before.id)?.x).toBe(before.x)
+})
+
+test('the layout editor creates, configures, removes, and restores props', () => {
+  render(<ForumLevelView />)
+  fireEvent.click(screen.getByText('Edit Forum layout'))
+  fireEvent.click(screen.getByRole('button', { name: 'Add prop' }))
+
+  const added = $forumStation.get().props.find(prop => prop.id === 'forum-prop-1')
+
+  expect(added).toMatchObject({ type: 'forum-fixture', width: 1, height: 1, blocksMovement: false })
+  fireEvent.click(screen.getByRole('button', { name: 'Increase prop width' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Blocks movement' }))
+  expect(screen.getByText(/Layout saved|invalid/i).textContent).toBe('Layout saved.')
+  expect($forumStation.get().props.find(prop => prop.id === added?.id)).toMatchObject({ width: 2, blocksMovement: true })
+
+  fireEvent.click(screen.getByRole('button', { name: 'Remove prop' }))
+  expect($forumStation.get().props.some(prop => prop.id === added?.id)).toBe(false)
+  fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+  expect($forumStation.get().props.find(prop => prop.id === added?.id)).toMatchObject({ width: 2, blocksMovement: true })
 })
 
 test('the workflow stream opens a persisted task result', async () => {

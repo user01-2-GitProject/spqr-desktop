@@ -1,14 +1,13 @@
 import { useStore } from '@nanostores/react'
 
 import { $forumActiveEntityId, $forumEntities } from './entities'
-import { FORUM_WORLD } from './model/forum'
+import { $forumWorld } from './model/forum-store'
 import { ForumEntityOverlay } from './ForumEntityOverlay'
 import { $forumGameState } from './navigation'
 
-const forumWorld = FORUM_WORLD
-
 /** Small schematic rendered from the same projected geometry used by the level model. */
 export function ForumLevelMap() {
+  const forumWorld = useStore($forumWorld)
   const { projection, presentationByZone } = forumWorld
   const gameState = useStore($forumGameState)
   const entities = useStore($forumEntities)
