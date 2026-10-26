@@ -1,0 +1,284 @@
+/**
+ * Exercise the real Electron renderer and SPQR Forum in an isolated profile.
+ * Uses loopback Hermes and Bridge fixtures; no real agent or provider is called.
+ * Run from the repository root after `npm run build --workspace apps/desktop`.
+ */
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import http from 'node:http'
+import os from 'node:os'
+import path from 'node:path'
+import { createRequire } from 'node:module'
+import { fileURLToPath } from 'node:url'
+import { _electron, expect } from '@playwright/test'
+import { WebSocketServer } from 'ws'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const desktop = path.resolve(here, '../../../..')
+const require = createRequire(path.join(desktop, 'package.json'))
+const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'spqr-forum-electron-'))
+const home = path.join(sandbox, 'home')
+const userData = path.join(sandbox, 'user-data')
+const bridgeConfig = path.join(sandbox, 'bridge-config')
+const bridgeRepo = path.join(sandbox, 'bridge-repo')
+const bridgeLog = path.join(sandbox, 'bridge-calls.jsonl')
+fs.mkdirSync(path.join(home, '.hermes'), { recursive: true })
+fs.mkdirSync(userData, { recursive: true })
+fs.mkdirSync(bridgeConfig, { recursive: true })
+fs.mkdirSync(path.join(sandbox, 'workspaces'), { recursive: true })
+const faults = []
+const config = { model: { default: 'fixture', provider: 'fixture' }, display: {}, agent: {} }
+
+function rpcResult(method) {
+  if (method === 'model.options') {return { providers: [], provider: 'fixture', model: 'fixture' }}
+  if (method === 'session.active_list') {return { sessions: [] }}
+  if (method === 'pet.info') {return { enabled: false }}
+  if (method === 'onboarding.state') {return { run: false, eligible: false }}
+  if (method === 'shared_metrics.status') {return { enabled: false, send: false, decided: true }}
+  if (method === 'commands.catalog') {return { commands: [] }}
+  if (method === 'setup.status') {return { provider_configured: true, ready: true, other_providers: true }}
+  if (method === 'setup.runtime_check') {return { ok: true, provider: 'fixture', model: 'fixture' }}
+  if (method === 'free_tier.status') {return { status: 'not_applicable', free_tier: false }}
+  if (method === 'config.get') {return { config }}
+  if (method === 'session.list') {return { sessions: [], total: 0, offset: 0, limit: 50 }}
+
+  return {}
+}
+
+const server = http.createServer((request, response) => {
+  const url = new URL(request.url, 'http://localhost')
+  const routes = {
+    '/api/health': { ok: true, status: 'ok' },
+    '/api/auth/ws-ticket': { ticket: 'fixture-ticket' },
+    '/api/status': { version: 'forum-integration-fixture', config_version: 1, latest_config_version: 1,
+      gateway_running: true, gateway_platforms: {}, active_sessions: 0, hermes_home: path.join(home, '.hermes') },
+    '/api/config': { config },
+    '/api/config/defaults': { config },
+    '/api/profiles': { profiles: [{ name: 'default', is_active: true, is_default: true }] },
+    '/api/profiles/active': { name: 'default', is_active: true, is_default: true },
+    '/api/profiles/sessions': { sessions: [], total: 0, limit: 50, offset: 0 },
+    '/api/profiles/sessions/sidebar': { sessions: [], total: 0, limit: 50, offset: 0 },
+    '/api/sessions': { sessions: [], total: 0, limit: 50, offset: 0 },
+    '/api/model': { provider: 'fixture', model: 'fixture' },
+    '/api/models': { models: [], providers: [] },
+    '/api/projects': { projects: [] },
+    '/api/skills': { skills: [] },
+    '/api/tools/terminal/backends': { backends: [] }
+  }
+
+  request.resume()
+  response.setHeader('Content-Type', 'application/json')
+  response.end(JSON.stringify(routes[url.pathname] ?? {}))
+})
+
+const sockets = new WebSocketServer({ server })
+sockets.on('connection', socket => socket.on('message', raw => {
+  const frame = JSON.parse(raw.toString())
+
+  if (frame.id !== undefined) {
+    socket.send(JSON.stringify({ jsonrpc: '2.0', id: frame.id, result: rpcResult(frame.method) }))
+  }
+}))
+
+await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+const url = `http://127.0.0.1:${server.address().port}`
+fs.writeFileSync(path.join(userData, 'connection.json'), JSON.stringify({ mode: 'remote', remote: { url, authMode: 'oauth' }, profiles: {} }))
+fs.writeFileSync(path.join(userData, 'window-state.json'), JSON.stringify({ width: 1440, height: 950, isMaximized: false }))
+fs.writeFileSync(path.join(userData, 'zoom-state.json'), JSON.stringify({ zoomLevel: 0 }))
+
+const env = Object.fromEntries(['PATH', 'DISPLAY', 'WAYLAND_DISPLAY', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS', 'LANG', 'LC_ALL']
+  .filter(key => process.env[key]).map(key => [key, process.env[key]]))
+Object.assign(env, {
+  HOME: home,
+  HERMES_HOME: path.join(home, '.hermes'),
+  HERMES_DESKTOP_USER_DATA_DIR: userData,
+  HERMES_DESKTOP_APP_NAME: `SPQR-forum-test-${process.pid}`,
+  HERMES_DESKTOP_IGNORE_EXISTING: '1',
+  HERMES_DESKTOP_ISOLATED_BACKEND: '1',
+  HERMES_DESKTOP_SKIP_QUIT_CONFIRM: '1',
+  HERMES_DESKTOP_SKIP_PROTOCOL_REGISTRATION: '1',
+  SPQR_CONFIG_DIR: bridgeConfig,
+  SPQR_REPO: bridgeRepo,
+  SPQR_FIXTURE_LOG: bridgeLog
+})
+
+let app
+let page
+
+try {
+  app = await _electron.launch({
+    executablePath: require('electron'),
+    args: [desktop, '--ozone-platform=wayland', '--disable-gpu', '--no-sandbox'],
+    cwd: desktop,
+    env
+  })
+  page = await app.firstWindow()
+  page.on('pageerror', error => faults.push(error.stack || error.message))
+  await app.evaluate(({ BrowserWindow }) => { const window = BrowserWindow.getAllWindows()[0]; window.show(); window.focus() })
+
+  await page.getByRole('heading', { name: 'Home', exact: true }).waitFor({ timeout: 30000 })
+  await page.getByRole('tab', { name: 'SPQR', exact: true }).click()
+  await expect(page.getByRole('navigation', { name: 'Game menu' })).toBeVisible()
+  await expect(page.getByRole('application', { name: 'Playable navigation preview of the Forum level' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Room task dock' })).toBeVisible()
+
+  const status = page.locator('.spqr-game-level-status').first()
+  await page.getByRole('button', { name: 'Basilica', exact: true }).click()
+  await expect(status).toContainText('LOCAL PREVIEW · Basilica', { timeout: 15000 })
+  await expect(page.getByRole('button', { name: 'Occupied Basilica' })).toBeDisabled()
+
+  await page.getByRole('button', { name: "Emperor's Court", exact: true }).click()
+  await expect(status).toContainText("LOCAL PREVIEW · Emperor's Court", { timeout: 15000 })
+  await page.getByRole('button', { name: 'Seal Basilica' }).click()
+  await expect(page.getByRole('button', { name: 'Unseal Basilica' })).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('button', { name: 'Basilica', exact: true }).click()
+  await expect(status).toContainText(/No open route to that location/)
+  await page.getByRole('button', { name: 'Unseal Basilica' }).click()
+
+  await page.getByText('Edit Forum layout', { exact: true }).click()
+  await page.getByRole('button', { name: 'Add prop' }).click()
+  await expect.poll(() => page.evaluate(() => {
+    const saved = JSON.parse(localStorage.getItem('spqr.station.forum') ?? 'null')
+
+    return saved?.present?.props?.some(prop => prop.id === 'forum-prop-1') ?? false
+  })).toBe(true)
+  await page.getByRole('button', { name: 'Increase prop width' }).click()
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await page.getByRole('button', { name: 'Redo' }).click()
+
+  await page.getByRole('button', { name: 'Add room', exact: true }).click()
+  const addedRoom = await page.evaluate(() => {
+    const saved = JSON.parse(localStorage.getItem('spqr.station.forum') ?? 'null')
+    const station = saved?.present
+    const id = station?.order?.at(-1)
+
+    return id ? { id, name: station.rooms[id]?.name } : null
+  })
+  assert.ok(addedRoom?.name)
+  await expect(page.getByRole('navigation', { name: 'Game menu' }).getByRole('button', { name: addedRoom.name, exact: true })).toBeVisible()
+  await page.getByRole('navigation', { name: 'Game menu' }).getByRole('button', { name: addedRoom.name, exact: true }).click()
+  await expect(status).toContainText(`LOCAL PREVIEW · ${addedRoom.name}`, { timeout: 15000 })
+  await page.getByRole('button', { name: "Emperor's Court", exact: true }).click()
+  await expect(status).toContainText("LOCAL PREVIEW · Emperor's Court", { timeout: 15000 })
+  await page.getByRole('button', { name: `Seal ${addedRoom.name}`, exact: true }).click()
+  await expect(page.getByRole('button', { name: `Unseal ${addedRoom.name}`, exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('button', { name: `Unseal ${addedRoom.name}`, exact: true }).click()
+
+  const persistedBeforeReload = await page.evaluate(() => ({
+    station: localStorage.getItem('spqr.station.forum'),
+    game: localStorage.getItem('spqr.game.forum-v2'),
+    seals: localStorage.getItem('spqr.game.forum-seals-v1')
+  }))
+  assert.ok(persistedBeforeReload.station)
+  assert.ok(persistedBeforeReload.game)
+  assert.ok(persistedBeforeReload.seals)
+
+  await page.reload()
+  await page.getByRole('heading', { name: 'Home', exact: true }).waitFor({ timeout: 30000 })
+  await expect(status).toContainText("LOCAL PREVIEW · Emperor's Court")
+  await expect.poll(() => page.evaluate(() => {
+    const saved = JSON.parse(localStorage.getItem('spqr.station.forum') ?? 'null')
+
+    return saved?.present?.props?.find(prop => prop.id === 'forum-prop-1')?.width ?? null
+  })).toBe(2)
+  await expect(page.getByRole('navigation', { name: 'Game menu' }).getByRole('button', { name: addedRoom.name, exact: true })).toBeVisible()
+  assert.deepEqual(faults, [])
+
+  fs.mkdirSync(path.join(bridgeRepo, 'scripts'), { recursive: true })
+  fs.writeFileSync(path.join(bridgeConfig, 'fixture.token'), 'fixture-only\n', { mode: 0o600 })
+  fs.writeFileSync(path.join(bridgeConfig, 'bridge.sock'), '')
+  const fakeBridgeScript = String.raw`#!/usr/bin/env node
+const fs = require('node:fs')
+let buffer = ''
+let fixtureCancelled = false
+const reply = (id, result) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\n')
+const toolResult = value => ({ structuredContent: value, content: [{ type: 'text', text: JSON.stringify(value) }] })
+process.stdin.setEncoding('utf8')
+process.stdin.on('data', chunk => {
+  buffer += chunk
+  let end = buffer.indexOf('\n')
+  while (end >= 0) {
+    const line = buffer.slice(0, end).trim()
+    buffer = buffer.slice(end + 1)
+    end = buffer.indexOf('\n')
+    if (!line) continue
+    const message = JSON.parse(line)
+    if (message.id === undefined) continue
+    if (message.method === 'initialize') {
+      reply(message.id, { protocolVersion: '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'spqr-fixture', version: '1' } })
+      continue
+    }
+    if (message.method !== 'tools/call') {
+      reply(message.id, {})
+      continue
+    }
+    const { name, arguments: args = {} } = message.params
+    fs.appendFileSync(process.env.SPQR_FIXTURE_LOG, JSON.stringify({ name, args }) + '\n')
+    if (name === 'list_agents') {
+      reply(message.id, toolResult({ agents: [{ id: 'codex', adapter: 'fixture', enabled: true, access_modes: ['read_only'], write_possible_with_grant: false, description: 'Isolated fixture agent', limitations: [] }], max_timeout_seconds: 60 }))
+    } else if (name === 'start_task') {
+      const cancellable = args.task === 'Cancel the stalled task safely.'
+      reply(message.id, toolResult({ task_id: cancellable ? 'fixture-task-cancellable' : 'fixture-task-1', agent_id: 'codex', state: cancellable ? 'running' : 'queued', terminal: false }))
+    } else if (name === 'get_task') {
+      const cancelled = args.task_id === 'fixture-task-cancellable' && fixtureCancelled
+      const running = args.task_id === 'fixture-task-cancellable' && !fixtureCancelled
+      reply(message.id, toolResult({ task_id: args.task_id, agent_id: 'codex', state: cancelled ? 'cancelled' : running ? 'running' : 'succeeded', terminal: !running, result_text: running ? null : cancelled ? null : 'Fixture room task completed.' }))
+    } else if (name === 'cancel_task') {
+      fixtureCancelled = true
+      reply(message.id, toolResult({ task_id: args.task_id, agent_id: 'codex', state: 'cancelled', terminal: true }))
+    } else {
+      reply(message.id, toolResult({}))
+    }
+  }
+})
+`
+  const fakeBridgePath = path.join(bridgeRepo, 'scripts', 'spqr-v2')
+  fs.writeFileSync(fakeBridgePath, fakeBridgeScript, { mode: 0o700 })
+  fs.chmodSync(fakeBridgePath, 0o700)
+
+  const taskDock = page.getByRole('region', { name: 'Room task dock' })
+
+  await taskDock.getByRole('button', { name: 'Refresh', exact: true }).click()
+  await taskDock.getByRole('option', { name: 'fixture · codex', exact: true }).waitFor({ state: 'attached' })
+  await taskDock.getByRole('textbox', { name: 'Task for this room' }).fill('Inspect the Basilica route safely.')
+  await expect(taskDock.getByRole('button', { name: 'Send read-only task' })).toBeEnabled()
+  await page.getByRole('button', { name: 'Basilica', exact: true }).click()
+  await expect(status).toContainText('codex · Basilica', { timeout: 15000 })
+  await expect(taskDock.locator('header')).toContainText('Basilica')
+  await taskDock.getByRole('button', { name: 'Send read-only task' }).click()
+  await expect(taskDock.locator('[aria-label="Agent result"]')).toContainText('Fixture room task completed.', { timeout: 15000 })
+
+  const bridgeCalls = fs.readFileSync(bridgeLog, 'utf8').trim().split('\n').map(line => JSON.parse(line))
+  const startedTask = bridgeCalls.find(call => call.name === 'start_task')
+
+  assert.ok(startedTask)
+  assert.equal(startedTask.args.agent_id, 'codex')
+  assert.equal(startedTask.args.access, 'read_only')
+  assert.equal(startedTask.args.task, 'Inspect the Basilica route safely.')
+  assert.match(startedTask.args.context, /location: Basilica/)
+  assert.equal(startedTask.args.workspace, path.join(sandbox, 'workspaces'))
+  await page.reload()
+  await page.getByRole('heading', { name: 'Home', exact: true }).waitFor({ timeout: 30000 })
+  await page.getByRole('tab', { name: 'SPQR', exact: true }).click()
+  await expect(taskDock.getByRole('button', { name: /Inspect the Basilica route safely/ })).toBeVisible()
+  await taskDock.getByRole('button', { name: /Inspect the Basilica route safely/ }).click()
+  await expect(taskDock.locator('[aria-label="Agent result"]')).toContainText('Fixture room task completed.')
+  await taskDock.getByRole('textbox', { name: 'Task for this room' }).fill('Cancel the stalled task safely.')
+  await taskDock.getByRole('button', { name: 'Send read-only task' }).click()
+  await expect(taskDock.getByRole('button', { name: 'Cancel task' })).toBeVisible()
+  await taskDock.getByRole('button', { name: 'Cancel task' }).click()
+  await expect(taskDock.locator('.spqr-room-task-state')).toHaveText('cancelled')
+  assert.deepEqual(faults, [])
+
+  console.log('PASS: Home route, Forum navigation, occupied-room seal guard, room sealing/path rejection, persistent room add/navigation/sealing, prop edit/undo/redo, reload recovery, read-only Bridge dispatch/result/cancellation through a fake MCP agent, and no renderer errors.')
+  console.log(`SANDBOX: ${sandbox}`)
+} catch (error) {
+  if (page) {await page.screenshot({ path: path.join(here, 'forum-electron-failure.png') }).catch(() => {})}
+  throw error
+} finally {
+  await app?.close().catch(() => {})
+  for (const socket of sockets.clients) {socket.terminate()}
+  sockets.close()
+  server.closeAllConnections()
+  await new Promise(resolve => server.close(resolve))
+}

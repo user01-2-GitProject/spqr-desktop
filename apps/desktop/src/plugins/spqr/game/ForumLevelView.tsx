@@ -5,8 +5,9 @@ import forumTravertineFloor from './design/assets/forum-travertine-floor-v1.png'
 import { $forumActiveEntityId, $forumEntities, advanceForumEntity, forumRoomIdAt, moveForumEntity, routeForumEntityTo } from './entities'
 import { $forumSealedRooms } from './doors'
 import { $forumStationHistory, $forumWorld, editForumStation, redoForumStationEdit, resetForumStation, undoForumStationEdit } from './model/forum-store'
+import { createForumWorld } from './model/forum'
 import { ForumEntityOverlay } from './ForumEntityOverlay'
-import type { TilePoint } from './model/station'
+import type { StationRoom, TilePoint } from './model/station'
 import {
   $forumGameState,
   $forumNavigationMessage,
@@ -41,8 +42,13 @@ export function ForumLevelView() {
   const activeEntity = availableEntities.find(entity => entity.id === activeEntityId)
   const [editorOpen, setEditorOpen] = useState(false)
   const [selectedPropId, setSelectedPropId] = useState<string | null>(null)
+  const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null)
+  const [roomNameDraft, setRoomNameDraft] = useState('')
   const [editMessage, setEditMessage] = useState<string | null>(null)
   const selectedProp = projection.props.find(prop => prop.id === selectedPropId)
+  const selectedRoom = selectedRoomId ? forumWorld.station.rooms[selectedRoomId] : undefined
+
+  useEffect(() => {setRoomNameDraft(selectedRoom?.name ?? '')}, [selectedRoomId, selectedRoom?.name])
   const localSpawn = projection.worldToLocal(forumWorld.spawn)
   const worldTargets = useMemo(() => Object.entries(forumWorld.zoneIdByDesignId)
     .map(([designId, zoneId]) => ({
@@ -253,6 +259,80 @@ export function ForumLevelView() {
     setEditMessage(result.ok ? 'Removed the selected prop.' : result.message)
   }
 
+  const editSelectedRoom = (update: (room: NonNullable<typeof selectedRoom>) => NonNullable<typeof selectedRoom>) => {
+    if (!selectedRoomId || !selectedRoom) {return { ok: false as const, message: 'Choose a room first.' }}
+    return editForumStation(station => ({
+      ...station,
+      rooms: { ...station.rooms, [selectedRoomId]: update(station.rooms[selectedRoomId]!) }
+    }))
+  }
+
+  const moveSelectedRoom = (step: TilePoint) => {
+    const result = editSelectedRoom(room => ({ ...room, rects: room.rects.map(rect => ({
+      x1: rect.x1 + step.x, y1: rect.y1 + step.y, x2: rect.x2 + step.x, y2: rect.y2 + step.y
+    })) }))
+    setEditMessage(result.ok ? 'Room moved and saved.' : result.message)
+  }
+
+  const resizeSelectedRoom = (axis: 'width' | 'height', delta: number) => {
+    const result = editSelectedRoom(room => ({ ...room, rects: room.rects.map(rect => {
+      const attachedAtEnd = forumWorld.station.order.some(otherId => otherId !== room.id
+        && forumWorld.station.rooms[otherId]?.rects.some(other => axis === 'width'
+          ? other.x1 - 1 === rect.x2 && other.y1 <= rect.y2 && other.y2 >= rect.y1
+          : other.y1 - 1 === rect.y2 && other.x1 <= rect.x2 && other.x2 >= rect.x1))
+      return axis === 'width'
+        ? { ...rect, x1: rect.x1 + (attachedAtEnd ? -delta : 0), x2: rect.x2 + (attachedAtEnd ? 0 : delta) }
+        : { ...rect, y1: rect.y1 + (attachedAtEnd ? -delta : 0), y2: rect.y2 + (attachedAtEnd ? 0 : delta) }
+    }) }))
+    setEditMessage(result.ok ? 'Room resized and saved.' : result.message)
+  }
+
+  const addTopology = (kind: 'hab' | 'corridor') => {
+    let id = `r${forumWorld.station._nid}`
+    while (forumWorld.station.rooms[id]) { id = `r${Number(id.slice(1)) + 1}` }
+    const anchors = selectedRoom?.rects ?? forumWorld.station.order.flatMap(roomId => forumWorld.station.rooms[roomId]?.rects ?? [])
+    if (!anchors.length) {setEditMessage('Choose a room beside which to add this footprint.'); return}
+    const width = kind === 'corridor' ? 4 : 5
+    const height = kind === 'corridor' ? 4 : 5
+    const candidates = anchors.flatMap(anchor => [
+      { x1: anchor.x2 + 1, x2: anchor.x2 + width, y1: Math.floor((anchor.y1 + anchor.y2 - height + 1) / 2), y2: Math.floor((anchor.y1 + anchor.y2 - height + 1) / 2) + height - 1 },
+      { x1: anchor.x1 - width, x2: anchor.x1 - 1, y1: Math.floor((anchor.y1 + anchor.y2 - height + 1) / 2), y2: Math.floor((anchor.y1 + anchor.y2 - height + 1) / 2) + height - 1 },
+      { y1: anchor.y2 + 1, y2: anchor.y2 + height, x1: Math.floor((anchor.x1 + anchor.x2 - width + 1) / 2), x2: Math.floor((anchor.x1 + anchor.x2 - width + 1) / 2) + width - 1 },
+      { y1: anchor.y1 - height, y2: anchor.y1 - 1, x1: Math.floor((anchor.x1 + anchor.x2 - width + 1) / 2), x2: Math.floor((anchor.x1 + anchor.x2 - width + 1) / 2) + width - 1 }
+    ])
+    const room: StationRoom = { id, kind, name: kind === 'corridor' ? `Passage ${id}` : `Room ${id}`, rects: [], floorStyle: 'hull', floorMat: null, wallStyle: null, wallMat: null, hullStyle: null, hullMat: null, tier: 0, floorPaint: {} }
+    const rect = candidates.find(candidate => {
+      try {createForumWorld(1, undefined, { ...forumWorld.station, rooms: { ...forumWorld.station.rooms, [id]: { ...room, rects: [candidate] } }, order: [...forumWorld.station.order, id] }); return true}
+      catch {return false}
+    })
+    if (!rect) {setEditMessage('No valid connected footprint fits beside the selected room.'); return}
+    const result = editForumStation(station => ({
+      ...station, _nid: station._nid + 1,
+      rooms: { ...station.rooms, [id]: { ...room, rects: [rect] } },
+      order: [...station.order, id]
+    }))
+    if (result.ok) {setSelectedRoomId(id)}
+    setEditMessage(result.ok ? `${kind === 'corridor' ? 'Corridor' : 'Room'} added.` : result.message)
+  }
+
+  const removeSelectedRoom = () => {
+    if (!selectedRoomId || selectedRoomId === forumWorld.station.meta.spawnRoomId) {setEditMessage('The spawn room cannot be removed.'); return}
+    const result = editForumStation(station => {
+      const rooms = { ...station.rooms }
+      delete rooms[selectedRoomId]
+      return { ...station, rooms, order: station.order.filter(id => id !== selectedRoomId) }
+    })
+    if (result.ok) {setSelectedRoomId(null)}
+    setEditMessage(result.ok ? 'Room removed.' : result.message)
+  }
+
+  const saveSelectedRoomName = () => {
+    const name = roomNameDraft.trim()
+    if (!name || name.length > 64) {setEditMessage('Room names must be between 1 and 64 characters.'); return}
+    const result = editSelectedRoom(room => ({ ...room, name }))
+    setEditMessage(result.ok ? 'Room name saved.' : result.message)
+  }
+
   return (
     <div className="spqr-game-level">
       <div className="spqr-game-level-heading">
@@ -265,6 +345,31 @@ export function ForumLevelView() {
       <details className="spqr-game-layout-editor">
         <summary onClick={() => setEditorOpen(!editorOpen)}>Edit Forum layout</summary>
         {editorOpen && <div>
+          <label>
+            Room or corridor
+            <select aria-label="Select Forum room or corridor" onChange={event => setSelectedRoomId(event.target.value || null)} value={selectedRoomId ?? ''}>
+              <option value="">Choose a footprint</option>
+              {forumWorld.station.order.map(id => <option key={id} value={id}>{forumWorld.station.rooms[id]?.name ?? id}</option>)}
+            </select>
+          </label>
+          <button onClick={() => addTopology('hab')}>Add room</button>
+          <button onClick={() => addTopology('corridor')}>Add corridor</button>
+          <button disabled={!selectedRoom || selectedRoomId === forumWorld.station.meta.spawnRoomId} onClick={removeSelectedRoom}>Remove footprint</button>
+          {selectedRoom && <div aria-label="Configure selected room or corridor" role="group">
+            <label>
+              Name
+              <input aria-label="Footprint name" maxLength={64} onChange={event => setRoomNameDraft(event.target.value)} value={roomNameDraft} />
+            </label>
+            <button disabled={!roomNameDraft.trim() || roomNameDraft.trim() === selectedRoom.name} onClick={saveSelectedRoomName}>Save name</button>
+            <button aria-label="Increase footprint width" onClick={() => resizeSelectedRoom('width', 1)}>Width +</button>
+            <button aria-label="Decrease footprint width" onClick={() => resizeSelectedRoom('width', -1)}>Width −</button>
+            <button aria-label="Increase footprint height" onClick={() => resizeSelectedRoom('height', 1)}>Height +</button>
+            <button aria-label="Decrease footprint height" onClick={() => resizeSelectedRoom('height', -1)}>Height −</button>
+            <button aria-label="Move footprint left" onClick={() => moveSelectedRoom({ x: -1, y: 0 })}>←</button>
+            <button aria-label="Move footprint up" onClick={() => moveSelectedRoom({ x: 0, y: -1 })}>↑</button>
+            <button aria-label="Move footprint down" onClick={() => moveSelectedRoom({ x: 0, y: 1 })}>↓</button>
+            <button aria-label="Move footprint right" onClick={() => moveSelectedRoom({ x: 1, y: 0 })}>→</button>
+          </div>}
           <label>
             Prop
             <select aria-label="Select Forum prop" onChange={event => setSelectedPropId(event.target.value || null)} value={selectedPropId ?? ''}>

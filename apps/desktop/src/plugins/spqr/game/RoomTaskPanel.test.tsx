@@ -5,18 +5,20 @@ import { afterEach, expect, test, vi } from 'vitest'
 
 import { $forumActiveEntityId, $forumEntities, forumEntityDestination, forumRoomIdAt, moveForumEntity, resetForumEntities, routeForumEntityTo, syncForumAgentRoster } from './entities'
 import { FORUM_LOCATION_NAMES, FORUM_WORLD } from './model/forum'
-import { $forumStation, $forumWorld } from './model/forum-store'
+import { $forumStation, $forumWorld, resetForumStation } from './model/forum-store'
 import { $forumNavigationRequest, $forumSelectedDestination, $forumTaskRoom, resetForumGame } from './navigation'
 import { ForumLevelView } from './ForumLevelView'
 import { RoomTaskPanel } from './RoomTaskPanel'
 
 type BridgeApi = NonNullable<Window['hermesDesktop']['spqrBridge']>
 type StartInput = Parameters<BridgeApi['start']>[0]
+type TaskView = Awaited<ReturnType<BridgeApi['get']>>
 
 afterEach(() => {
   cleanup()
   resetForumGame()
   resetForumEntities()
+  resetForumStation()
   vi.restoreAllMocks()
 })
 
@@ -53,6 +55,27 @@ test('Home dispatches only after explicit submit and keeps room tasks read-only'
     access: 'read_only'
   }))
   expect(screen.getByLabelText('Agent result').textContent).toBe('Room reviewed.')
+})
+
+test('a running room task can be cancelled and its terminal status is retained', async () => {
+  let resolvePoll: (value: TaskView) => void = () => {}
+  const api = fakeApi({
+    start: vi.fn(async input => ({ task_id: 'task-running', agent_id: input.agent_id, state: 'running', terminal: false })),
+    get: vi.fn(() => new Promise<TaskView>(resolve => { resolvePoll = resolve })),
+    cancel: vi.fn(async () => ({ task_id: 'task-running', agent_id: 'codex', state: 'cancelled', terminal: true }))
+  })
+  render(<RoomTaskPanel api={api} />)
+
+  await waitFor(() => expect(screen.getByRole('option', { name: 'caesar · codex' })).toBeTruthy())
+  fireEvent.change(screen.getByRole('textbox', { name: 'Task for this room' }), { target: { value: 'Inspect a slow route.' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Send read-only task' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Cancel task' }))
+
+  await waitFor(() => expect(api.cancel).toHaveBeenCalledWith({ slot: 'caesar', task_id: 'task-running' }))
+  await waitFor(() => expect(screen.getByText('cancelled', { selector: '.spqr-room-task-state' })).toBeTruthy())
+  expect(screen.queryByRole('button', { name: 'Cancel task' })).toBeNull()
+  resolvePoll({ task_id: 'task-running', agent_id: 'codex', state: 'running', terminal: false })
+  await waitFor(() => expect(screen.getByText('cancelled', { selector: '.spqr-room-task-state' })).toBeTruthy())
 })
 
 test('a room selected in navigation becomes the task dock context', async () => {
@@ -138,6 +161,40 @@ test('the layout editor saves a prop move and exposes undo', () => {
   expect((undo as HTMLButtonElement).disabled).toBe(false)
   fireEvent.click(undo)
   expect($forumStation.get().props.find(prop => prop.id === before.id)?.x).toBe(before.x)
+})
+
+test('the layout editor adds, resizes, removes, and restores room topology', () => {
+  render(<ForumLevelView />)
+  fireEvent.click(screen.getByText('Edit Forum layout'))
+  fireEvent.click(screen.getByRole('button', { name: 'Add room' }))
+  const addedId = $forumStation.get().order.at(-1)
+  expect(addedId).toBeTruthy()
+  expect($forumWorld.get().station.rooms[addedId ?? '']?.kind).toBe('hab')
+  fireEvent.change(screen.getByRole('textbox', { name: 'Footprint name' }), { target: { value: 'Records wing' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save name' }))
+  expect($forumStation.get().rooms[addedId ?? '']?.name).toBe('Records wing')
+  expect($forumWorld.get().presentationByZone[addedId ?? '']?.name).toBe('Records wing')
+  fireEvent.click(screen.getByRole('button', { name: 'Decrease footprint width' }))
+  const resizedRect = $forumStation.get().rooms[addedId ?? '']?.rects[0]
+  expect(resizedRect ? resizedRect.x2 - resizedRect.x1 + 1 : 0).toBe(4)
+  fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Redo' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Remove footprint' }))
+  expect($forumStation.get().rooms[addedId ?? '']).toBeUndefined()
+  fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+  expect($forumStation.get().rooms[addedId ?? '']).toBeTruthy()
+})
+
+test('the layout editor adds a corridor that preserves minimum clear width', () => {
+  render(<ForumLevelView />)
+  fireEvent.click(screen.getByText('Edit Forum layout'))
+  fireEvent.click(screen.getByRole('button', { name: 'Add corridor' }))
+  const id = $forumStation.get().order.at(-1)
+  const rect = id ? $forumStation.get().rooms[id]?.rects[0] : undefined
+
+  expect(id).toBeTruthy()
+  expect(id ? $forumStation.get().rooms[id]?.kind : undefined).toBe('corridor')
+  expect(rect ? Math.min(rect.x2 - rect.x1 + 1, rect.y2 - rect.y1 + 1) : 0).toBeGreaterThanOrEqual(4)
 })
 
 test('the layout editor creates, configures, removes, and restores props', () => {

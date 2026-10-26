@@ -11,7 +11,7 @@ import {
   syncForumAgentJobs,
   syncForumAgentRoster
 } from './entities'
-import { FORUM_LOCATION_NAMES } from './model/forum'
+import { $forumWorld } from './model/forum-store'
 import { $forumCurrentRoom, $forumSelectedDestination, $forumTaskRoom } from './navigation'
 
 type BridgeApi = NonNullable<Window['hermesDesktop']['spqrBridge']>
@@ -35,6 +35,7 @@ export function RoomTaskPanel({ api = window.hermesDesktop?.spqrBridge }: { api?
   const activeEntityId = useStore($forumActiveEntityId)
   const fallbackDestination = useStore($forumSelectedDestination)
   const taskRoom = useStore($forumTaskRoom)
+  const forumWorld = useStore($forumWorld)
   const activeEntity = entities.find(entity => entity.id === activeEntityId && entity.available)
   const activeEntitySlot = activeEntity?.slot
   const activeEntityAgentId = activeEntity?.agentId
@@ -43,7 +44,8 @@ export function RoomTaskPanel({ api = window.hermesDesktop?.spqrBridge }: { api?
     ? forumRoomIdAt(activeEntity.destination ?? activeEntity.position)
     : taskRoom ?? fallbackDestination ?? currentRoom
 
-  const roomName = roomId ? FORUM_LOCATION_NAMES[roomId] : 'Forum'
+  const roomZoneId = roomId ? forumWorld.zoneIdByDesignId[roomId] : undefined
+  const roomName = roomId ? forumWorld.presentationByZone[roomZoneId ?? '']?.name ?? roomId : 'Forum'
   const [status, setStatus] = useState<BridgeStatus | null>(null)
   const [slot, setSlot] = useState('')
   const [agents, setAgents] = useState<BridgeAgent[]>([])
@@ -54,8 +56,10 @@ export function RoomTaskPanel({ api = window.hermesDesktop?.spqrBridge }: { api?
   const [recentJobs, setRecentJobs] = useState<StoredJob[]>([])
   const [view, setView] = useState<BridgeTask | null>(null)
   const [busy, setBusy] = useState(false)
+  const [cancelling, setCancelling] = useState(false)
   const [error, setError] = useState('')
   const selectedAgentId = useRef(agentId)
+  const jobRequestRevision = useRef(0)
   selectedAgentId.current = agentId
 
   const refreshStatus = useCallback(() => {
@@ -154,11 +158,12 @@ export function RoomTaskPanel({ api = window.hermesDesktop?.spqrBridge }: { api?
     const poll = async () => {
       if (busyPolling) {return}
       busyPolling = true
+      const revision = ++jobRequestRevision.current
 
       try {
         const next = await api.get({ slot: jobSlot, task_id: taskId })
 
-        if (!stopped) {
+        if (!stopped && revision === jobRequestRevision.current) {
           setView(next)
 
           setJob(current => current?.slot === jobSlot && current.task_id === next.task_id
@@ -245,6 +250,29 @@ export function RoomTaskPanel({ api = window.hermesDesktop?.spqrBridge }: { api?
     }
   }
 
+  const cancelCurrentJob = async () => {
+    if (!api || !job || job.terminal || busy || cancelling) {return}
+    setCancelling(true)
+    jobRequestRevision.current++
+    setError('')
+
+    try {
+      const next = await api.cancel({ slot: job.slot, task_id: job.task_id })
+      setView(next)
+      setJob(current => current?.slot === job.slot && current.task_id === next.task_id
+        ? { ...current, state: next.state, terminal: next.terminal }
+        : current)
+      setRecentJobs(current => current.map(item => item.slot === job.slot && item.task_id === next.task_id
+        ? { ...item, state: next.state, terminal: next.terminal }
+        : item))
+      setForumEntityTask(forumEntityId({ slot: job.slot, agentId: next.agent_id }), next.task_id, next.state)
+    } catch (e) {
+      setError(errorMessage(e))
+    } finally {
+      setCancelling(false)
+    }
+  }
+
   return (
     <section aria-label="Room task dock" className="spqr-room-task">
       <header className="spqr-room-task-heading">
@@ -284,9 +312,10 @@ export function RoomTaskPanel({ api = window.hermesDesktop?.spqrBridge }: { api?
             value={task}
           />
         </label>
-        <button disabled={!ready || !agentId || !workspace.trim() || !task.trim() || busy} onClick={() => void submit()} type="button">
+        <button disabled={!ready || !agentId || !workspace.trim() || !task.trim() || busy || cancelling} onClick={() => void submit()} type="button">
           {busy ? 'Starting…' : 'Send read-only task'}
         </button>
+        {job && !job.terminal && <button disabled={busy || cancelling} onClick={() => void cancelCurrentJob()} type="button">{cancelling ? 'Cancelling…' : 'Cancel task'}</button>}
         <button className="spqr-room-task-refresh" onClick={refreshStatus} type="button">Refresh</button>
       </div>
       <section aria-label="Workflow stream" className="spqr-room-task-workflow">

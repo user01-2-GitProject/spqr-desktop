@@ -1,9 +1,9 @@
 import { atom } from 'nanostores'
 
-import { FORUM_DESTINATIONS, FORUM_WORLD } from './model/forum'
+import { FORUM_WORLD } from './model/forum'
+import { $forumWorld } from './model/forum-store'
 
 const STORAGE_KEY = 'spqr.game.forum-seals-v1'
-const validRoomIds = new Set(FORUM_DESTINATIONS.map(room => room.id))
 const trunkRoomId = FORUM_WORLD.design.navigation.spawnRoom
 
 function loadSealedRooms(): string[] {
@@ -16,7 +16,7 @@ function loadSealedRooms(): string[] {
     if (!Array.isArray(value)) {return []}
 
     return [...new Set(value.filter((id): id is string => typeof id === 'string'
-      && validRoomIds.has(id) && id !== trunkRoomId))]
+      && canSealForumRoom(id)))]
   } catch {
     return []
   }
@@ -36,7 +36,9 @@ $forumSealedRooms.listen(rooms => {
 })
 
 export function canSealForumRoom(roomId: string): boolean {
-  return validRoomIds.has(roomId) && roomId !== trunkRoomId
+  const zoneId = $forumWorld.get().zoneIdByDesignId[roomId]
+  return Boolean(zoneId && $forumWorld.get().presentationByZone[zoneId]?.kind !== 'corridor'
+    && roomId !== trunkRoomId && zoneId !== $forumWorld.get().station.meta.spawnRoomId)
 }
 
 export function setForumRoomSealed(roomId: string, sealed: boolean): boolean {
@@ -54,6 +56,7 @@ export function setForumRoomSealed(roomId: string, sealed: boolean): boolean {
 
 export function forumSealedZoneIds(): Set<string> {
   return new Set($forumSealedRooms.get()
-    .map(roomId => FORUM_WORLD.zoneIdByDesignId[roomId])
+    .filter(canSealForumRoom)
+    .map(roomId => $forumWorld.get().zoneIdByDesignId[roomId])
     .filter((zoneId): zoneId is string => Boolean(zoneId)))
 }

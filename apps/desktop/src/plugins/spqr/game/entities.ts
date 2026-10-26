@@ -1,7 +1,6 @@
 import { atom } from 'nanostores'
 
 import { forumSealedZoneIds } from './doors'
-import { FORUM_DESTINATIONS } from './model/forum'
 import { $forumWorld, getForumWorld } from './model/forum-store'
 import type { TilePoint } from './model/station'
 import { $forumNavigationMessage, $forumTaskRoom } from './navigation'
@@ -155,13 +154,16 @@ $forumWorld.listen(nextWorld => {
   projection = nextWorld.projection
 
   const entities = $forumEntities.get()
+  const occupied = new Set(entities.filter(entity => entity.available).map(entity => `${entity.position.x},${entity.position.y}`))
   const updated = entities.map(entity => {
+    occupied.delete(`${entity.position.x},${entity.position.y}`)
     const currentLocal = projection.worldToLocal(entity.position)
     const position = projection.zoneAt(currentLocal)
-      ? projection.isWalkable(currentLocal) ? entity.position : projection.nearestWalkable(entity.position)
-      : projection.nearestWalkable(world.spawn)
+      ? projection.isWalkable(currentLocal) ? entity.position : projection.nearestWalkable(entity.position, occupied)
+      : projection.nearestWalkable(world.spawn, occupied)
 
     if (!position) {return { ...entity, route: [], destination: null }}
+    if (entity.available) {occupied.add(`${position.x},${position.y}`)}
     let previous = position
     const routeOpen = position.x === entity.position.x && position.y === entity.position.y && entity.route.every(point => {
       const canStep = projection.canStep(
@@ -423,8 +425,8 @@ export function setForumEntityTask(id: string, taskId: string | null, taskState:
 }
 
 export function forumEntityDestination(roomId: string): TilePoint | null {
-  if (!FORUM_DESTINATIONS.some(destination => destination.id === roomId)) {return null}
   const zoneId = world.zoneIdByDesignId[roomId]
+  if (!zoneId || world.presentationByZone[zoneId]?.kind === 'corridor') {return null}
   const bounds = zoneId ? projection.zones[zoneId] : null
 
   if (!bounds) {return null}

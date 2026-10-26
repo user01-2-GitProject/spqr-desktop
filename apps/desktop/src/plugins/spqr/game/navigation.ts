@@ -1,7 +1,7 @@
 import { atom } from 'nanostores'
 
 import { forumSealedZoneIds } from './doors'
-import { FORUM_DESTINATIONS } from './model/forum'
+import { $forumEntities } from './entities'
 import { $forumWorld, getForumWorld } from './model/forum-store'
 import type { TilePoint } from './model/station'
 
@@ -122,9 +122,12 @@ $forumWorld.listen(nextWorld => {
   world = nextWorld
   const current = $forumGameState.get()
   const currentLocal = world.projection.worldToLocal(current.position)
+  const occupied = new Set($forumEntities.get().filter(entity => entity.available)
+    .map(entity => `${entity.position.x},${entity.position.y}`))
   const position = world.projection.zoneAt(currentLocal)
-    ? world.projection.isWalkable(currentLocal) ? current.position : world.projection.nearestWalkable(current.position)
-    : world.spawn
+    ? world.projection.isWalkable(currentLocal) && !occupied.has(`${current.position.x},${current.position.y}`)
+      ? current.position : world.projection.nearestWalkable(current.position, occupied)
+    : world.projection.nearestWalkable(world.spawn, occupied)
 
   if (!position) {return}
   let previous = position
@@ -149,6 +152,15 @@ $forumWorld.listen(nextWorld => {
   const next = routeOpen && destinationOpen && routeMatchesDestination
     ? { ...current, position }
     : { position, route: [], destination: null }
+
+  if (position.x !== current.position.x || position.y !== current.position.y) {
+    $forumTaskRoom.set(currentRoomFor(position))
+  }
+
+  if (!routeOpen || !destinationOpen || !routeMatchesDestination) {
+    $forumSelectedDestination.set(null)
+    $forumTaskRoom.set(currentRoomFor(position))
+  }
 
   if (next.position !== current.position || next.route !== current.route || next.destination !== current.destination) {
     $forumGameState.set(next)
@@ -291,11 +303,8 @@ export function resetForumGame(): void {
 }
 
 export function forumDestinationPoint(destinationId: string): TilePoint | null {
-  if (!FORUM_DESTINATIONS.some(destination => destination.id === destinationId)) {
-    return null
-  }
-
   const zoneId = world.zoneIdByDesignId[destinationId]
+  if (!zoneId || world.presentationByZone[zoneId]?.kind === 'corridor') {return null}
   const bounds = zoneId ? world.projection.zones[zoneId] : null
 
   if (!bounds) {

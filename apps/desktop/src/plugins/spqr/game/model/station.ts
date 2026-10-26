@@ -76,13 +76,15 @@ export type StationProjection = {
   canStep: (from: TilePoint, to: TilePoint, sealedZoneIds?: ReadonlySet<string>) => boolean
   worldToLocal: (world: TilePoint) => TilePoint
   localToWorld: (local: TilePoint) => TilePoint
-  nearestWalkable: (world: TilePoint) => TilePoint | null
+  nearestWalkable: (world: TilePoint, occupied?: ReadonlySet<string>) => TilePoint | null
   findPath: (fromWorld: TilePoint, toWorld: TilePoint, sealedZoneIds?: ReadonlySet<string>) => TilePoint[] | null
 }
 
 const TILE_SIZE = 12 as const
 const MARGIN = 3 as const
 const MAX_SPAN = 240
+const ROOM_ID_RE = /^[a-z][a-z0-9_-]{0,63}$/
+const ROOM_KINDS = new Set<StationRoom['kind']>(['hab', 'bridge', 'lab', 'factory', 'quarters', 'storage', 'corridor'])
 
 const cardinalSteps: TilePoint[] = [
   { x: 1, y: 0 },
@@ -124,6 +126,9 @@ export function projectStation(document: StationDocument): StationProjection {
     const room = document.rooms[id]
 
     if (!room || room.id !== id) {throw new Error(`Station order references missing room: ${id}`)}
+    if (!ROOM_ID_RE.test(room.id) || !ROOM_KINDS.has(room.kind) || typeof room.name !== 'string' || !room.name.trim() || room.name.length > 64) {
+      throw new Error(`Station room has invalid identity or presentation: ${id}`)
+    }
 
     if (!room.rects.length) {throw new Error(`${id} has no geometry`)}
     room.rects.forEach(rect => assertRect(rect, room))
@@ -308,7 +313,8 @@ export function projectStation(document: StationDocument): StationProjection {
 
         if (prop.blocksMovement && blockedTiles.has(pointKey({ x, y }))) {throw new Error(`Station prop overlaps a blocked chamfer: ${prop.id}`)}
         if (prop.blocksMovement && projectedProps.some(other => other.blocksMovement
-          && x >= other.x && x < other.x + other.width && y >= other.y && y < other.y + other.height)) {
+          && x >= other.x && x < other.x + other.width
+          && y >= other.y && y < other.y + other.height)) {
           throw new Error(`Solid station props overlap at ${x},${y}`)
         }
       }
@@ -338,7 +344,7 @@ export function projectStation(document: StationDocument): StationProjection {
   const worldToLocal = (world: TilePoint) => ({ x: world.x - origin.x, y: world.y - origin.y })
   const localToWorld = (local: TilePoint) => ({ x: local.x + origin.x, y: local.y + origin.y })
 
-  const nearestWalkable = (world: TilePoint): TilePoint | null => {
+  const nearestWalkable = (world: TilePoint, occupied: ReadonlySet<string> = new Set()): TilePoint | null => {
     const local = worldToLocal(world)
     const zoneId = zoneAt(local)
 
@@ -352,7 +358,17 @@ export function projectStation(document: StationDocument): StationProjection {
       for (let x = bounds.x1; x <= bounds.x2; x++) {
         const candidate = { x, y }
 
-        if (zoneAt(candidate) === zoneId && isWalkable(candidate)) {candidates.push(candidate)}
+        if (zoneAt(candidate) === zoneId && isWalkable(candidate) && !occupied.has(pointKey(localToWorld(candidate)))) {candidates.push(candidate)}
+      }
+    }
+
+    if (!candidates.length) {
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+          const candidate = { x, y }
+
+          if (zoneAt(candidate) && isWalkable(candidate) && !occupied.has(pointKey(localToWorld(candidate)))) {candidates.push(candidate)}
+        }
       }
     }
 

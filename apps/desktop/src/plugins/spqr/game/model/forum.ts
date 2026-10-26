@@ -225,15 +225,44 @@ export function createForumWorld(createdAt: number, level: ForumDesign = design,
   const station = savedStation ? structuredClone(savedStation) : authoredStation
 
   if (station.schema !== 'starnet.station' || station.version !== 2
-    || station.order.length !== order.length || station.meta.spawnRoomId !== spawnRoomId) {
+    || station.order.length !== Object.keys(station.rooms).length
+    || new Set(station.order).size !== station.order.length
+    || station.order.some(id => !station.rooms[id] || station.rooms[id]?.id !== id)) {
     throw new Error('Saved Forum station does not match the current level schema')
   }
 
-  for (let index = 0; index < order.length; index++) {
-    const id = order[index]
-    const savedId = station.order[index]
+  const liveZoneIds = new Set(station.order)
 
-    if (!id || savedId !== id || !station.rooms[savedId]) {throw new Error('Saved Forum station room order does not match the authored level')}
+  if (!station.meta.spawnRoomId || !liveZoneIds.has(station.meta.spawnRoomId)) {
+    throw new Error('Forum spawn room must exist in the station')
+  }
+
+  for (const id of station.order) {
+    const room = station.rooms[id]
+
+    if (room?.kind === 'corridor' && room.rects.some(rect => Math.min(rect.x2 - rect.x1 + 1, rect.y2 - rect.y1 + 1) < level.navigation.minimumClearCorridorTiles)) {
+      throw new Error(`Forum corridor is narrower than ${level.navigation.minimumClearCorridorTiles} tiles: ${id}`)
+    }
+  }
+
+  for (const [designId, zoneId] of Object.entries(zoneIdByDesignId)) {
+    if (!liveZoneIds.has(zoneId)) {delete zoneIdByDesignId[designId]; delete presentationByZone[zoneId]}
+  }
+
+  for (const id of station.order) {
+    const room = station.rooms[id]
+
+    if (!room) {continue}
+    if (!Object.values(zoneIdByDesignId).includes(id)) {zoneIdByDesignId[id] = id}
+    presentationByZone[id] ??= {
+      name: room.name,
+      role: room.kind === 'corridor' ? 'connecting passage' : 'editable room',
+      kind: room.kind,
+      rect: room.rects[0] ? [room.rects[0].x1, room.rects[0].y1, room.rects[0].x2 - room.rects[0].x1 + 1, room.rects[0].y2 - room.rects[0].y1 + 1] : [0, 0, 0, 0],
+      floorPalette: ['#82745b'],
+      wallPalette: ['#514638'],
+      landmarks: []
+    }
   }
 
   for (const [designId, zoneId] of Object.entries(zoneIdByDesignId)) {
@@ -241,70 +270,59 @@ export function createForumWorld(createdAt: number, level: ForumDesign = design,
     const presentation = presentationByZone[zoneId]
 
     if (!room || !presentation || !room.rects[0]) {throw new Error(`Saved Forum station is missing room geometry: ${designId}`)}
+    presentation.name = room.name
+    presentation.kind = room.kind
     presentation.rect = [room.rects[0].x1, room.rects[0].y1, room.rects[0].x2 - room.rects[0].x1 + 1, room.rects[0].y2 - room.rects[0].y1 + 1]
   }
 
   const projection = projectStation(station)
-  const spawnRect = station.rooms[spawnRoomId]?.rects[0]
-
-  if (!spawnRect) {throw new Error('Spawn room has no floor rectangle')}
-
-  const spawn = {
-    x: Math.floor((spawnRect.x1 + spawnRect.x2) / 2),
-    y: Math.floor((spawnRect.y1 + spawnRect.y2) / 2)
-  }
-
-  const declaredConnections = new Set(level.connections.map(([from, to]) => connectionKey(from ?? '', to ?? '')))
-  const designIdByZone = Object.fromEntries(Object.entries(zoneIdByDesignId).map(([designId, zoneId]) => [zoneId, designId]))
   const doorCounts = new Map<string, number>()
-  const undeclaredConnections = new Set<string>()
-
   for (const [a, b] of projection.doorSeams) {
     const aZone = projection.zoneAt(a)
     const bZone = projection.zoneAt(b)
-    const aDesignId = aZone ? designIdByZone[aZone] : null
-    const bDesignId = bZone ? designIdByZone[bZone] : null
-
-    if (!aDesignId || !bDesignId) {
-      throw new Error('Forum doorway seam references an unknown zone')
-    }
-
-    const key = connectionKey(aDesignId, bDesignId)
-
-    if (!declaredConnections.has(key)) {
-      undeclaredConnections.add(`${aDesignId} -> ${bDesignId}`)
-    }
-
+    if (!aZone || !bZone) {throw new Error('Forum doorway seam references an unknown zone')}
+    const key = connectionKey(aZone, bZone)
     doorCounts.set(key, (doorCounts.get(key) ?? 0) + 1)
   }
 
-  if (undeclaredConnections.size) {
-    throw new Error(`Forum geometry contains undeclared connections: ${[...undeclaredConnections].join(', ')}`)
-  }
-
-  for (const [from, to] of level.connections) {
-    const fromId = zoneIdByDesignId[from]
-    const toId = zoneIdByDesignId[to]
-
-    if (!fromId || !toId || !rooms[fromId] || !rooms[toId]) {
-      throw new Error(`Forum connection references unknown zone: ${from} -> ${to}`)
+  if (!savedStation) {
+    const declared = new Set(level.connections.map(([from, to]) => connectionKey(from ?? '', to ?? '')))
+    const designIdByZone = Object.fromEntries(Object.entries(zoneIdByDesignId).map(([id, zoneId]) => [zoneId, id]))
+    for (const [key] of doorCounts) {
+      const [aZone, bZone] = key.split('::')
+      const aId = aZone ? designIdByZone[aZone] : undefined
+      const bId = bZone ? designIdByZone[bZone] : undefined
+      if (!aId || !bId || !declared.has(connectionKey(aId, bId))) {
+        throw new Error(`Forum geometry contains undeclared connections: ${aId ?? aZone} -> ${bId ?? bZone}`)
+      }
     }
-
-    const seamCount = doorCounts.get(connectionKey(from, to)) ?? 0
-
-    if (seamCount < level.navigation.minimumClearDoorLandingTiles) {
-      throw new Error(`Forum doorway landing is narrower than ${level.navigation.minimumClearDoorLandingTiles} tiles: ${from} -> ${to}`)
+    for (const [from, to] of level.connections) {
+      const fromId = zoneIdByDesignId[from]
+      const toId = zoneIdByDesignId[to]
+      if ((doorCounts.get(connectionKey(fromId ?? '', toId ?? '')) ?? 0) < level.navigation.minimumClearDoorLandingTiles) {
+        throw new Error(`Forum doorway landing is narrower than ${level.navigation.minimumClearDoorLandingTiles} tiles: ${from} -> ${to}`)
+      }
+    }
+  } else {
+    for (const [key, count] of doorCounts) {
+      if (count < level.navigation.minimumClearDoorLandingTiles) {
+        throw new Error(`Forum doorway landing is narrower than ${level.navigation.minimumClearDoorLandingTiles} tiles: ${key.replace('::', ' -> ')}`)
+      }
     }
   }
+  const activeSpawnRoomId = station.meta.spawnRoomId
+  const spawnRoom = station.rooms[activeSpawnRoomId]
+  const spawnRect = spawnRoom?.rects[0]
+  if (!spawnRect) {throw new Error('Spawn room has no floor rectangle')}
+  const spawn = { x: Math.floor((spawnRect.x1 + spawnRect.x2) / 2), y: Math.floor((spawnRect.y1 + spawnRect.y2) / 2) }
+  if (!projection.isWalkable(projection.worldToLocal(spawn))) {throw new Error('Spawn tile must be walkable and clear of props')}
 
-  for (const room of level.rooms) {
-    const id = zoneIdByDesignId[room.id]
-    const rect = id ? station.rooms[id]?.rects[0] : null
-
-    if (!rect) {throw new Error(`Missing Forum room geometry: ${room.id}`)}
+  for (const id of station.order) {
+    const room = station.rooms[id]
+    const rect = room?.rects[0]
+    if (!room || !rect) {throw new Error(`Room has no geometry: ${id}`)}
     const target = { x: Math.floor((rect.x1 + rect.x2) / 2), y: Math.floor((rect.y1 + rect.y2) / 2) }
-
-    if (!projection.findPath(spawn, target)) {throw new Error(`Forum room is unreachable from spawn: ${room.id}`)}
+    if (!projection.findPath(spawn, target)) {throw new Error(`Station layout is disconnected at room: ${id}`)}
   }
 
   return { design: level, station, zoneIdByDesignId, presentationByZone, spawn, projection }

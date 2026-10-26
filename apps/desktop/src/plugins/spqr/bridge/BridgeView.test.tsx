@@ -39,8 +39,15 @@ const agent = (id: string, enabled = true) => ({
 })
 
 function fake(jobs: StoredJob[] = []): BridgeApi {
+  let daemonRunning = true
+
   return {
-    status: vi.fn(async () => ({ configDir: '/c', repo: '/r', daemonRunning: true, scriptFound: true, slots: ['caesar', 'codex'] })),
+    status: vi.fn(async () => ({ configDir: '/c', repo: '/r', daemonRunning, scriptFound: true, slots: ['caesar', 'codex'] })),
+    setDaemonEnabled: vi.fn(async enabled => {
+      daemonRunning = enabled
+
+      return { configDir: '/c', repo: '/r', daemonRunning, scriptFound: true, slots: ['caesar', 'codex'] }
+    }),
     agents: vi.fn(async (slot: string) => ({
       agents: slot === 'caesar' ? [agent('claude')] : [agent('omp', false), agent('claude')],
       max_timeout_seconds: 60

@@ -7,7 +7,8 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { CommandPane } from './CommandPane'
 import { $forumSealedRooms } from './game/doors'
 import { ForumLevelView } from './game/ForumLevelView'
-import { $forumCurrentRoom, $forumGameState, $forumNavigationRequest, forumDestinationPoint, resetForumGame, routeForumTo } from './game/navigation'
+import { $forumStation, editForumStation, resetForumStation } from './game/model/forum-store'
+import { $forumCurrentRoom, $forumGameState, $forumNavigationRequest, $forumSelectedDestination, $forumTaskRoom, forumDestinationPoint, resetForumGame, routeForumTo } from './game/navigation'
 import { HomeView } from './HomeView'
 
 afterEach(() => {
@@ -15,6 +16,7 @@ afterEach(() => {
   resetForumGame()
   $forumSealedRooms.set([])
   $forumNavigationRequest.set(null)
+  resetForumStation()
   window.localStorage.clear()
   vi.useRealTimers()
 })
@@ -38,6 +40,48 @@ test('the room menu seals non-trunk rooms and keeps the atrium open', () => {
   expect($forumSealedRooms.get()).toContain('basilica')
   expect(screen.getByRole('button', { name: 'Unseal Basilica' }).getAttribute('aria-pressed')).toBe('true')
   expect((screen.getByRole('button', { name: "Trunk Emperor's Court" }) as HTMLButtonElement).disabled).toBe(true)
+})
+
+test('newly added rooms appear in the menu, route through their derived seam, and can be sealed', async () => {
+  render(<CommandPane />)
+  render(<ForumLevelView />)
+  fireEvent.click(screen.getByText('Edit Forum layout'))
+  fireEvent.click(screen.getByRole('button', { name: 'Add room' }))
+  const roomId = $forumStation.get().order.at(-1)
+  const roomName = roomId ? $forumStation.get().rooms[roomId]?.name : null
+  expect(roomId).toBeTruthy()
+  expect(roomName).toBeTruthy()
+  if (!roomId || !roomName) {return}
+  const destinationButton = await screen.findByRole('button', { name: roomName })
+  fireEvent.click(destinationButton)
+  await waitFor(() => expect($forumNavigationRequest.get()).toBeNull())
+  expect($forumSealedRooms.get()).not.toContain(roomId)
+  fireEvent.click(screen.getByRole('button', { name: `Seal ${roomName}` }))
+  expect($forumSealedRooms.get()).toContain(roomId)
+})
+
+test('removing a routed room clears stale travel and task context', () => {
+  render(<ForumLevelView />)
+  fireEvent.click(screen.getByText('Edit Forum layout'))
+  fireEvent.click(screen.getByRole('button', { name: 'Add room' }))
+  const roomId = $forumStation.get().order.at(-1)
+  const destination = roomId ? forumDestinationPoint(roomId) : null
+  expect(destination).toBeTruthy()
+  if (!roomId || !destination) {return}
+
+  expect(routeForumTo(destination, roomId)).toBe(true)
+  $forumTaskRoom.set(roomId)
+  expect($forumSelectedDestination.get()).toBe(roomId)
+  const result = editForumStation(station => {
+    const rooms = { ...station.rooms }
+    delete rooms[roomId]
+    return { ...station, rooms, order: station.order.filter(id => id !== roomId) }
+  })
+
+  expect(result.ok).toBe(true)
+  expect($forumGameState.get()).toMatchObject({ route: [], destination: null })
+  expect($forumSelectedDestination.get()).toBeNull()
+  expect($forumTaskRoom.get()).toBe('atrium')
 })
 
 test('the room menu keeps a room open while the local unit is inside it', () => {
