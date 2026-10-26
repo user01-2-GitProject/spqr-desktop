@@ -1,13 +1,14 @@
 import './home.css'
 
 import { useState } from 'react'
+
+import { ForumLevelMap } from './game/ForumLevelMap'
 import { ForumLevelView } from './game/ForumLevelView'
+import { RoomTaskPanel } from './game/RoomTaskPanel'
 
 const SECOND_VIEWERS = [
   { id: 'off', label: 'Off' },
-  { id: 'agent-one', label: 'Agent I' },
-  { id: 'agent-two', label: 'Agent II' },
-  { id: 'workflow', label: 'Workflow' }
+  { id: 'forum-overview', label: 'Forum overview' }
 ]
 
 /** The SPQR landing view: a stable mount point for the ported game renderer. */
@@ -43,7 +44,9 @@ export function HomeView() {
                 <span>SECOND VIEWER</span>
                 <b>{selectedViewer.label}</b>
               </div>
-              <span className="spqr-home-secondary-placeholder">Viewer feed</span>
+              <div className="spqr-home-secondary-content">
+                <ForumLevelMap />
+              </div>
             </aside>
           )}
           <div className="spqr-home-viewer-footer">
@@ -52,6 +55,7 @@ export function HomeView() {
           </div>
         </div>
       </section>
+      <RoomTaskPanel />
     </main>
   )
 }

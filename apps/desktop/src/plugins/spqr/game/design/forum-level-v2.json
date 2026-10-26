@@ -82,6 +82,8 @@
     ["north-gate", "atrium"],
     ["north-gate", "curia"],
     ["north-gate", "basilica"],
+    ["curia", "atrium"],
+    ["basilica", "atrium"],
     ["west-approach", "west-garden"],
     ["west-garden", "atrium"],
     ["east-approach", "east-garden"],
@@ -89,6 +91,8 @@
     ["atrium", "south-gallery"],
     ["south-gallery", "tabularium"],
     ["south-gallery", "praetorium"],
+    ["atrium", "tabularium"],
+    ["atrium", "praetorium"],
     ["south-gallery", "south-entry"]
   ],
   "navigation": {

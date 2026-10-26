@@ -36,6 +36,11 @@ function SpqrMarker() {
 /** Every SPQR pane, so one click can bring any closed one back. */
 const SPQR_PANES = ['spqr:command', 'spqr:chats', 'spqr:upper', 'spqr:lower']
 
+function openSpqrHome() {
+  host.navigate('/bridge')
+  host.revealPane('spqr:command')
+}
+
 function SpqrTitlebar({ bridge, memory }: { bridge: string; memory: string }) {
   const link = 'rounded px-2 py-0.5 text-[0.75rem] text-(--ui-text-secondary) hover:bg-(--ui-bg-tertiary) hover:text-(--ui-text-primary)'
 
@@ -45,13 +50,13 @@ function SpqrTitlebar({ bridge, memory }: { bridge: string; memory: string }) {
         <button
           className="rounded px-1 text-[0.8125rem] font-bold tracking-[0.2em] text-(--ui-text-primary) hover:bg-(--ui-bg-tertiary)"
           data-slot="spqr_titlebar_mark"
-          onClick={() => host.navigate('/bridge')}
+          onClick={openSpqrHome}
           type="button"
         >
           SPQR
         </button>
       </Tip>
-      <button className={link} onClick={() => host.navigate('/bridge')} type="button">
+      <button className={link} onClick={openSpqrHome} type="button">
         Home
       </button>
       <button className={link} onClick={() => host.navigate('/bridge-console')} type="button">
@@ -79,7 +84,7 @@ const plugin: HermesPlugin = {
     ctx.registerSettingsPage({ id: 'library', title: 'Library of Alexandria', icon: 'library', render: () => <LibrarySettings /> })
     // Every number in the interface is a Roman numeral while the SPQR skin is on.
     startRomanNumerals(() => document.documentElement.dataset.hermesTheme === 'spqr')
-    // SPQR's left column, as a tab beside SESSIONS | BOTS in the sessions zone.
+    // SPQR's game menu, beside the standard sessions and bots tabs.
     ctx.register({
       id: 'command',
       area: 'panes',

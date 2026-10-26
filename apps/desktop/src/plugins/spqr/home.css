@@ -234,7 +234,8 @@
 .spqr-forum-map-svg {
   display: block;
   width: 100%;
-  height: auto;
+  height: 100%;
+  object-fit: contain;
 }
 
 .spqr-home-secondary-viewer {
@@ -269,12 +270,12 @@
   letter-spacing: 0.12em;
 }
 
-.spqr-home-secondary-placeholder {
+.spqr-home-secondary-content {
   display: grid;
   flex: 1;
+  min-height: 0;
   place-items: center;
-  color: var(--ui-text-tertiary);
-  font-size: 0.75rem;
+  overflow: hidden;
 }
 
 .spqr-home-viewer-footer {
@@ -288,6 +289,188 @@
   color: color-mix(in srgb, var(--spqr-home-gold) 72%, var(--ui-text-tertiary));
   font: 600 0.625rem var(--spqr-display);
   letter-spacing: 0.12em;
+}
+
+.spqr-room-task {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.7rem clamp(0.75rem, 2vw, 1.5rem) 0.85rem;
+  border-top: 1px solid var(--dt-border);
+  background: color-mix(in srgb, var(--ui-bg-chrome) 82%, transparent);
+}
+
+.spqr-room-task-heading,
+.spqr-room-task-heading > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.spqr-room-task-heading > div {
+  justify-content: flex-start;
+}
+
+.spqr-room-task-heading > div > span,
+.spqr-room-task-controls label > span {
+  color: var(--ui-text-tertiary);
+  font-size: 0.625rem;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.spqr-room-task-heading strong {
+  color: var(--spqr-home-gold);
+  font-size: 0.75rem;
+}
+
+.spqr-room-task-state {
+  color: var(--ui-text-secondary);
+  font-size: 0.6875rem;
+}
+
+.spqr-room-task-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 0.7fr) minmax(0, 1.3fr);
+  align-items: end;
+  gap: 0.55rem;
+}
+
+.spqr-room-task-controls label {
+  display: grid;
+  min-width: 0;
+  gap: 0.25rem;
+}
+
+.spqr-room-task-controls select,
+.spqr-room-task-controls textarea {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--dt-border);
+  border-radius: 0.375rem;
+  padding: 0.4rem 0.55rem;
+  background: var(--ui-bg-editor);
+  color: var(--ui-text-primary);
+  font: inherit;
+  font-size: 0.75rem;
+}
+
+.spqr-room-task-controls textarea {
+  resize: vertical;
+}
+
+.spqr-room-task-prompt {
+  grid-column: 1 / -1;
+}
+
+.spqr-room-task-controls button {
+  min-height: 2.2rem;
+  border: 1px solid color-mix(in srgb, var(--spqr-home-gold) 55%, var(--dt-border));
+  border-radius: 0.375rem;
+  padding: 0.4rem 0.7rem;
+  background: color-mix(in srgb, var(--spqr-home-gold) 13%, var(--ui-bg-editor));
+  color: var(--ui-text-primary);
+  font-size: 0.72rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.spqr-room-task-controls button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.spqr-room-task-controls .spqr-room-task-refresh {
+  border-color: var(--dt-border);
+  background: var(--ui-bg-editor);
+}
+
+.spqr-room-task-workflow {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 0.75rem;
+  min-width: 0;
+  color: var(--ui-text-secondary);
+  font-size: 0.6875rem;
+}
+
+.spqr-room-task-workflow > strong {
+  padding-top: 0.35rem;
+  color: var(--ui-text-tertiary);
+  font-size: 0.625rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.spqr-room-task-workflow ul {
+  display: flex;
+  min-width: 0;
+  gap: 0.4rem;
+  overflow-x: auto;
+  margin: 0;
+  padding: 0 0 0.2rem;
+  list-style: none;
+}
+
+.spqr-room-task-workflow li {
+  flex: 0 0 min(13rem, 55vw);
+}
+
+.spqr-room-task-workflow li button {
+  display: grid;
+  width: 100%;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.25rem 0.45rem;
+  border: 1px solid var(--dt-border);
+  border-radius: 0.375rem;
+  padding: 0.35rem 0.5rem;
+  color: var(--ui-text-secondary);
+  background: var(--ui-bg-editor);
+  text-align: left;
+  cursor: pointer;
+}
+
+.spqr-room-task-workflow li button[aria-current='true'] {
+  border-color: color-mix(in srgb, var(--spqr-home-gold) 55%, var(--dt-border));
+}
+
+.spqr-room-task-job-state {
+  color: var(--spqr-home-gold);
+  text-transform: uppercase;
+}
+
+.spqr-room-task-job-text {
+  overflow: hidden;
+  grid-column: 1 / -1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.spqr-room-task-muted {
+  align-self: center;
+  color: var(--ui-text-tertiary);
+}
+
+.spqr-room-task-error {
+  margin: 0;
+  color: var(--ui-text-danger, #f87171);
+  font-size: 0.75rem;
+}
+
+.spqr-room-task-result {
+  max-height: 8rem;
+  overflow: auto;
+  margin: 0;
+  border: 1px solid var(--dt-border);
+  border-radius: 0.375rem;
+  padding: 0.55rem;
+  color: var(--ui-text-secondary);
+  background: var(--ui-bg-editor);
+  font-size: 0.72rem;
+  white-space: pre-wrap;
 }
 
 @media (max-width: 560px) {
@@ -322,6 +505,10 @@
 
   .spqr-game-level-heading p {
     text-align: left;
+  }
+
+  .spqr-room-task-controls {
+    grid-template-columns: 1fr 1fr;
   }
 
   .spqr-game-level-status {

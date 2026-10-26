@@ -1,160 +1,73 @@
 import './command.css'
 
-import { useCallback, useEffect, useState } from 'react'
+import { host } from '@hermes/plugin-sdk'
+import { useStore } from '@nanostores/react'
 
-import { Bust } from './bridge/busts/Bust'
-import { roman } from './bridge/roman'
-import type { BridgeAgent, BridgeApi, StoredJob } from './bridge/types'
-import { WorkflowMini } from './Workflow'
+import { $forumActiveEntityId, $forumEntities, forumRoomIdAt, selectForumEntity } from './game/entities'
+import { FORUM_DESTINATIONS, FORUM_LOCATION_NAMES } from './game/forum'
+import { navigateToForumRoom } from './game/navigation'
 
-interface HermesReadDirEntry {
-  name: string
-  path: string
-  isDirectory: boolean
-}
-
-type ReadDir = (path: string) => Promise<{ entries: HermesReadDirEntry[]; error?: string }>
-
-function FileNode({ entry, readDir, depth }: { entry: HermesReadDirEntry; readDir: ReadDir; depth: number }) {
-  const [open, setOpen] = useState(false)
-  const [children, setChildren] = useState<HermesReadDirEntry[] | null>(null)
-
-  const toggle = async () => {
-    if (!entry.isDirectory) {return}
-
-    if (!open && children === null) {
-      const res = await readDir(entry.path).catch(() => ({ entries: [] }))
-      setChildren(sortEntries(res.entries))
-    }
-
-    setOpen(!open)
-  }
+/** The left SPQR pane is the game's room menu and character roster. */
+export function CommandPane() {
+  const entities = useStore($forumEntities)
+  const activeEntityId = useStore($forumActiveEntityId)
+  const availableEntities = entities.filter(entity => entity.available)
+  const activeEntity = availableEntities.find(entity => entity.id === activeEntityId)
+  const currentRoom = activeEntity ? forumRoomIdAt(activeEntity.position) : null
 
   return (
-    <>
-      <button
-        className="spqr-cmd-file"
-        data-dir={entry.isDirectory || undefined}
-        onClick={() => void toggle()}
-        style={{ paddingLeft: `${0.75 + depth * 0.75}rem` }}
-        title={entry.path}
-        type="button"
-      >
-        {entry.isDirectory ? (open ? '▾ ' : '▸ ') : ''}
-        {entry.name}
-      </button>
-      {open && children?.map(child => <FileNode depth={depth + 1} entry={child} key={child.path} readDir={readDir} />)}
-    </>
-  )
-}
+    <nav aria-label="Game menu" className="spqr-cmd" data-slot="spqr_command">
+      <section aria-label="Party" className="spqr-cmd-hermes" data-slot="spqr_hermes">
+        <h4>Party</h4>
+        {availableEntities.length
+          ? <div className="spqr-hermes-roster">
+            {availableEntities.map(entity => {
+              const roomId = forumRoomIdAt(entity.position)
 
-function sortEntries(entries: HermesReadDirEntry[]): HermesReadDirEntry[] {
-  return entries
-    .filter(e => !e.name.startsWith('.'))
-    .sort((a, b) => Number(b.isDirectory) - Number(a.isDirectory) || a.name.localeCompare(b.name))
-}
-
-/**
- * SPQR's left column: bots on top, room for the bust workflow in the middle,
- * tasks and the workspace file tree at the bottom.
- */
-export function CommandPane({
-  api = window.hermesDesktop?.spqrBridge,
-  readDir = window.hermesDesktop?.readDir
-}: { api?: BridgeApi; readDir?: ReadDir } = {}) {
-  const [agents, setAgents] = useState<BridgeAgent[]>([])
-  const [jobs, setJobs] = useState<StoredJob[]>([])
-  const [files, setFiles] = useState<HermesReadDirEntry[]>([])
-  const [root, setRoot] = useState('')
-  const [error, setError] = useState('')
-
-  const refresh = useCallback(async () => {
-    if (!api) {
-      setError('Bridge unavailable')
-
-      return
-    }
-
-    try {
-      const status = await api.status()
-      const slot = status.slots[0]
-      setJobs(await api.jobs())
-
-      if (slot && status.daemonRunning) {setAgents((await api.agents(slot)).agents)}
-
-      const dir = status.defaultWorkspace || `${status.repo}/workspaces`
-      setRoot(dir)
-
-      if (readDir) {setFiles(sortEntries((await readDir(dir)).entries))}
-
-      setError('')
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
-    }
-  }, [api, readDir])
-
-  useEffect(() => {
-    void refresh()
-  }, [refresh])
-
-  const tasks = [...jobs].sort((a, b) => a.created_at - b.created_at)
-  const [selected, setSelected] = useState<null | string>(null)
-  const selectedIndex = tasks.findIndex(job => job.task_id === selected)
-
-  return (
-    <div className="spqr-cmd" data-slot="spqr_command">
-      <section className="spqr-cmd-feynman" data-slot="spqr_feynman">
-        <h4>Feynman</h4>
-        <div className="spqr-feynman">
-          <Bust id="feynman" label="Richard Feynman" />
-          <div>
-            <strong>Feynman</strong>
-            <p>{agents.length
-              ? `${roman(agents.length)} ${agents.length === 1 ? 'bot' : 'bots'} at his command`
-              : error || 'Waiting for bots'}</p>
-          </div>
-        </div>
-      </section>
-
-      <section className="spqr-cmd-workflow">
-        <h4>Workflow</h4>
-        <WorkflowMini
-          label={selectedIndex >= 0 ? `Task ${roman(selectedIndex + 1)}` : undefined}
-          taskId={selected}
-        />
-      </section>
-
-      <section className="spqr-cmd-bottom">
-        <div>
-          <h4>Tasks</h4>
-          <div className="spqr-cmd-scroll">
-            {tasks.map((job, i) => (
-              <button
-                className="spqr-cmd-task"
-                data-selected={job.task_id === selected || undefined}
-                data-state={job.state}
-                key={job.task_id}
-                onClick={() => setSelected(current => (current === job.task_id ? null : job.task_id))}
-                title={`${job.agent_id} · ${job.state}`}
+              return <button
+                aria-pressed={entity.id === activeEntityId}
+                className="spqr-hermes-agent"
+                key={entity.id}
+                onClick={() => selectForumEntity(entity.id)}
                 type="button"
               >
-                <b>{roman(i + 1)}</b>
-                <span className="truncate" data-spqr-arabic="">
-                  {job.task}
-                </span>
+                <span aria-hidden="true" className="spqr-hermes-agent-marker">●</span>
+                <span><strong>{entity.agentId}</strong><small>{entity.slot} · {roomId ? FORUM_LOCATION_NAMES[roomId] : 'Forum'}</small></span>
+                <small>{entity.taskState ?? 'idle'}</small>
               </button>
-            ))}
-            {tasks.length === 0 && <p className="spqr-cmd-empty">No tasks</p>}
+            })}
           </div>
-        </div>
-        <div>
-          <h4 title={root}>Files</h4>
-          <div className="spqr-cmd-scroll">
-            {readDir && files.map(entry => <FileNode depth={0} entry={entry} key={entry.path} readDir={readDir} />)}
-            {files.length === 0 && <p className="spqr-cmd-empty">Empty</p>}
-          </div>
+          : <p className="spqr-hermes-empty">Enable an agent in SPQR Bridge to add a unit.</p>}
+        <button
+          className="spqr-cmd-conversations"
+          onClick={() => host.revealPane('hermes-bots:pane')}
+          title="Choose a Hermes one-to-one bot chat or group room"
+          type="button"
+        >
+          Hermes conversations
+        </button>
+      </section>
+
+      <section aria-label="Forum destinations" className="spqr-cmd-destinations">
+        <h4>Forum</h4>
+        <div className="spqr-cmd-scroll">
+          {FORUM_DESTINATIONS.map(room => (
+            <button
+              aria-current={room.id === currentRoom ? 'location' : undefined}
+              className="spqr-cmd-room"
+              data-current={room.id === currentRoom || undefined}
+              data-target={(activeEntity?.destination && forumRoomIdAt(activeEntity.destination) === room.id) || undefined}
+              key={room.id}
+              onClick={() => navigateToForumRoom(room.id)}
+              title={room.role}
+              type="button"
+            >
+              <span aria-hidden="true" className="spqr-cmd-room-marker">{room.id === currentRoom ? '●' : '○'}</span>
+              <span>{room.name}</span>
+            </button>
+          ))}
         </div>
       </section>
-    </div>
+    </nav>
   )
 }
