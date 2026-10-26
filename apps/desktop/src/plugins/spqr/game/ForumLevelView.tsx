@@ -1,6 +1,7 @@
 import { useStore } from '@nanostores/react'
 import { type KeyboardEvent, type PointerEvent, useEffect, useMemo } from 'react'
 
+import forumTravertineFloor from './design/assets/forum-travertine-floor-v1.png'
 import { $forumActiveEntityId, $forumEntities, advanceForumEntity, moveForumEntity, routeForumEntityTo } from './entities'
 import { FORUM_WORLD } from './forum'
 import { ForumEntityOverlay } from './ForumEntityOverlay'
@@ -163,6 +164,21 @@ export function ForumLevelView() {
         viewBox={`0 0 ${projection.cols} ${projection.rows}`}
       >
         <defs>
+          <pattern
+            height={projection.rows}
+            id="spqr-forum-floor-art"
+            patternUnits="userSpaceOnUse"
+            width={projection.cols}
+            x={0}
+            y={0}
+          >
+            <image
+              height={projection.rows}
+              href={forumTravertineFloor}
+              preserveAspectRatio="none"
+              width={projection.cols}
+            />
+          </pattern>
           <pattern height={1} id="spqr-forum-grid" patternUnits="userSpaceOnUse" width={1}>
             <path d="M 1 0 L 0 0 0 1" fill="none" stroke="#171411" strokeOpacity="0.23" strokeWidth="0.035" />
           </pattern>
@@ -183,6 +199,15 @@ export function ForumLevelView() {
                 height={rect.y2 - rect.y1 + 1}
                 stroke={presentation?.wallPalette[0] ?? '#b7a27a'}
                 strokeWidth={isCorridor ? 0.13 : 0.19}
+                width={rect.x2 - rect.x1 + 1}
+                x={rect.x1}
+                y={rect.y1}
+              />
+              <rect
+                fill="url(#spqr-forum-floor-art)"
+                height={rect.y2 - rect.y1 + 1}
+                opacity={0.28}
+                pointerEvents="none"
                 width={rect.x2 - rect.x1 + 1}
                 x={rect.x1}
                 y={rect.y1}

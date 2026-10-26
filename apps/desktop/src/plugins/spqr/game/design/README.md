@@ -10,6 +10,8 @@ This is the first level foundation for the game surface. It keeps the StarNet-st
 
 The production art should be built from repeatable 12-pixel logical tiles. Separate floor, wall, doorway, trim, lighting, and prop layers so material variants do not change pathing. Use small hue-shifted palettes per zone, with shared stone ramps to make the whole complex feel like one place. Avoid text baked into tiles; room names and UI belong to the app layer.
 
+`assets/forum-travertine-floor-v1.png` is the first in-game material study, generated from the concept's travertine palette and drawn as a low-opacity texture under the logical grid. It is a whole-map preview texture, not a seamless production atlas; replace it with edge-matched 12-pixel floor variants during the art pass.
+
 ## Playable level: The Forum palace court
 
 See the [current level map](forum-map-v2.svg) and [`forum-level-v2.json`](forum-level-v2.json) for the layout. It follows the supplied palace composition: a broad emperor's court, mirrored gardens, four palace wings, a north processional entry, and a south gallery. The marked north, west, and east approaches converge on the central court. All regions are walkable in the logical map; statues, emperors, columns, furniture, hedges, and fountains will be renderer props or character sprites, not baked into navigation geometry.
