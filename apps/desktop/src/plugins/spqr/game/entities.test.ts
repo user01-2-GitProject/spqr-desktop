@@ -13,7 +13,9 @@ import {
   selectForumEntity,
   syncForumAgentRoster
 } from './entities'
+import { $forumSealedRooms, setForumRoomSealed } from './doors'
 import { FORUM_WORLD } from './model/forum'
+import { $forumNavigationMessage, $forumTaskRoom, resetForumGame } from './navigation'
 
 beforeEach(() => {
   window.localStorage.clear()
@@ -22,6 +24,8 @@ beforeEach(() => {
 
 afterEach(() => {
   resetForumEntities()
+  resetForumGame()
+  $forumSealedRooms.set([])
 })
 
 test('each enabled bridge bot gets a separate walkable Forum unit with a stable identity', () => {
@@ -129,4 +133,53 @@ test('room routes and keyboard movement update only the selected bot', () => {
   expect(moveForumEntity(selected.id, step)).toBe(true)
   expect($forumEntities.get().find(entity => entity.id === selected.id)?.position).not.toEqual(beforeManualMove)
   expect($forumEntities.get().find(entity => entity.id === other.id)?.position).toEqual(otherPosition)
+})
+
+test('a room seal blocks agent routing through its doorway', () => {
+  syncForumAgentRoster([{ slot: 'caesar', agentId: 'codex' }])
+  const entity = $forumEntities.get()[0]
+  const target = forumEntityDestination('basilica')
+  const otherTarget = forumEntityDestination('curia')
+
+  expect(entity).toBeTruthy()
+  expect(target).not.toBeNull()
+  expect(otherTarget).not.toBeNull()
+
+  if (!entity || !target || !otherTarget) {return}
+  expect(routeForumEntityTo(entity.id, otherTarget)).toBe(true)
+  expect(setForumRoomSealed('basilica', true)).toBe(true)
+  expect(routeForumEntityTo(entity.id, target)).toBe(false)
+  expect($forumEntities.get().find(item => item.id === entity.id)).toMatchObject({ route: [], destination: null })
+  expect(setForumRoomSealed('basilica', false)).toBe(true)
+  expect(routeForumEntityTo(entity.id, target)).toBe(true)
+})
+
+test('sealing a room during agent travel reroutes or stops before the closed seam', () => {
+  syncForumAgentRoster([{ slot: 'caesar', agentId: 'codex' }])
+  const entity = $forumEntities.get()[0]
+  const zoneId = FORUM_WORLD.zoneIdByDesignId.basilica
+  const seam = FORUM_WORLD.projection.doorSeams.find(([a, b]) =>
+    FORUM_WORLD.projection.zoneAt(a) === zoneId || FORUM_WORLD.projection.zoneAt(b) === zoneId
+  )
+
+  expect(entity).toBeTruthy()
+  expect(seam).toBeTruthy()
+
+  if (!entity || !seam || !zoneId) {return}
+  const [a, b] = seam
+  const aInside = FORUM_WORLD.projection.zoneAt(a) === zoneId
+  const outside = FORUM_WORLD.projection.localToWorld(aInside ? b : a)
+  const inside = FORUM_WORLD.projection.localToWorld(aInside ? a : b)
+  $forumEntities.set($forumEntities.get().map(item => item.id === entity.id
+    ? { ...item, position: outside, route: [inside], destination: inside }
+    : item))
+  expect(setForumRoomSealed('basilica', true)).toBe(true)
+  advanceForumEntity(entity.id)
+
+  const stopped = $forumEntities.get().find(item => item.id === entity.id)
+
+  expect(stopped?.position).toEqual(entity.position)
+  expect(stopped).toMatchObject({ route: [], destination: null })
+  expect($forumTaskRoom.get()).not.toBe('basilica')
+  expect($forumNavigationMessage.get()).toMatch(/room was sealed/i)
 })

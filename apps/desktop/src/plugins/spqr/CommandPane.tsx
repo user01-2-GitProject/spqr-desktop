@@ -4,13 +4,16 @@ import { host } from '@hermes/plugin-sdk'
 import { useStore } from '@nanostores/react'
 
 import { $forumActiveEntityId, $forumEntities, forumRoomIdAt, selectForumEntity } from './game/entities'
+import { $forumSealedRooms, canSealForumRoom, setForumRoomSealed } from './game/doors'
 import { FORUM_DESTINATIONS, FORUM_LOCATION_NAMES } from './game/model/forum'
-import { navigateToForumRoom } from './game/navigation'
+import { $forumCurrentRoom, navigateToForumRoom } from './game/navigation'
 
 /** The left SPQR pane is the game's room menu and character roster. */
 export function CommandPane() {
   const entities = useStore($forumEntities)
   const activeEntityId = useStore($forumActiveEntityId)
+  const sealedRooms = useStore($forumSealedRooms)
+  const soloRoom = useStore($forumCurrentRoom)
   const availableEntities = entities.filter(entity => entity.available)
   const activeEntity = availableEntities.find(entity => entity.id === activeEntityId)
   const currentRoom = activeEntity ? forumRoomIdAt(activeEntity.position) : null
@@ -51,21 +54,43 @@ export function CommandPane() {
       <section aria-label="Forum destinations" className="spqr-cmd-destinations">
         <h4>Forum</h4>
         <div className="spqr-cmd-scroll">
-          {FORUM_DESTINATIONS.map(room => (
-            <button
-              aria-current={room.id === currentRoom ? 'location' : undefined}
-              className="spqr-cmd-room"
-              data-current={room.id === currentRoom || undefined}
-              data-target={(activeEntity?.destination && forumRoomIdAt(activeEntity.destination) === room.id) || undefined}
-              key={room.id}
-              onClick={() => navigateToForumRoom(room.id)}
-              title={room.role}
-              type="button"
-            >
-              <span aria-hidden="true" className="spqr-cmd-room-marker">{room.id === currentRoom ? '●' : '○'}</span>
-              <span>{room.name}</span>
-            </button>
-          ))}
+          {FORUM_DESTINATIONS.map(room => {
+            const isSealed = sealedRooms.includes(room.id)
+            const occupied = availableEntities.length
+              ? availableEntities.some(entity => forumRoomIdAt(entity.position) === room.id)
+              : soloRoom === room.id
+            const canToggle = canSealForumRoom(room.id) && (isSealed || !occupied)
+
+            return (
+              <div className="spqr-cmd-room-row" data-sealed={isSealed || undefined} key={room.id}>
+                <button
+                  aria-label={room.name}
+                  aria-current={room.id === currentRoom ? 'location' : undefined}
+                  className="spqr-cmd-room"
+                  data-current={room.id === currentRoom || undefined}
+                  data-target={(activeEntity?.destination && forumRoomIdAt(activeEntity.destination) === room.id) || undefined}
+                  onClick={() => navigateToForumRoom(room.id)}
+                  title={room.role}
+                  type="button"
+                >
+                  <span aria-hidden="true" className="spqr-cmd-room-marker">{room.id === currentRoom ? '●' : '○'}</span>
+                  <span>{room.name}</span>
+                  {isSealed && <span className="spqr-cmd-room-sealed">Sealed</span>}
+                </button>
+                <button
+                  aria-label={`${isSealed ? 'Unseal' : !canSealForumRoom(room.id) ? 'Trunk' : occupied ? 'Occupied' : 'Seal'} ${room.name}`}
+                  aria-pressed={isSealed}
+                  className="spqr-cmd-room-toggle"
+                  disabled={!canToggle}
+                  onClick={() => setForumRoomSealed(room.id, !isSealed)}
+                  title={!canSealForumRoom(room.id) ? 'The Forum atrium stays open as the trunk room' : occupied && !isSealed ? 'Move every unit out before sealing this room' : `${isSealed ? 'Open' : 'Seal'} room airlock`}
+                  type="button"
+                >
+                  {isSealed ? 'Unseal' : !canSealForumRoom(room.id) ? 'Trunk' : occupied ? 'Occupied' : 'Seal'}
+                </button>
+              </div>
+            )
+          })}
         </div>
       </section>
     </nav>

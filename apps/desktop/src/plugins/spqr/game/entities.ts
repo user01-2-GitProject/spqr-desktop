@@ -1,7 +1,9 @@
 import { atom } from 'nanostores'
 
+import { forumSealedZoneIds } from './doors'
 import { FORUM_DESTINATIONS, FORUM_WORLD } from './model/forum'
 import type { TilePoint } from './model/station'
+import { $forumNavigationMessage, $forumTaskRoom } from './navigation'
 
 export type ForumAgent = { slot: string; agentId: string }
 export type ForumAgentJob = { slot: string; agent_id: string; task_id: string; created_at: number; state: string }
@@ -87,10 +89,28 @@ function loadSaved(): SavedEntities {
     }
 
     const ids = new Set(saved.entities.map(entity => entity.id))
+    const sealedZoneIds = forumSealedZoneIds()
 
     return {
       version: 1,
-      entities: saved.entities.map(entity => ({ ...entity, available: false })),
+      entities: saved.entities.map(entity => {
+        let previous = entity.position
+        const routeOpen = entity.route.every(point => {
+          const canStep = projection.canStep(
+            projection.worldToLocal(previous),
+            projection.worldToLocal(point),
+            sealedZoneIds
+          )
+
+          previous = point
+
+          return canStep
+        })
+
+        return routeOpen
+          ? { ...entity, available: false }
+          : { ...entity, available: false, route: [], destination: null }
+      }),
       activeEntityId: typeof saved.activeEntityId === 'string' && ids.has(saved.activeEntityId) ? saved.activeEntityId : null
     }
   } catch {
@@ -210,6 +230,7 @@ function updateEntity(id: string, update: (entity: ForumEntity) => ForumEntity):
 }
 
 function routeAvoidingOccupants(entity: ForumEntity, goal: TilePoint): TilePoint[] | null {
+  const sealedZoneIds = forumSealedZoneIds()
   const occupied = new Set($forumEntities.get()
     .filter(other => other.available && other.id !== entity.id)
     .map(other => `${projection.worldToLocal(other.position).x},${projection.worldToLocal(other.position).y}`))
@@ -233,7 +254,7 @@ function routeAvoidingOccupants(entity: ForumEntity, goal: TilePoint): TilePoint
     for (const step of steps) {
       const next = { x: here.x + step.x, y: here.y + step.y }
 
-      if (previous.has(key(next)) || occupied.has(key(next)) || !projection.canStep(here, next)) {continue}
+      if (previous.has(key(next)) || occupied.has(key(next)) || !projection.canStep(here, next, sealedZoneIds)) {continue}
       previous.set(key(next), here)
       queue.push(next)
     }
@@ -286,7 +307,11 @@ export function routeForumEntityTo(id: string, point: TilePoint): boolean {
     }
   }
 
-  if (!route) {return false}
+  if (!route) {
+    updateEntity(id, current => ({ ...current, route: [], destination: null }))
+
+    return false
+  }
   updateEntity(id, current => ({ ...current, route: route.slice(1), destination: route.at(-1) ?? destination }))
 
   return true
@@ -297,6 +322,21 @@ export function advanceForumEntity(id: string): void {
   const [next, ...route] = entity?.route ?? []
 
   if (!entity?.available || !next) {return}
+
+  const sealedZoneIds = forumSealedZoneIds()
+
+  if (!projection.canStep(projection.worldToLocal(entity.position), projection.worldToLocal(next), sealedZoneIds)) {
+    if (entity.destination && routeForumEntityTo(id, entity.destination)) {
+      $forumNavigationMessage.set(null)
+
+      return
+    }
+    updateEntity(id, current => ({ ...current, route: [], destination: null }))
+    $forumTaskRoom.set(forumRoomIdAt(entity.position))
+    $forumNavigationMessage.set('A room was sealed and the current route is blocked.')
+
+    return
+  }
 
   const occupied = $forumEntities.get().some(other => other.id !== id && other.available
     && other.position.x === next.x && other.position.y === next.y)
@@ -321,7 +361,7 @@ export function moveForumEntity(id: string, step: TilePoint): boolean {
   const occupied = $forumEntities.get().some(other => other.id !== id && other.available
     && other.position.x === projection.localToWorld(next).x && other.position.y === projection.localToWorld(next).y)
 
-  if (occupied || !projection.canStep(local, next)) {return false}
+  if (occupied || !projection.canStep(local, next, forumSealedZoneIds())) {return false}
   updateEntity(id, current => ({ ...current, position: projection.localToWorld(next), route: [], destination: null }))
 
   return true

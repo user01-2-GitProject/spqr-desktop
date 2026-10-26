@@ -1,5 +1,6 @@
 import { atom } from 'nanostores'
 
+import { forumSealedZoneIds } from './doors'
 import { FORUM_DESTINATIONS, FORUM_WORLD } from './model/forum'
 import type { TilePoint } from './model/station'
 
@@ -12,6 +13,7 @@ export interface ForumGameState {
 
 /** Shared between the SPQR left pane and the main viewer's separate React root. */
 export const $forumNavigationRequest = atom<ForumNavigationRequest | null>(null)
+export const $forumNavigationMessage = atom<string | null>(null)
 export const $forumCurrentRoom = atom<string | null>(null)
 export const $forumSelectedDestination = atom<string | null>(null)
 /** Room context selected for task dispatch, retained as the unit travels there. */
@@ -131,23 +133,29 @@ $forumGameState.listen(state => {
 $forumCurrentRoom.set(currentRoomFor($forumGameState.get().position))
 
 export function navigateToForumRoom(destinationId: string) {
+  $forumNavigationMessage.set(null)
   $forumNavigationRequest.set({ destinationId })
 }
 
 export function navigateToForumPoint(point: TilePoint) {
+  $forumNavigationMessage.set(null)
   $forumNavigationRequest.set({ point })
 }
 
 export function routeForumTo(point: TilePoint, destinationId: string | null = null): boolean {
   const state = $forumGameState.get()
-  const route = world.projection.findPath(state.position, point)
+  const route = world.projection.findPath(state.position, point, forumSealedZoneIds())
 
   if (!route) {
+    $forumGameState.set({ position: state.position, route: [], destination: null })
     $forumSelectedDestination.set(null)
+    $forumTaskRoom.set(currentRoomFor(state.position))
+    $forumNavigationMessage.set('No open route to that location. Check whether its room is sealed.')
 
     return false
   }
 
+  $forumNavigationMessage.set(null)
   $forumGameState.set({ position: state.position, route: route.slice(1), destination: point })
   $forumSelectedDestination.set(route.length > 1 ? destinationId : null)
 
@@ -159,6 +167,32 @@ export function advanceForumRoute(): void {
   const [next, ...remaining] = state.route
 
   if (!next) {
+    return
+  }
+
+  const sealedZoneIds = forumSealedZoneIds()
+  const canStep = world.projection.canStep(
+    world.projection.worldToLocal(state.position),
+    world.projection.worldToLocal(next),
+    sealedZoneIds
+  )
+
+  if (!canStep) {
+    const replacement = state.destination
+      ? world.projection.findPath(state.position, state.destination, sealedZoneIds)
+      : null
+
+    if (replacement?.length) {
+      $forumGameState.set({ ...state, route: replacement.slice(1) })
+
+      return
+    }
+
+    $forumGameState.set({ position: state.position, route: [], destination: null })
+    $forumSelectedDestination.set(null)
+    $forumTaskRoom.set(currentRoomFor(state.position))
+    $forumNavigationMessage.set('A room was sealed and the current route is blocked.')
+
     return
   }
 
@@ -174,13 +208,14 @@ export function moveForumOneTile(step: TilePoint): boolean {
   const local = world.projection.worldToLocal(state.position)
   const nextLocal = { x: local.x + step.x, y: local.y + step.y }
 
-  if (!world.projection.canStep(local, nextLocal)) {
+  if (!world.projection.canStep(local, nextLocal, forumSealedZoneIds())) {
     return false
   }
 
   $forumGameState.set({ position: world.projection.localToWorld(nextLocal), route: [], destination: null })
   $forumNavigationRequest.set(null)
   $forumSelectedDestination.set(null)
+  $forumNavigationMessage.set(null)
   $forumTaskRoom.set(currentRoomFor(world.projection.localToWorld(nextLocal)))
 
   return true
@@ -195,12 +230,14 @@ export function cancelForumRoute(): void {
 
   $forumNavigationRequest.set(null)
   $forumSelectedDestination.set(null)
+  $forumNavigationMessage.set(null)
   $forumTaskRoom.set(currentRoomFor(state.position))
 }
 
 export function resetForumGame(): void {
   $forumGameState.set(defaultState())
   $forumNavigationRequest.set(null)
+  $forumNavigationMessage.set(null)
   $forumSelectedDestination.set(null)
   $forumTaskRoom.set(null)
 }
