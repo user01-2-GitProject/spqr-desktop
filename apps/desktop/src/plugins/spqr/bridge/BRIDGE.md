@@ -78,3 +78,10 @@ primary `hermes-gateway.service` and `spqr-bridge.service` remained active. The 
 `hermes --profile caesar mcp test spqr-bridge` check returned `Connection closed`; the caesar
 profile registration is disabled and launches the standalone server command, so that path is not
 verified by the live Electron smoke. No Hermes profile configuration was changed.
+
+On 2026-10-27, disabled and stopped the duplicate `hermes-gateway-3a9860e6.service` after
+confirming it was inactive with `203/EXEC`, still enabled, and had 19,793 recorded restarts.
+The primary `hermes-gateway.service` and `spqr-bridge.service` remained active; the Bridge unit
+is enabled with `Restart=on-failure`. A final systemd snapshot showed the duplicate inactive and
+disabled with its restart counter reset, and both healthy units active. No provider job was started
+as part of this service cleanup.
