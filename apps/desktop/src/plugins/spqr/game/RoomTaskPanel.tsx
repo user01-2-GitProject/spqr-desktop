@@ -13,6 +13,7 @@ import {
 } from './entities'
 import { $forumWorld } from './model/forum-store'
 import { $forumCurrentRoom, $forumSelectedDestination, $forumTaskRoom } from './navigation'
+import { loadEmperor } from '../bridge/emperors'
 import { $forumRoomTeams, forumRoomTeamIncludes, replaceForumRoomTeams } from './room-policy'
 
 type BridgeApi = NonNullable<Window['hermesDesktop']['spqrBridge']>
@@ -227,7 +228,7 @@ export function RoomTaskPanel({ api = window.hermesDesktop?.spqrBridge }: { api?
         agent_id: agentId,
         task: task.trim(),
         workspace: workspace.trim(),
-        context: `SPQR game unit: ${slot}/${agentId}; location: ${roomName}`,
+        context: [`SPQR game unit: ${slot}/${agentId}; location: ${roomName}`, loadEmperor().voice].join('\n\n'),
         access: 'read_only'
       })
 

@@ -10,6 +10,7 @@ import { $forumNavigationRequest, $forumSelectedDestination, $forumTaskRoom, res
 import { ForumLevelView } from './ForumLevelView'
 import { RoomTaskPanel } from './RoomTaskPanel'
 import { $forumRoomTeams, resetForumRoomTeams, setForumRoomTeamMember } from './room-policy'
+import { loadEmperor, saveEmperor } from '../bridge/emperors'
 
 type BridgeApi = NonNullable<Window['hermesDesktop']['spqrBridge']>
 type StartInput = Parameters<BridgeApi['start']>[0]
@@ -21,6 +22,7 @@ afterEach(() => {
   resetForumEntities()
   resetForumRoomTeams()
   resetForumStation()
+  localStorage.removeItem('spqr-bridge:emperor:v1')
   vi.restoreAllMocks()
 })
 
@@ -51,6 +53,7 @@ function fakeApi(overrides: Partial<BridgeApi> = {}): BridgeApi {
 }
 
 test('Home dispatches only after explicit submit and keeps room tasks read-only', async () => {
+  saveEmperor('nero')
   setForumRoomTeamMember('atrium', { slot: 'caesar', agentId: 'codex' }, true)
   $forumSelectedDestination.set('basilica')
   const api = fakeApi()
@@ -71,7 +74,7 @@ test('Home dispatches only after explicit submit and keeps room tasks read-only'
     agent_id: 'codex',
     task: 'Inspect the room wiring.',
     workspace: '/spqr/workspaces/forum-task-01',
-    context: "SPQR game unit: caesar/codex; location: Emperor's Court",
+    context: [`SPQR game unit: caesar/codex; location: Emperor's Court`, loadEmperor().voice].join('\n\n'),
     access: 'read_only'
   }))
   expect(screen.getByLabelText('Agent result').textContent).toBe('Room reviewed.')
