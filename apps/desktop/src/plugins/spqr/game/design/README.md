@@ -39,6 +39,16 @@ This is a small SPQR-owned geometry slice that follows the relevant rules in Sta
 
 ## Forum capability contract before art
 
+### Delegator seat and emperor personas
+
+SPQR's delegator seat is a role that any registered compatible agent can fill. It is independent of
+Bridge runtime routing identifiers such as the lowercase Noodles profile/slot label `caesar` and the
+selected `(slot, agentId)` pair. The emperor choice is SPQR-native persona configuration: Caesar,
+Augustus, Marcus Aurelius, and other Roman emperors can each give the delegator a distinct voice and
+behavioral quirks. The current Bridge throne already exposes emperor choices and passes the selected
+voice as task context; extending that persona selection consistently to the Forum task dock remains
+an SPQR integration task. Never use a Noodles profile name to identify or constrain an SPQR persona.
+
 StarNet describes rooms as capability-scoped teams, corridors as authorized handoff lanes, and
 placed objects as capability grants. SPQR adopts room teams and explicit corridor handoffs as
 product semantics because Forum locations organize real agent work. A room team will allowlist
