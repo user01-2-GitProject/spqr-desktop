@@ -43,6 +43,9 @@ test('Home dispatches only after explicit submit and keeps room tasks read-only'
   await waitFor(() => expect(screen.getByRole('option', { name: 'caesar · codex' })).toBeTruthy())
   expect(api.start).not.toHaveBeenCalled()
 
+  const workspace = screen.getByRole('textbox', { name: 'Workspace directory' }) as HTMLInputElement
+  expect(workspace.value).toBe('/spqr/workspaces')
+  fireEvent.change(workspace, { target: { value: '/spqr/workspaces/forum-task-01' } })
   fireEvent.change(screen.getByRole('textbox', { name: 'Task for this room' }), { target: { value: 'Inspect the room wiring.' } })
   fireEvent.click(screen.getByRole('button', { name: 'Send read-only task' }))
 
@@ -50,7 +53,7 @@ test('Home dispatches only after explicit submit and keeps room tasks read-only'
     slot: 'caesar',
     agent_id: 'codex',
     task: 'Inspect the room wiring.',
-    workspace: '/spqr/workspaces',
+    workspace: '/spqr/workspaces/forum-task-01',
     context: "SPQR game unit: caesar/codex; location: Emperor's Court",
     access: 'read_only'
   }))

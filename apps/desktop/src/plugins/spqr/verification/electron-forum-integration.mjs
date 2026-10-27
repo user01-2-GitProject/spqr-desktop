@@ -1,6 +1,6 @@
 /**
  * Exercise the real Electron renderer and SPQR Forum in an isolated profile.
- * Uses loopback Hermes and Bridge fixtures; no real agent or provider is called.
+ * Uses loopback session-backend and SPQR Bridge fixtures; no real agent or provider is called.
  * Run from the repository root after `npm run build --workspace apps/desktop`.
  */
 import assert from 'node:assert/strict'
@@ -22,9 +22,11 @@ const userData = path.join(sandbox, 'user-data')
 const bridgeConfig = path.join(sandbox, 'bridge-config')
 const bridgeRepo = path.join(sandbox, 'bridge-repo')
 const bridgeLog = path.join(sandbox, 'bridge-calls.jsonl')
+const taskWorkspace = path.join(sandbox, 'workspaces', 'forum-task')
 fs.mkdirSync(path.join(home, '.hermes'), { recursive: true })
 fs.mkdirSync(userData, { recursive: true })
 fs.mkdirSync(bridgeConfig, { recursive: true })
+fs.mkdirSync(taskWorkspace, { recursive: true })
 fs.mkdirSync(path.join(sandbox, 'workspaces'), { recursive: true })
 const faults = []
 const config = { model: { default: 'fixture', provider: 'fixture' }, display: {}, agent: {} }
@@ -241,6 +243,7 @@ process.stdin.on('data', chunk => {
   await taskDock.getByRole('button', { name: 'Refresh', exact: true }).click()
   await taskDock.getByRole('option', { name: 'fixture · codex', exact: true }).waitFor({ state: 'attached' })
   await taskDock.getByRole('textbox', { name: 'Task for this room' }).fill('Inspect the Basilica route safely.')
+  await taskDock.getByRole('textbox', { name: 'Workspace directory' }).fill(taskWorkspace)
   await expect(taskDock.getByRole('button', { name: 'Send read-only task' })).toBeEnabled()
   await page.getByRole('button', { name: 'Basilica', exact: true }).click()
   await expect(status).toContainText('codex · Basilica', { timeout: 15000 })
@@ -256,7 +259,7 @@ process.stdin.on('data', chunk => {
   assert.equal(startedTask.args.access, 'read_only')
   assert.equal(startedTask.args.task, 'Inspect the Basilica route safely.')
   assert.match(startedTask.args.context, /location: Basilica/)
-  assert.equal(startedTask.args.workspace, path.join(sandbox, 'workspaces'))
+  assert.equal(startedTask.args.workspace, taskWorkspace)
   await page.reload()
   await page.getByRole('heading', { name: 'Home', exact: true }).waitFor({ timeout: 30000 })
   await page.getByRole('tab', { name: 'SPQR', exact: true }).click()

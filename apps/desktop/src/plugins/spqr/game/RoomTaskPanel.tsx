@@ -302,6 +302,17 @@ export function RoomTaskPanel({ api = window.hermesDesktop?.spqrBridge }: { api?
               : <option value="">No enabled agents</option>}
           </select>
         </label>
+        <label className="spqr-room-task-workspace">
+          <span>Workspace directory</span>
+          <input
+            aria-label="Workspace directory"
+            autoComplete="off"
+            onChange={event => setWorkspace(event.target.value)}
+            spellCheck={false}
+            value={workspace}
+          />
+          <small>The Bridge only accepts existing directories inside its configured allowed roots.</small>
+        </label>
         <label className="spqr-room-task-prompt">
           <span>Task for this room</span>
           <textarea

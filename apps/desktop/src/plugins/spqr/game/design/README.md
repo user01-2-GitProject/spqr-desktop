@@ -33,6 +33,19 @@ This is a small SPQR-owned geometry slice that follows the relevant rules in Sta
 - The palace map plans 4-tile minimum approach corridors and 4-tile entrance landings; preserve that clearance when props are added.
 - Room seals now close every crossing at a room boundary and block both navigation and keyboard movement; the Atrium stays open as the trunk. Rendered airlocks, columns, furniture, and garden fixtures remain a later art/prop pass.
 - The authored level loads through `game/model/forum.ts` and the reusable `game/model/station.ts` projection. `game/entities.ts` creates one persistent unit per enabled bridge agent, keyed by slot and agent ID; each unit owns a walkable position, route, destination, and current task state. Keyboard movement and room routing affect the selected unit and avoid occupied tiles. When station edits invalidate travel or block a unit, routes recover and units relocate to distinct walkable tiles.
-- Selecting a unit and submitting a room task sends that unit's `(slot, agentId)` identity, current room, and read-only access through the SPQR Bridge service. SPQR owns the Forum unit, world, and task presentation; the Bridge service currently runs and records the task. The room task dock follows tasks, supports cancellation, and restores results after reload. Task history remains separate from the Forum movement model.
+- Selecting a unit and submitting a room task sends that unit's `(slot, agentId)` identity, current room, chosen existing workspace, and read-only access through the SPQR Bridge service. The dock shows the path; the Bridge rejects paths outside its configured allowed roots. SPQR owns the Forum unit, world, and task presentation; the Bridge service currently runs and records the task. The room task dock follows tasks, supports cancellation, and restores results after reload. Task history remains separate from the Forum movement model.
 - `ForumEntityOverlay.tsx` is the art attachment point. It receives stable entity identity, map position, route, destination, selection, and task state through the game model; the current circles and route lines are temporary symbols. Replace that overlay with sprites without changing the authored level or movement rules.
 - The current projection handles room/corridor geometry, static doorway seams, dynamic room sealing, cardinal pathfinding, room-corner chamfer blocking, and authored prop footprints. Corridor chamfers remain traversable to preserve narrow connectors. Prop sprites, wall art, and the full renderer bake remain art work. Agent units are explicitly moved by the player; bridge tasks receive their destination context but do not autonomously control game movement.
+
+## Forum capability contract before art
+
+StarNet describes rooms as capability-scoped teams, corridors as authorized handoff lanes, and
+placed objects as capability grants. SPQR adopts room teams and explicit corridor handoffs as
+product semantics because Forum locations organize real agent work. A room team will allowlist
+full `(slot, agentId)` identities and set a maximum access level; moving a unit into a room alone
+will not authorize a task. Crossing a corridor remains navigation-only unless an explicit directed
+handoff rule authorizes the task transition.
+
+SPQR does not infer authority from a prop's presence or type. Props stay geometry and presentation
+until the Bridge has an explicit, auditable capability-grant operation for them. Today, room teams,
+handoff rules, and prop grants are not enforced; this contract is a pre-art implementation gate.

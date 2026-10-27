@@ -31,3 +31,16 @@ provider, and job state before acting; those facts change.
 Read the Library handoff and the relevant SPQR docs. Resolve the actual checkout, branch, worktree
 status, upstream relationship, local instructions, and service state. Preserve user changes. Use the
 existing pre-art roadmap and update the evidence in `apps/desktop/src/plugins/spqr/verification/`.
+
+## Forum progress (2026-10-27)
+
+- The Forum task dock shows its workspace directory. The Bridge checks that it exists and is inside
+  configured allowed roots. The Electron fixture now selects a dedicated child directory and
+  asserts that exact path was dispatched. The earlier approved live task used the broader default
+  root and does not verify this new child-directory flow; no second real-provider task has run.
+- SPQR's Forum policy decision: room teams allowlist full `(slot, agentId)` identities and cap
+  access; unit movement alone does not authorize tasks. Corridors remain navigation-only until an
+  explicit directed task-handoff rule exists. Props never grant authority by type or presence;
+  capability grants require an explicit auditable Bridge operation. These rules are not yet enforced.
+- A Forum Electron fixture initially found the map sizing and viewer footer covering editor controls.
+  The fix is in place and the fixture passes with ordinary pointer clicks.

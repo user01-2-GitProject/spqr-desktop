@@ -26,7 +26,9 @@ Emperor's Court; the result was restored after reload and the renderer reported 
 result was exactly `forum-live-pong`. The task requested no file reads or changes, and the Codex
 adapter's registered capability is read-only.
 
-The dock passed its configured default workspace, `/home/jimmy/Projects/SPQR/workspaces`, rather
-than the fresh subdirectory prepared by the acceptance harness. No files under that root changed
-during the 15-minute verification window. The current dock does not expose workspace selection;
-future live checks should address that before relying on a per-run workspace boundary.
+At the time of this live run, the dock silently passed its configured default workspace,
+`/home/jimmy/Projects/SPQR/workspaces`, rather than the fresh subdirectory prepared by the
+acceptance harness. No files under that root changed during the 15-minute verification window.
+The dock now exposes the workspace directory, and the fixture verifies dispatch to a dedicated
+child directory inside the configured root. A follow-up live run is still needed to verify that
+exact child-directory flow against the running Bridge daemon.

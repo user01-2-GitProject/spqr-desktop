@@ -149,7 +149,7 @@
 .spqr-game-level-map {
   display: block;
   width: 100%;
-  height: 100%;
+  height: auto;
   min-height: 0;
   flex: 1;
   border: 1px solid rgb(228 206 161 / 38%);
@@ -283,7 +283,8 @@
   right: 1.5rem;
   bottom: 1.375rem;
   left: 1.5rem;
-  z-index: 3;
+  z-index: 0;
+  pointer-events: none;
   display: flex;
   justify-content: space-between;
   color: color-mix(in srgb, var(--spqr-home-gold) 72%, var(--ui-text-tertiary));
@@ -344,6 +345,7 @@
 }
 
 .spqr-room-task-controls select,
+.spqr-room-task-controls input,
 .spqr-room-task-controls textarea {
   width: 100%;
   min-width: 0;
@@ -362,6 +364,19 @@
 
 .spqr-room-task-prompt {
   grid-column: 1 / -1;
+}
+
+.spqr-room-task-workspace {
+  grid-column: 1 / -1;
+}
+
+.spqr-room-task-workspace input {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace !important;
+}
+
+.spqr-room-task-workspace small {
+  color: var(--ui-text-tertiary);
+  font-size: 0.65rem;
 }
 
 .spqr-room-task-controls button {
