@@ -58,5 +58,6 @@ mode and returned `forum-pong-1793133021408` from the temporary workspace
 code 0, asserted there were no renderer faults, removed the child workspace, and left the separate
 Noodles gateway and SPQR Bridge service unchanged. The session backend remained a loopback fixture;
 the real SPQR Bridge daemon and Codex adapter handled the task. This verifies one provider path through
-the current native Forum route. It does not prove general provider health, SPQR session-store
-persistence, or OS-level read-only confinement.
+the current native Forum route. The Codex adapter's command uses its native `--sandbox read-only`
+mode, as confirmed by the Bridge argv contract test. This does not prove general provider health or
+equivalent confinement for other adapters, and it does not verify SPQR session-store persistence.
