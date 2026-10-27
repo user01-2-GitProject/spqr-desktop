@@ -282,7 +282,7 @@ process.stdin.on('data', chunk => {
     assert.ok(state === 'succeeded' || state === 'completed', `live task ended ${state}`)
     assert.ok((result || '').includes('forum-pong-'), `unexpected live result: ${JSON.stringify(result)}`)
     assert.deepEqual(faults, [])
-    console.log(`LIVE PASS: ${from} -> ${agent}, room ${roomName}, read_only, workspace ${taskWorkspace}, result ${JSON.stringify(result)}`)
+    console.log(`LIVE PASS: slot/profile=${from}, agent=${agent}, room ${roomName}, read_only, workspace ${taskWorkspace}, result ${JSON.stringify(result)}`)
   }
 
   if (liveBridge) {

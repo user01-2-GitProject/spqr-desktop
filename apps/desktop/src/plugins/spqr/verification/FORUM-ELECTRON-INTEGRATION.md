@@ -52,9 +52,10 @@ main-process Forum room check; see the native-route acceptance below for the upd
 The current built SPQR app completed one live Forum task after the native main-process route accepted
 the explicitly selected `(caesar, codex)` member for Emperor's Court. Here lowercase `caesar` is the
 Noodles runtime profile/Bridge slot label used for routing, not SPQR's native Caesar emperor persona.
-The SPQR delegator seat can be assigned to any registered compatible agent. The task ran in `read_only`
-mode and returned `forum-pong-1793133021408` from the temporary workspace
-`/home/jimmy/Projects/SPQR/workspaces/.forum-live-3601012-1793133018908`. The harness exited with
+The SPQR delegator seat can be assigned to any registered compatible agent. The updated task included
+the selected emperor voice; this fresh test home used the default Augustus persona. It ran in
+`read_only` mode and returned `forum-pong-1793135584973` from the temporary workspace
+`/home/jimmy/Projects/SPQR/workspaces/.forum-live-3661725-1793135582441`. The harness exited with
 code 0, asserted there were no renderer faults, removed the child workspace, and left the separate
 Noodles gateway and SPQR Bridge service unchanged. The session backend remained a loopback fixture;
 the real SPQR Bridge daemon and Codex adapter handled the task. This verifies one provider path through
