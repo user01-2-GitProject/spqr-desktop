@@ -50,7 +50,9 @@ main-process Forum room check; see the native-route acceptance below for the upd
 ## Native Forum route acceptance (2026-10-27)
 
 The current built SPQR app completed one live Forum task after the native main-process route accepted
-the explicitly selected `(caesar, codex)` member for Emperor's Court. The task ran in `read_only`
+the explicitly selected `(caesar, codex)` member for Emperor's Court. Here `caesar` is the profile/slot
+label assigned to SPQR's delegator seat for this test; the seat is open to any registered compatible
+agent and does not require a Caesar identity. The task ran in `read_only`
 mode and returned `forum-pong-1793133021408` from the temporary workspace
 `/home/jimmy/Projects/SPQR/workspaces/.forum-live-3601012-1793133018908`. The harness exited with
 code 0, asserted there were no renderer faults, removed the child workspace, and left the separate
