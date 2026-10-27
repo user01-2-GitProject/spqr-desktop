@@ -35,12 +35,18 @@ existing pre-art roadmap and update the evidence in `apps/desktop/src/plugins/sp
 ## Forum progress (2026-10-27)
 
 - The Forum task dock shows its workspace directory. The Bridge checks that it exists and is inside
-  configured allowed roots. The Electron fixture now selects a dedicated child directory and
-  asserts that exact path was dispatched. The earlier approved live task used the broader default
-  root and does not verify this new child-directory flow; no second real-provider task has run.
-- SPQR's Forum policy decision: room teams allowlist full `(slot, agentId)` identities and cap
-  access; unit movement alone does not authorize tasks. Corridors remain navigation-only until an
-  explicit directed task-handoff rule exists. Props never grant authority by type or presence;
-  capability grants require an explicit auditable Bridge operation. These rules are not yet enforced.
+  configured allowed roots. Both the Electron fixture and the 2026-10-27 live acceptance select a
+  dedicated child directory; the live harness removed its child after the task completed.
+- SPQR's Forum policy: room teams allowlist full `(slot, agentId)` identities and cap access;
+  unit movement alone does not authorize tasks. The Room Task dock now stores per-room membership,
+  denies dispatch until an identity is explicitly assigned, and only offers `read_only`. This is
+  an SPQR UI gate, not Bridge-side authorization or adapter confinement. Corridors remain
+  navigation-only until an explicit directed task-handoff rule exists. Props never grant authority
+  by type or presence; capability grants require an explicit auditable Bridge operation.
+- Live Forum acceptance now passed one `caesar → codex` task through the real SPQR Bridge from the
+  Forum task dock. Job `t_faa7dc01b5772dd9` returned `forum-pong-1793130216122` in a fresh child
+  workspace, which the harness removed. The loopback session backend remained a fixture. This proves
+  one successful path only; it does not prove general provider health, OS-enforced read-only mode,
+  or SPQR's standalone-app lifecycle.
 - A Forum Electron fixture initially found the map sizing and viewer footer covering editor controls.
   The fix is in place and the fixture passes with ordinary pointer clicks.

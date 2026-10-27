@@ -11,6 +11,7 @@ import {
   resetForumEntities,
   routeForumEntityTo,
   selectForumEntity,
+  syncForumAgentJobs,
   syncForumAgentRoster
 } from './entities'
 import { $forumSealedRooms, setForumRoomSealed } from './doors'
@@ -71,6 +72,35 @@ test('disabled bots keep saved progress but leave the playable roster', () => {
   expect($forumActiveEntityId.get()).toBe(claude.id)
   selectForumEntity(codex.id)
   expect($forumActiveEntityId.get()).toBe(claude.id)
+})
+
+test('one provider failure stays on its own Forum unit and does not disable another agent', () => {
+  syncForumAgentRoster([
+    { slot: 'caesar', agentId: 'codex' },
+    { slot: 'caesar', agentId: 'omp' }
+  ])
+  syncForumAgentJobs([{
+    slot: 'caesar',
+    agent_id: 'codex',
+    task_id: 'failed-codex-task',
+    created_at: 10,
+    state: 'failed'
+  }])
+
+  const [codex, omp] = $forumEntities.get()
+
+  expect(codex).toMatchObject({ available: true, taskId: 'failed-codex-task', taskState: 'failed' })
+  expect(omp).toMatchObject({ available: true, taskId: null, taskState: null })
+
+  syncForumAgentRoster([
+    { slot: 'caesar', agentId: 'codex' },
+    { slot: 'caesar', agentId: 'omp' }
+  ])
+
+  expect($forumEntities.get().map(entity => ({ id: entity.id, available: entity.available }))).toEqual([
+    { id: codex?.id, available: true },
+    { id: omp?.id, available: true }
+  ])
 })
 
 test('a bot position and in-progress route restore from saved game state', async () => {

@@ -13,6 +13,7 @@ import {
 } from './entities'
 import { $forumWorld } from './model/forum-store'
 import { $forumCurrentRoom, $forumSelectedDestination, $forumTaskRoom } from './navigation'
+import { $forumRoomTeams, forumRoomTeamIncludes, setForumRoomTeamMember } from './room-policy'
 
 type BridgeApi = NonNullable<Window['hermesDesktop']['spqrBridge']>
 type BridgeAgent = Awaited<ReturnType<BridgeApi['agents']>>['agents'][number]
@@ -21,6 +22,7 @@ type BridgeTask = Awaited<ReturnType<BridgeApi['start']>>
 type StoredJob = Awaited<ReturnType<BridgeApi['jobs']>>[number]
 
 const POLL_MS = 4000
+const EMPTY_ROOM_TEAM: [] = []
 
 function errorMessage(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error)
@@ -36,6 +38,7 @@ export function RoomTaskPanel({ api = window.hermesDesktop?.spqrBridge }: { api?
   const fallbackDestination = useStore($forumSelectedDestination)
   const taskRoom = useStore($forumTaskRoom)
   const forumWorld = useStore($forumWorld)
+  const roomTeams = useStore($forumRoomTeams)
   const activeEntity = entities.find(entity => entity.id === activeEntityId && entity.available)
   const activeEntitySlot = activeEntity?.slot
   const activeEntityAgentId = activeEntity?.agentId
@@ -46,6 +49,7 @@ export function RoomTaskPanel({ api = window.hermesDesktop?.spqrBridge }: { api?
 
   const roomZoneId = roomId ? forumWorld.zoneIdByDesignId[roomId] : undefined
   const roomName = roomId ? forumWorld.presentationByZone[roomZoneId ?? '']?.name ?? roomId : 'Forum'
+  const roomTeam = roomId ? roomTeams[roomId] ?? EMPTY_ROOM_TEAM : EMPTY_ROOM_TEAM
   const [status, setStatus] = useState<BridgeStatus | null>(null)
   const [slot, setSlot] = useState('')
   const [agents, setAgents] = useState<BridgeAgent[]>([])
@@ -100,13 +104,12 @@ export function RoomTaskPanel({ api = window.hermesDesktop?.spqrBridge }: { api?
       setAgents(next)
       const preferredAgent = selectedAgentId.current
 
-      const selected = next.some(agent => agent.id === preferredAgent && agent.enabled)
+      const teamAgents = next.filter(agent => agent.enabled && forumRoomTeamIncludes(roomId, { slot, agentId: agent.id }))
+      const selected = teamAgents.some(agent => agent.id === preferredAgent)
         ? preferredAgent
-        : next.find(agent => agent.enabled)?.id ?? ''
+        : teamAgents[0]?.id ?? ''
 
       setAgentId(selected)
-
-      if (selected) {selectForumEntity(forumEntityId({ slot, agentId: selected }))}
       setError('')
     }).catch(e => {
       if (!stopped) {
@@ -117,7 +120,7 @@ export function RoomTaskPanel({ api = window.hermesDesktop?.spqrBridge }: { api?
     })
 
     return () => { stopped = true }
-  }, [api, slot, status?.daemonRunning, status?.scriptFound])
+  }, [api, roomId, roomTeam, slot, status?.daemonRunning, status?.scriptFound])
 
   useEffect(() => {
     if (!status) {return}
@@ -191,7 +194,7 @@ export function RoomTaskPanel({ api = window.hermesDesktop?.spqrBridge }: { api?
   }, [api, job?.slot, job?.task_id, job?.terminal])
 
   const submit = async () => {
-    if (!api || !slot || !agentId || !workspace.trim() || !task.trim()) {return}
+    if (!api || !roomId || !slot || !agentId || !forumRoomTeamIncludes(roomId, { slot, agentId }) || !workspace.trim() || !task.trim()) {return}
     setBusy(true)
     setError('')
     setView(null)
@@ -231,7 +234,8 @@ export function RoomTaskPanel({ api = window.hermesDesktop?.spqrBridge }: { api?
     }
   }
 
-  const availableAgents = agents.filter(agent => agent.enabled)
+  const availableAgents = agents.filter(agent => agent.enabled && forumRoomTeamIncludes(roomId, { slot, agentId: agent.id }))
+  const teamEntities = entities.filter(entity => entity.available).sort((a, b) => a.slot.localeCompare(b.slot) || a.agentId.localeCompare(b.agentId))
   const ready = Boolean(status?.daemonRunning && status.scriptFound)
 
   const selectJob = async (selected: StoredJob) => {
@@ -295,13 +299,39 @@ export function RoomTaskPanel({ api = window.hermesDesktop?.spqrBridge }: { api?
           <span>Agent</span>
           <select aria-label="Agent" disabled={!ready || !availableAgents.length} onChange={event => {
             setAgentId(event.target.value)
-            selectForumEntity(forumEntityId({ slot, agentId: event.target.value }))
           }} value={agentId}>
             {availableAgents.length
               ? availableAgents.map(agent => <option key={agent.id} value={agent.id}>{slot} · {agent.id}</option>)
-              : <option value="">No enabled agents</option>}
+              : <option value="">No room team members in this slot</option>}
           </select>
         </label>
+        <fieldset className="spqr-room-task-team">
+          <legend>Room team · read-only ceiling</legend>
+          {!roomId && <span className="spqr-room-task-muted">Choose a room before assigning its team.</span>}
+          {roomId && !teamEntities.length && <span className="spqr-room-task-muted">No enabled Forum units are available to assign.</span>}
+          {teamEntities.map(entity => {
+            const allowed = roomTeam.some(member => member.slot === entity.slot && member.agentId === entity.agentId)
+
+            return <label key={entity.id}>
+              <input
+                aria-label={`${allowed ? 'Remove from' : 'Add to'} ${roomName} team: ${entity.slot} · ${entity.agentId}`}
+                checked={allowed}
+                onChange={event => {
+                  if (!roomId) {return}
+                  setForumRoomTeamMember(roomId, entity, event.target.checked)
+                  if (event.target.checked) {
+                    setSlot(entity.slot)
+                    setAgentId(entity.agentId)
+                  } else if (slot === entity.slot && agentId === entity.agentId) {
+                    setAgentId('')
+                  }
+                }}
+                type="checkbox"
+              />
+              <span>{entity.slot} · {entity.agentId}</span>
+            </label>
+          })}
+        </fieldset>
         <label className="spqr-room-task-workspace">
           <span>Workspace directory</span>
           <input
@@ -323,7 +353,7 @@ export function RoomTaskPanel({ api = window.hermesDesktop?.spqrBridge }: { api?
             value={task}
           />
         </label>
-        <button disabled={!ready || !agentId || !workspace.trim() || !task.trim() || busy || cancelling} onClick={() => void submit()} type="button">
+        <button disabled={!ready || !roomId || !agentId || !forumRoomTeamIncludes(roomId, { slot, agentId }) || !workspace.trim() || !task.trim() || busy || cancelling} onClick={() => void submit()} type="button">
           {busy ? 'Starting…' : 'Send read-only task'}
         </button>
         {job && !job.terminal && <button disabled={busy || cancelling} onClick={() => void cancelCurrentJob()} type="button">{cancelling ? 'Cancelling…' : 'Cancel task'}</button>}

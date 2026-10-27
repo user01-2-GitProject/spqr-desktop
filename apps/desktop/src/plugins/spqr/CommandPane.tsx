@@ -53,10 +53,10 @@ export function CommandPane() {
         <button
           className="spqr-cmd-conversations"
           onClick={() => host.revealPane('hermes-bots:pane')}
-          title="Choose a Hermes one-to-one bot chat or group room"
+          title="Choose a Noodles agent chat or group room"
           type="button"
         >
-          Hermes conversations
+          Noodles conversations
         </button>
       </section>
 

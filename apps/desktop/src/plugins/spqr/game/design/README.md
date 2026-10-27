@@ -47,5 +47,10 @@ will not authorize a task. Crossing a corridor remains navigation-only unless an
 handoff rule authorizes the task transition.
 
 SPQR does not infer authority from a prop's presence or type. Props stay geometry and presentation
-until the Bridge has an explicit, auditable capability-grant operation for them. Today, room teams,
-handoff rules, and prop grants are not enforced; this contract is a pre-art implementation gate.
+until the Bridge has an explicit, auditable capability-grant operation for them. Room teams are
+persisted separately from station geometry, start empty, and gate which enabled `(slot, agentId)`
+identities the Forum task dock can dispatch for the current room. The task dock's only offered
+access is `read_only`, so that is the current room ceiling. This is an SPQR UI policy gate; it does
+not replace Bridge-side authorization or adapter confinement. Corridor handoffs and prop grants
+remain unimplemented, and room policy still needs a trusted-runtime acceptance gate before it can
+be treated as a security boundary.

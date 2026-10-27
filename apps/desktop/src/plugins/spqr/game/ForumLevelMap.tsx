@@ -18,7 +18,7 @@ export function ForumLevelMap() {
 
   return (
     <svg
-      aria-label="Live Forum overview with rooms, current route, and Hermes location"
+      aria-label="Live Forum overview with rooms, current route, and active unit location"
       className="spqr-forum-map-svg"
       role="img"
       viewBox={`0 0 ${cols} ${rows}`}

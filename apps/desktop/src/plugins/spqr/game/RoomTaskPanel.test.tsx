@@ -9,6 +9,7 @@ import { $forumStation, $forumWorld, resetForumStation } from './model/forum-sto
 import { $forumNavigationRequest, $forumSelectedDestination, $forumTaskRoom, resetForumGame } from './navigation'
 import { ForumLevelView } from './ForumLevelView'
 import { RoomTaskPanel } from './RoomTaskPanel'
+import { resetForumRoomTeams, setForumRoomTeamMember } from './room-policy'
 
 type BridgeApi = NonNullable<Window['hermesDesktop']['spqrBridge']>
 type StartInput = Parameters<BridgeApi['start']>[0]
@@ -18,6 +19,7 @@ afterEach(() => {
   cleanup()
   resetForumGame()
   resetForumEntities()
+  resetForumRoomTeams()
   resetForumStation()
   vi.restoreAllMocks()
 })
@@ -36,6 +38,7 @@ function fakeApi(overrides: Partial<BridgeApi> = {}): BridgeApi {
 }
 
 test('Home dispatches only after explicit submit and keeps room tasks read-only', async () => {
+  setForumRoomTeamMember('atrium', { slot: 'caesar', agentId: 'codex' }, true)
   $forumSelectedDestination.set('basilica')
   const api = fakeApi()
   render(<RoomTaskPanel api={api} />)
@@ -61,6 +64,7 @@ test('Home dispatches only after explicit submit and keeps room tasks read-only'
 })
 
 test('a running room task can be cancelled and its terminal status is retained', async () => {
+  setForumRoomTeamMember('atrium', { slot: 'caesar', agentId: 'codex' }, true)
   let resolvePoll: (value: TaskView) => void = () => {}
   const api = fakeApi({
     start: vi.fn(async input => ({ task_id: 'task-running', agent_id: input.agent_id, state: 'running', terminal: false })),
@@ -103,6 +107,25 @@ test('the task dock stays disabled when the bridge is offline', async () => {
   expect((screen.getByRole('button', { name: 'Send read-only task' }) as HTMLButtonElement).disabled).toBe(true)
 })
 
+test('room tasks are denied until the selected identity is explicitly added to the room team', async () => {
+  const api = fakeApi()
+  render(<RoomTaskPanel api={api} />)
+
+  await waitFor(() => expect(screen.getByText('No room team members in this slot')).toBeTruthy())
+  const submit = screen.getByRole('button', { name: 'Send read-only task' }) as HTMLButtonElement
+  fireEvent.change(screen.getByRole('textbox', { name: 'Workspace directory' }), { target: { value: '/spqr/workspaces/room-policy' } })
+  fireEvent.change(screen.getByRole('textbox', { name: 'Task for this room' }), { target: { value: 'Review the room team policy.' } })
+  expect(submit.disabled).toBe(true)
+  expect(api.start).not.toHaveBeenCalled()
+
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'Add to Emperor\'s Court team: caesar · codex' }))
+  await waitFor(() => expect(screen.getByRole('option', { name: 'caesar · codex' })).toBeTruthy())
+  await waitFor(() => expect(submit.disabled).toBe(false))
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Remove from Emperor\'s Court team: caesar · codex' }))
+  await waitFor(() => expect(submit.disabled).toBe(true))
+  expect(api.start).not.toHaveBeenCalled()
+})
+
 test('the task dock follows the selected unit after its route is interrupted', async () => {
   syncForumAgentRoster([{ slot: 'caesar', agentId: 'codex' }])
   const entity = $forumEntities.get()[0]
@@ -138,11 +161,12 @@ test('the task dock follows the selected unit after its route is interrupted', a
   expect(screen.getByText(FORUM_LOCATION_NAMES[roomId])).toBeTruthy()
 })
 
-test('room task dock does not duplicate the Hermes conversations entry in the game menu', async () => {
+test('room task dock does not duplicate the Noodles conversations entry in the game menu', async () => {
+  setForumRoomTeamMember('atrium', { slot: 'caesar', agentId: 'codex' }, true)
   render(<RoomTaskPanel api={fakeApi()} />)
 
   await screen.findByRole('option', { name: 'caesar · codex' })
-  expect(screen.queryByRole('button', { name: 'Hermes conversations' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Noodles conversations' })).toBeNull()
 })
 
 test('the layout editor saves a prop move and exposes undo', () => {

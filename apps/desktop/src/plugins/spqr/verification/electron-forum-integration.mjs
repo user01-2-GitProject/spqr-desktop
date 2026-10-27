@@ -1,7 +1,8 @@
 /**
  * Exercise the real Electron renderer and SPQR Forum in an isolated profile.
- * Uses loopback session-backend and SPQR Bridge fixtures; no real agent or provider is called.
- * Run from the repository root after `npm run build --workspace apps/desktop`.
+ * Defaults to loopback session-backend and SPQR Bridge fixtures. SPQR_FORUM_LIVE=1 opts into one
+ * real read-only Bridge task after explicit room-team assignment. Run from the repo root after
+ * `npm run build --workspace apps/desktop`.
  */
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -16,18 +17,23 @@ import { WebSocketServer } from 'ws'
 const here = path.dirname(fileURLToPath(import.meta.url))
 const desktop = path.resolve(here, '../../../..')
 const require = createRequire(path.join(desktop, 'package.json'))
+const liveBridge = process.env.SPQR_FORUM_LIVE === '1'
 const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'spqr-forum-electron-'))
 const home = path.join(sandbox, 'home')
 const userData = path.join(sandbox, 'user-data')
-const bridgeConfig = path.join(sandbox, 'bridge-config')
-const bridgeRepo = path.join(sandbox, 'bridge-repo')
+const bridgeConfig = liveBridge ? path.join(os.homedir(), '.config', 'spqr') : path.join(sandbox, 'bridge-config')
+const bridgeRepo = liveBridge ? (process.env.SPQR_REPO || path.join(os.homedir(), 'Projects', 'SPQR', 'bridge')) : path.join(sandbox, 'bridge-repo')
 const bridgeLog = path.join(sandbox, 'bridge-calls.jsonl')
-const taskWorkspace = path.join(sandbox, 'workspaces', 'forum-task')
+const taskWorkspace = liveBridge
+  ? path.join(os.homedir(), 'Projects', 'SPQR', 'workspaces', `.forum-live-${process.pid}-${Date.now()}`)
+  : path.join(sandbox, 'workspaces', 'forum-task')
 fs.mkdirSync(path.join(home, '.hermes'), { recursive: true })
 fs.mkdirSync(userData, { recursive: true })
 fs.mkdirSync(bridgeConfig, { recursive: true })
-fs.mkdirSync(taskWorkspace, { recursive: true })
-fs.mkdirSync(path.join(sandbox, 'workspaces'), { recursive: true })
+if (!liveBridge) {
+  fs.mkdirSync(taskWorkspace, { recursive: true })
+  fs.mkdirSync(path.join(sandbox, 'workspaces'), { recursive: true })
+}
 const faults = []
 const config = { model: { default: 'fixture', provider: 'fixture' }, display: {}, agent: {} }
 
@@ -125,70 +131,74 @@ try {
   await expect(page.getByRole('region', { name: 'Room task dock' })).toBeVisible()
 
   const status = page.locator('.spqr-game-level-status').first()
-  await page.getByRole('button', { name: 'Basilica', exact: true }).click()
-  await expect(status).toContainText('LOCAL PREVIEW · Basilica', { timeout: 15000 })
-  await expect(page.getByRole('button', { name: 'Occupied Basilica' })).toBeDisabled()
+  if (!liveBridge) {
+    await page.getByRole('button', { name: 'Basilica', exact: true }).click()
+    await expect(status).toContainText('LOCAL PREVIEW · Basilica', { timeout: 15000 })
+    await expect(page.getByRole('button', { name: 'Occupied Basilica' })).toBeDisabled()
 
-  await page.getByRole('button', { name: "Emperor's Court", exact: true }).click()
-  await expect(status).toContainText("LOCAL PREVIEW · Emperor's Court", { timeout: 15000 })
-  await page.getByRole('button', { name: 'Seal Basilica' }).click()
-  await expect(page.getByRole('button', { name: 'Unseal Basilica' })).toHaveAttribute('aria-pressed', 'true')
-  await page.getByRole('button', { name: 'Basilica', exact: true }).click()
-  await expect(status).toContainText(/No open route to that location/)
-  await page.getByRole('button', { name: 'Unseal Basilica' }).click()
+    await page.getByRole('button', { name: "Emperor's Court", exact: true }).click()
+    await expect(status).toContainText("LOCAL PREVIEW · Emperor's Court", { timeout: 15000 })
+    await page.getByRole('button', { name: 'Seal Basilica' }).click()
+    await expect(page.getByRole('button', { name: 'Unseal Basilica' })).toHaveAttribute('aria-pressed', 'true')
+    await page.getByRole('button', { name: 'Basilica', exact: true }).click()
+    await expect(status).toContainText(/No open route to that location/)
+    await page.getByRole('button', { name: 'Unseal Basilica' }).click()
 
-  await page.getByText('Edit Forum layout', { exact: true }).click()
-  await page.getByRole('button', { name: 'Add prop' }).click()
-  await expect.poll(() => page.evaluate(() => {
-    const saved = JSON.parse(localStorage.getItem('spqr.station.forum') ?? 'null')
+    await page.getByText('Edit Forum layout', { exact: true }).click()
+    await page.getByRole('button', { name: 'Add prop' }).click()
+    await expect.poll(() => page.evaluate(() => {
+      const saved = JSON.parse(localStorage.getItem('spqr.station.forum') ?? 'null')
 
-    return saved?.present?.props?.some(prop => prop.id === 'forum-prop-1') ?? false
-  })).toBe(true)
-  await page.getByRole('button', { name: 'Increase prop width' }).click()
-  await page.getByRole('button', { name: 'Undo' }).click()
-  await page.getByRole('button', { name: 'Redo' }).click()
+      return saved?.present?.props?.some(prop => prop.id === 'forum-prop-1') ?? false
+    })).toBe(true)
+    await page.getByRole('button', { name: 'Increase prop width' }).click()
+    await page.getByRole('button', { name: 'Undo' }).click()
+    await page.getByRole('button', { name: 'Redo' }).click()
 
-  await page.getByRole('button', { name: 'Add room', exact: true }).click()
-  const addedRoom = await page.evaluate(() => {
-    const saved = JSON.parse(localStorage.getItem('spqr.station.forum') ?? 'null')
-    const station = saved?.present
-    const id = station?.order?.at(-1)
+    await page.getByRole('button', { name: 'Add room', exact: true }).click()
+    const addedRoom = await page.evaluate(() => {
+      const saved = JSON.parse(localStorage.getItem('spqr.station.forum') ?? 'null')
+      const station = saved?.present
+      const id = station?.order?.at(-1)
 
-    return id ? { id, name: station.rooms[id]?.name } : null
-  })
-  assert.ok(addedRoom?.name)
-  await expect(page.getByRole('navigation', { name: 'Game menu' }).getByRole('button', { name: addedRoom.name, exact: true })).toBeVisible()
-  await page.getByRole('navigation', { name: 'Game menu' }).getByRole('button', { name: addedRoom.name, exact: true }).click()
-  await expect(status).toContainText(`LOCAL PREVIEW · ${addedRoom.name}`, { timeout: 15000 })
-  await page.getByRole('button', { name: "Emperor's Court", exact: true }).click()
-  await expect(status).toContainText("LOCAL PREVIEW · Emperor's Court", { timeout: 15000 })
-  await page.getByRole('button', { name: `Seal ${addedRoom.name}`, exact: true }).click()
-  await expect(page.getByRole('button', { name: `Unseal ${addedRoom.name}`, exact: true })).toHaveAttribute('aria-pressed', 'true')
-  await page.getByRole('button', { name: `Unseal ${addedRoom.name}`, exact: true }).click()
+      return id ? { id, name: station.rooms[id]?.name } : null
+    })
+    assert.ok(addedRoom?.name)
+    await expect(page.getByRole('navigation', { name: 'Game menu' }).getByRole('button', { name: addedRoom.name, exact: true })).toBeVisible()
+    await page.getByRole('navigation', { name: 'Game menu' }).getByRole('button', { name: addedRoom.name, exact: true }).click()
+    await expect(status).toContainText(`LOCAL PREVIEW · ${addedRoom.name}`, { timeout: 15000 })
+    await page.getByRole('button', { name: "Emperor's Court", exact: true }).click()
+    await expect(status).toContainText("LOCAL PREVIEW · Emperor's Court", { timeout: 15000 })
+    await page.getByRole('button', { name: `Seal ${addedRoom.name}`, exact: true }).click()
+    await expect(page.getByRole('button', { name: `Unseal ${addedRoom.name}`, exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await page.getByRole('button', { name: `Unseal ${addedRoom.name}`, exact: true }).click()
 
-  const persistedBeforeReload = await page.evaluate(() => ({
-    station: localStorage.getItem('spqr.station.forum'),
-    game: localStorage.getItem('spqr.game.forum-v2'),
-    seals: localStorage.getItem('spqr.game.forum-seals-v1')
-  }))
-  assert.ok(persistedBeforeReload.station)
-  assert.ok(persistedBeforeReload.game)
-  assert.ok(persistedBeforeReload.seals)
+    const persistedBeforeReload = await page.evaluate(() => ({
+      station: localStorage.getItem('spqr.station.forum'),
+      game: localStorage.getItem('spqr.game.forum-v2'),
+      seals: localStorage.getItem('spqr.game.forum-seals-v1')
+    }))
+    assert.ok(persistedBeforeReload.station)
+    assert.ok(persistedBeforeReload.game)
+    assert.ok(persistedBeforeReload.seals)
 
-  await page.reload()
-  await page.getByRole('heading', { name: 'Home', exact: true }).waitFor({ timeout: 30000 })
-  await expect(status).toContainText("LOCAL PREVIEW · Emperor's Court")
-  await expect.poll(() => page.evaluate(() => {
-    const saved = JSON.parse(localStorage.getItem('spqr.station.forum') ?? 'null')
+    await page.reload()
+    await page.getByRole('heading', { name: 'Home', exact: true }).waitFor({ timeout: 30000 })
+    await expect(status).toContainText("LOCAL PREVIEW · Emperor's Court")
+    await expect.poll(() => page.evaluate(() => {
+      const saved = JSON.parse(localStorage.getItem('spqr.station.forum') ?? 'null')
 
-    return saved?.present?.props?.find(prop => prop.id === 'forum-prop-1')?.width ?? null
-  })).toBe(2)
-  await expect(page.getByRole('navigation', { name: 'Game menu' }).getByRole('button', { name: addedRoom.name, exact: true })).toBeVisible()
-  assert.deepEqual(faults, [])
+      return saved?.present?.props?.find(prop => prop.id === 'forum-prop-1')?.width ?? null
+    })).toBe(2)
+    await expect(page.getByRole('navigation', { name: 'Game menu' }).getByRole('button', { name: addedRoom.name, exact: true })).toBeVisible()
+    assert.deepEqual(faults, [])
+  }
 
-  fs.mkdirSync(path.join(bridgeRepo, 'scripts'), { recursive: true })
-  fs.writeFileSync(path.join(bridgeConfig, 'fixture.token'), 'fixture-only\n', { mode: 0o600 })
-  fs.writeFileSync(path.join(bridgeConfig, 'bridge.sock'), '')
+  if (!liveBridge) {
+    fs.mkdirSync(path.join(bridgeRepo, 'scripts'), { recursive: true })
+    fs.writeFileSync(path.join(bridgeConfig, 'fixture.token'), 'fixture-only\n', { mode: 0o600 })
+    fs.writeFileSync(path.join(bridgeConfig, 'bridge.sock'), '')
+  }
   const fakeBridgeScript = String.raw`#!/usr/bin/env node
 const fs = require('node:fs')
 let buffer = ''
@@ -234,51 +244,86 @@ process.stdin.on('data', chunk => {
   }
 })
 `
-  const fakeBridgePath = path.join(bridgeRepo, 'scripts', 'spqr-v2')
-  fs.writeFileSync(fakeBridgePath, fakeBridgeScript, { mode: 0o700 })
-  fs.chmodSync(fakeBridgePath, 0o700)
+  if (!liveBridge) {
+    fs.mkdirSync(path.join(bridgeRepo, 'scripts'), { recursive: true })
+    fs.writeFileSync(path.join(bridgeConfig, 'fixture.token'), 'fixture-only\n', { mode: 0o600 })
+    fs.writeFileSync(path.join(bridgeConfig, 'bridge.sock'), '')
+    const fakeBridgePath = path.join(bridgeRepo, 'scripts', 'spqr-v2')
+    fs.writeFileSync(fakeBridgePath, fakeBridgeScript, { mode: 0o700 })
+    fs.chmodSync(fakeBridgePath, 0o700)
+  }
 
   const taskDock = page.getByRole('region', { name: 'Room task dock' })
 
   await taskDock.getByRole('button', { name: 'Refresh', exact: true }).click()
-  await taskDock.getByRole('option', { name: 'fixture · codex', exact: true }).waitFor({ state: 'attached' })
-  await taskDock.getByRole('textbox', { name: 'Task for this room' }).fill('Inspect the Basilica route safely.')
-  await taskDock.getByRole('textbox', { name: 'Workspace directory' }).fill(taskWorkspace)
-  await expect(taskDock.getByRole('button', { name: 'Send read-only task' })).toBeEnabled()
-  await page.getByRole('button', { name: 'Basilica', exact: true }).click()
-  await expect(status).toContainText('codex · Basilica', { timeout: 15000 })
-  await expect(taskDock.locator('header')).toContainText('Basilica')
-  await taskDock.getByRole('button', { name: 'Send read-only task' }).click()
-  await expect(taskDock.locator('[aria-label="Agent result"]')).toContainText('Fixture room task completed.', { timeout: 15000 })
+  const runLiveTask = async () => {
+    const from = process.env.SPQR_TEST_SLOT || 'caesar'
+    const agent = process.env.SPQR_TEST_AGENT || 'codex'
+    const prompt = `Reply with exactly forum-pong-${Date.now()} and nothing else. Do not read or change files.`
+    const roomName = (await taskDock.locator('header strong').textContent())?.trim() || 'Forum'
+    fs.mkdirSync(taskWorkspace, { recursive: false })
+    await taskDock.getByRole('combobox', { name: 'Slot' }).selectOption(from)
+    await taskDock.getByRole('textbox', { name: 'Task for this room' }).fill(prompt)
+    await taskDock.getByRole('textbox', { name: 'Workspace directory' }).fill(taskWorkspace)
+    await expect(taskDock.getByRole('button', { name: 'Send read-only task' })).toBeDisabled()
+    await taskDock.getByRole('checkbox', { name: `Add to ${roomName} team: ${from} · ${agent}`, exact: true }).check()
+    await taskDock.getByRole('option', { name: `${from} · ${agent}`, exact: true }).waitFor({ state: 'attached' })
+    await expect(taskDock.getByRole('button', { name: 'Send read-only task' })).toBeEnabled()
+    await taskDock.getByRole('button', { name: 'Send read-only task' }).click()
+    await expect(taskDock.locator('.spqr-room-task-state')).toHaveText(/succeeded|completed|failed|timed_out|cancelled|usage_exhausted/, { timeout: 300000 })
+    const state = await taskDock.locator('.spqr-room-task-state').textContent()
+    const result = await taskDock.locator('[aria-label="Agent result"]').textContent().catch(() => '')
+    assert.ok(state === 'succeeded' || state === 'completed', `live task ended ${state}`)
+    assert.ok((result || '').includes('forum-pong-'), `unexpected live result: ${JSON.stringify(result)}`)
+    assert.deepEqual(faults, [])
+    console.log(`LIVE PASS: ${from} -> ${agent}, room ${roomName}, read_only, workspace ${taskWorkspace}, result ${JSON.stringify(result)}`)
+  }
 
-  const bridgeCalls = fs.readFileSync(bridgeLog, 'utf8').trim().split('\n').map(line => JSON.parse(line))
-  const startedTask = bridgeCalls.find(call => call.name === 'start_task')
+  if (liveBridge) {
+    await runLiveTask()
+  } else {
+    await page.getByRole('button', { name: 'Basilica', exact: true }).click()
+    await expect(taskDock.locator('header')).toContainText('Basilica')
+    await taskDock.getByRole('textbox', { name: 'Task for this room' }).fill('Inspect the Basilica route safely.')
+    await taskDock.getByRole('textbox', { name: 'Workspace directory' }).fill(taskWorkspace)
+    await expect(taskDock.getByRole('button', { name: 'Send read-only task' })).toBeDisabled()
+    await taskDock.getByRole('checkbox', { name: 'Add to Basilica team: fixture · codex', exact: true }).check()
+    await taskDock.getByRole('option', { name: 'fixture · codex', exact: true }).waitFor({ state: 'attached' })
+    await expect(taskDock.getByRole('button', { name: 'Send read-only task' })).toBeEnabled()
+    await expect(status).toContainText('codex · Basilica', { timeout: 15000 })
+    await taskDock.getByRole('button', { name: 'Send read-only task' }).click()
+    await expect(taskDock.locator('[aria-label="Agent result"]')).toContainText('Fixture room task completed.', { timeout: 15000 })
 
-  assert.ok(startedTask)
-  assert.equal(startedTask.args.agent_id, 'codex')
-  assert.equal(startedTask.args.access, 'read_only')
-  assert.equal(startedTask.args.task, 'Inspect the Basilica route safely.')
-  assert.match(startedTask.args.context, /location: Basilica/)
-  assert.equal(startedTask.args.workspace, taskWorkspace)
-  await page.reload()
-  await page.getByRole('heading', { name: 'Home', exact: true }).waitFor({ timeout: 30000 })
-  await page.getByRole('tab', { name: 'SPQR', exact: true }).click()
-  await expect(taskDock.getByRole('button', { name: /Inspect the Basilica route safely/ })).toBeVisible()
-  await taskDock.getByRole('button', { name: /Inspect the Basilica route safely/ }).click()
-  await expect(taskDock.locator('[aria-label="Agent result"]')).toContainText('Fixture room task completed.')
-  await taskDock.getByRole('textbox', { name: 'Task for this room' }).fill('Cancel the stalled task safely.')
-  await taskDock.getByRole('button', { name: 'Send read-only task' }).click()
-  await expect(taskDock.getByRole('button', { name: 'Cancel task' })).toBeVisible()
-  await taskDock.getByRole('button', { name: 'Cancel task' }).click()
-  await expect(taskDock.locator('.spqr-room-task-state')).toHaveText('cancelled')
-  assert.deepEqual(faults, [])
+    const bridgeCalls = fs.readFileSync(bridgeLog, 'utf8').trim().split('\n').map(line => JSON.parse(line))
+    const startedTask = bridgeCalls.find(call => call.name === 'start_task')
 
-  console.log('PASS: Home route, Forum navigation, occupied-room seal guard, room sealing/path rejection, persistent room add/navigation/sealing, prop edit/undo/redo, reload recovery, read-only Bridge dispatch/result/cancellation through a fake MCP agent, and no renderer errors.')
+    assert.ok(startedTask)
+    assert.equal(startedTask.args.agent_id, 'codex')
+    assert.equal(startedTask.args.access, 'read_only')
+    assert.equal(startedTask.args.task, 'Inspect the Basilica route safely.')
+    assert.match(startedTask.args.context, /location: Basilica/)
+    assert.equal(startedTask.args.workspace, taskWorkspace)
+    await page.reload()
+    await page.getByRole('heading', { name: 'Home', exact: true }).waitFor({ timeout: 30000 })
+    await page.getByRole('tab', { name: 'SPQR', exact: true }).click()
+    await expect(taskDock.getByRole('button', { name: /Inspect the Basilica route safely/ })).toBeVisible()
+    await taskDock.getByRole('button', { name: /Inspect the Basilica route safely/ }).click()
+    await expect(taskDock.locator('[aria-label="Agent result"]')).toContainText('Fixture room task completed.')
+    await taskDock.getByRole('textbox', { name: 'Task for this room' }).fill('Cancel the stalled task safely.')
+    await taskDock.getByRole('button', { name: 'Send read-only task' }).click()
+    await expect(taskDock.getByRole('button', { name: 'Cancel task' })).toBeVisible()
+    await taskDock.getByRole('button', { name: 'Cancel task' }).click()
+    await expect(taskDock.locator('.spqr-room-task-state')).toHaveText('cancelled')
+    assert.deepEqual(faults, [])
+
+    console.log('PASS: Home route, Forum navigation, occupied-room seal guard, room sealing/path rejection, persistent room add/navigation/sealing, prop edit/undo/redo, reload recovery, read-only Bridge dispatch/result/cancellation through a fake MCP agent, and no renderer errors.')
+  }
   console.log(`SANDBOX: ${sandbox}`)
 } catch (error) {
   if (page) {await page.screenshot({ path: path.join(here, 'forum-electron-failure.png') }).catch(() => {})}
   throw error
 } finally {
+  if (liveBridge) {fs.rmSync(taskWorkspace, { recursive: true, force: true })}
   await app?.close().catch(() => {})
   for (const socket of sockets.clients) {socket.terminate()}
   sockets.close()

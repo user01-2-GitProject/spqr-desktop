@@ -4,9 +4,10 @@ Run `npm run test:spqr:electron --workspace apps/desktop` from the repository ro
 builds the desktop app, launches the real Electron shell, and exercises the SPQR plugin through its
 renderer, preload, native IPC, and persistence layers.
 
-The session backend and SPQR Bridge are isolated local fixtures. The Bridge fixture implements the
-MCP protocol and records requests in a temporary sandbox; it verifies read-only task context,
-result retrieval, and cancellation without contacting a real agent, provider, or daemon.
+The session backend and SPQR Bridge are isolated local fixtures by default. The Bridge fixture
+implements the MCP protocol and records requests in a temporary sandbox; it verifies deny-by-default
+room membership, read-only task context, exact workspace selection, result retrieval, and
+cancellation without contacting a real agent, provider, or daemon.
 
 The journey covers:
 
@@ -15,20 +16,29 @@ The journey covers:
   room after reload.
 - Read-only task dispatch, result history after reload, cancellation, and renderer error checks.
 
+To opt in to the one-task live acceptance path after building, set `SPQR_FORUM_LIVE=1` and run
+`node apps/desktop/src/plugins/spqr/verification/electron-forum-integration.mjs` from the repo root.
+It uses the real SPQR Bridge daemon and selected provider, creates one fresh child workspace under
+`~/Projects/SPQR/workspaces`, sends one bounded read-only task through the Forum dock, and removes
+that child workspace when it exits. The session backend remains a loopback fixture.
+
 The test sandbox is created under the system temporary directory. A failing run saves one renderer
 screenshot beside this file for diagnosis; remove that generated screenshot after investigation.
 
-## Live SPQR Bridge acceptance (2026-10-27)
+## Live Forum Bridge acceptance (2026-10-27)
 
-The real Forum task dock dispatched one read-only task through the live SPQR Bridge using slot
-`caesar` and agent `codex`. Job `t_10853256b9167f8a` succeeded in the unit's current room,
-Emperor's Court; the result was restored after reload and the renderer reported no errors. The
-result was exactly `forum-live-pong`. The task requested no file reads or changes, and the Codex
-adapter's registered capability is read-only.
+The real Forum task dock dispatched one bounded task through the live SPQR Bridge using slot
+`caesar` and agent `codex`. Job `t_faa7dc01b5772dd9` succeeded in Emperor's Court with Bridge access
+`read_only`, the exact child workspace
+`/home/jimmy/Projects/SPQR/workspaces/.forum-live-3445625-1793130213732`, and result
+`forum-pong-1793130216122`. The task dock first denied dispatch, then allowed it after the user-visible
+room team explicitly included `(caesar, codex)`. The child workspace was removed after the run.
 
-At the time of this live run, the dock silently passed its configured default workspace,
-`/home/jimmy/Projects/SPQR/workspaces`, rather than the fresh subdirectory prepared by the
-acceptance harness. No files under that root changed during the 15-minute verification window.
-The dock now exposes the workspace directory, and the fixture verifies dispatch to a dedicated
-child directory inside the configured root. A follow-up live run is still needed to verify that
-exact child-directory flow against the running Bridge daemon.
+The live test used a loopback session-backend fixture; the SPQR Bridge daemon and Codex adapter were
+real. This is one successful provider receipt, not general provider health. Bridge `read_only` mode
+and the task instruction do not prove OS-level filesystem confinement. Room membership is currently
+enforced in the SPQR task dock, not as a Bridge security boundary. The room-team store is separate
+from station geometry. Corridor handoffs and prop grants remain unimplemented. Current systemd
+state was separately checked: `spqr-bridge.service` and the primary Noodles gateway were active, and
+the duplicate gateway was inactive and disabled. This does not establish SPQR's standalone-app
+lifecycle: the current checkout still loads SPQR inside a separate desktop shell.

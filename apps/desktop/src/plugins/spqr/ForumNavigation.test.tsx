@@ -106,11 +106,11 @@ test('navigation reports when a sealed room has no open route', () => {
   expect(screen.getByText(/No open route to that location/)).toBeTruthy()
 })
 
-test('the game Party opens SPQR-owned one-to-one and group chat choices', () => {
+test('the game Party labels its shortcut to Noodles conversations clearly', () => {
   const revealPane = vi.spyOn(host, 'revealPane')
   render(<CommandPane />)
 
-  fireEvent.click(screen.getByRole('button', { name: 'Hermes conversations' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Noodles conversations' }))
 
   expect(revealPane).toHaveBeenCalledWith('hermes-bots:pane')
 })
@@ -121,7 +121,7 @@ test('the second-viewer selector opens a live Forum overview', () => {
   fireEvent.change(screen.getByRole('combobox', { name: 'Second viewer' }), { target: { value: 'forum-overview' } })
 
   expect(screen.getByRole('complementary', { name: 'Forum overview second viewer' })).toBeTruthy()
-  expect(screen.getByRole('img', { name: 'Live Forum overview with rooms, current route, and Hermes location' })).toBeTruthy()
+  expect(screen.getByRole('img', { name: 'Live Forum overview with rooms, current route, and active unit location' })).toBeTruthy()
 })
 
 test('an in-progress route survives unmounting and resumes when Home returns', () => {
