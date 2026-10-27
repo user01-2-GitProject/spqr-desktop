@@ -35,6 +35,8 @@ export type DesktopMachineProfile = MachineProfile
 declare global {
   interface Window {
     hermesDesktop: {
+      /** App protocol schemes accepted for in-app activation/open targets. */
+      deepLinkSchemes: string[]
       sharedMemory?: MemoryApi
       spqrBridge?: BridgeApi
       // Resolve a backend connection. Omit `profile` (or pass the primary) for

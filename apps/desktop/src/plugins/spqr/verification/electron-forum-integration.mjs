@@ -18,9 +18,11 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 const desktop = path.resolve(here, '../../../..')
 const require = createRequire(path.join(desktop, 'package.json'))
 const liveBridge = process.env.SPQR_FORUM_LIVE === '1'
+const spqrProduct = process.env.SPQR_DESKTOP === '1'
 const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'spqr-forum-electron-'))
 const home = path.join(sandbox, 'home')
 const userData = path.join(sandbox, 'user-data')
+const spqrHome = path.join(sandbox, 'spqr-runtime')
 const bridgeConfig = liveBridge ? path.join(os.homedir(), '.config', 'spqr') : path.join(sandbox, 'bridge-config')
 const bridgeRepo = liveBridge ? (process.env.SPQR_REPO || path.join(os.homedir(), 'Projects', 'SPQR', 'bridge')) : path.join(sandbox, 'bridge-repo')
 const bridgeLog = path.join(sandbox, 'bridge-calls.jsonl')
@@ -107,7 +109,8 @@ Object.assign(env, {
   HERMES_DESKTOP_SKIP_PROTOCOL_REGISTRATION: '1',
   SPQR_CONFIG_DIR: bridgeConfig,
   SPQR_REPO: bridgeRepo,
-  SPQR_FIXTURE_LOG: bridgeLog
+  SPQR_FIXTURE_LOG: bridgeLog,
+  ...(spqrProduct ? { SPQR_DESKTOP: '1', SPQR_HOME: spqrHome } : {})
 })
 
 let app
@@ -121,6 +124,9 @@ try {
     env
   })
   page = await app.firstWindow()
+  if (spqrProduct) {
+    assert.equal(await app.evaluate(({ app }) => app.getName()), 'SPQR')
+  }
   page.on('pageerror', error => faults.push(error.stack || error.message))
   await app.evaluate(({ BrowserWindow }) => { const window = BrowserWindow.getAllWindows()[0]; window.show(); window.focus() })
 

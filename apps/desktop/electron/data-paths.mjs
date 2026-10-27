@@ -9,6 +9,9 @@
 
 import path from 'node:path'
 
+/** @typedef {'hermes' | 'spqr'} DesktopDataProduct */
+/** @typedef {{ home: string, env?: NodeJS.ProcessEnv, platform?: NodeJS.Platform, directoryExists?: (path: string) => boolean, readWindowsHome?: () => string | null, product?: DesktopDataProduct }} HermesHomeOptions */
+
 /** A HERMES_HOME rooted inside a `profiles/` directory names the profile's
  * parent (the home), not the profile directory itself. */
 function normalizeHermesHomeRoot(hermesHome, pathModule) {
@@ -23,7 +26,14 @@ function normalizeHermesHomeRoot(hermesHome, pathModule) {
   return resolved
 }
 
-export function platformDefaultHermesHome(home, env = process.env, platform = process.platform) {
+export function platformDefaultHermesHome(home, env = process.env, platform = process.platform, product = 'hermes') {
+  if (product === 'spqr') {
+    if (platform === 'win32') {
+      const base = (env.LOCALAPPDATA || '').trim() || path.win32.join(home, 'AppData', 'Local')
+      return path.win32.join(base, 'spqr')
+    }
+    return path.posix.join(home, '.spqr')
+  }
   const suffix = env.HERMES_DATA_DIR_SUFFIX || ''
   if (platform === 'win32') {
     const base = (env.LOCALAPPDATA || '').trim() || path.win32.join(home, 'AppData', 'Local')
@@ -38,8 +48,19 @@ export function resolveDesktopUserData(defaultPath, env = process.env) {
     : defaultPath + (env.HERMES_DATA_DIR_SUFFIX || '')
 }
 
-export function resolveDesktopHermesHome({ home, env = process.env, platform = process.platform, directoryExists = () => false, readWindowsHome = () => null }) {
+export function resolveDesktopHermesHome({ home, env = process.env, platform = process.platform, directoryExists = () => false, readWindowsHome = () => null, product = 'hermes' }) {
   const paths = platform === 'win32' ? path.win32 : path.posix
+  if (product === 'spqr') {
+    if (env.SPQR_HOME) {
+      return normalizeHermesHomeRoot(env.SPQR_HOME, paths)
+    }
+    // Keep development/fresh-install rehearsals isolated while production SPQR
+    // gets a stable data root that is independent from Noodles' runtime home.
+    if (env.HERMES_DESKTOP_USER_DATA_DIR) {
+      return paths.join(paths.resolve(env.HERMES_DESKTOP_USER_DATA_DIR), 'spqr-home')
+    }
+    return platformDefaultHermesHome(home, env, platform, 'spqr')
+  }
   if (env.HERMES_HOME) {
     return normalizeHermesHomeRoot(env.HERMES_HOME, paths)
   }

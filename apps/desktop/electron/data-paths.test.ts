@@ -76,3 +76,20 @@ test('explicit homes and userData retain precedence, and suffixed Windows homes 
     'C:\\custom'
   )
 })
+
+test('SPQR resolves a private runtime home and ignores the upstream home override', (): void => {
+  const env: NodeJS.ProcessEnv = { HERMES_HOME: '/home/test/.hermes' }
+  assert.equal(resolveDesktopHermesHome({ home: '/home/test', env, platform: 'linux', product: 'spqr' }), '/home/test/.spqr')
+  assert.equal(
+    resolveDesktopHermesHome({ home: '/home/test', env: { ...env, SPQR_HOME: '/custom/spqr' }, platform: 'linux', product: 'spqr' }),
+    '/custom/spqr'
+  )
+  assert.equal(
+    resolveDesktopHermesHome({ home: 'C:\\Users\\test', env: { LOCALAPPDATA: 'C:\\Users\\test\\AppData\\Local' }, platform: 'win32', product: 'spqr' }),
+    'C:\\Users\\test\\AppData\\Local\\spqr'
+  )
+  assert.equal(
+    resolveDesktopHermesHome({ home: '/home/test', env: { HERMES_DESKTOP_USER_DATA_DIR: '/tmp/spqr-rehearsal' }, product: 'spqr' }),
+    '/tmp/spqr-rehearsal/spqr-home'
+  )
+})

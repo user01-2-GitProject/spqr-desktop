@@ -26,6 +26,7 @@ const localSkin = ipcRenderer.sendSync('hermes:skin:local')
 import { unwrapExpectedNotFound } from './api-expected-404'
 
 contextBridge.exposeInMainWorld('hermesDesktop', {
+  deepLinkSchemes: ipcRenderer.sendSync('hermes:deep-link-schemes'),
   sharedMemory: {
     list: () => ipcRenderer.invoke('spqr:memory:list'),
     save: input => ipcRenderer.invoke('spqr:memory:save', input),

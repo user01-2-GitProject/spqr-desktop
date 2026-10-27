@@ -40,5 +40,7 @@ and the task instruction do not prove OS-level filesystem confinement. Room memb
 enforced in the SPQR task dock, not as a Bridge security boundary. The room-team store is separate
 from station geometry. Corridor handoffs and prop grants remain unimplemented. Current systemd
 state was separately checked: `spqr-bridge.service` and the primary Noodles gateway were active, and
-the duplicate gateway was inactive and disabled. This does not establish SPQR's standalone-app
-lifecycle: the current checkout still loads SPQR inside a separate desktop shell.
+the duplicate gateway was inactive and disabled. This does not establish SPQR's full standalone
+app lifecycle. A separate SPQR app identity, runtime home, and isolated-gateway selection are now
+implemented and packaged locally, but a real SPQR launch/reconnect and coexistence check are still
+pending. The SPQR Bridge daemon remains an independently supervised service.

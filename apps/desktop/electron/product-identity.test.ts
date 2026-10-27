@@ -33,6 +33,7 @@ beforeEach((): void => {
 
 afterEach((): void => {
   delete process.env.HERMES_DESKTOP_VARIANT
+  delete process.env.SPQR_DESKTOP
   delete process.env.HERMES_PAYLOAD_TAG
   delete process.env.HERMES_BUILD_COMMIT
   delete process.env.HERMES_PAYLOAD_VERSION
@@ -40,7 +41,11 @@ afterEach((): void => {
 })
 
 async function identityForVariant(variant: string | undefined): Promise<ProductIdentity> {
+  delete process.env.SPQR_DESKTOP
   if (variant === undefined) {
+    delete process.env.HERMES_DESKTOP_VARIANT
+  } else if (variant === 'spqr') {
+    process.env.SPQR_DESKTOP = '1'
     delete process.env.HERMES_DESKTOP_VARIANT
   } else {
     process.env.HERMES_DESKTOP_VARIANT = variant
@@ -195,6 +200,45 @@ test('light and bundled retain distinct OS markers from the full client', async 
       assert.notEqual(other.msixAppIdWithOrg, full.msixAppIdWithOrg)
       assert.notEqual(other.channel, full.channel)
     }
+  }
+})
+
+test('SPQR has its own packaged identity and protocol scheme', async (): Promise<void> => {
+  const identity: ProductIdentity = await identityForVariant('spqr')
+  assert.equal(identity.spqr, true)
+  assert.equal(identity.displayName, 'SPQR')
+  assert.equal(identity.appId, 'com.nousresearch.spqr')
+  assert.equal(identity.appNamePascal, 'SPQR')
+  assert.equal(identity.artifactNamePascal, 'SPQR')
+  assert.equal(identity.cliName, 'spqr')
+  assert.equal(identity.channel, null)
+
+  const load = (): PackagingConfiguration => {
+    delete require.cache[require.resolve('../electron-builder.config.cjs')]
+    return require('../electron-builder.config.cjs')
+  }
+  const config = load()
+  assert.equal(config.productName, 'SPQR')
+  assert.equal(config.extraMetadata.productName, 'SPQR')
+  assert.equal(config.extraMetadata.description, 'SPQR desktop application.')
+  assert.deepEqual(config.protocols[0].schemes, ['spqr'])
+  assert.equal(config.msix.applicationId, 'SPQR')
+  assert.equal(config.msix.customManifestPath, 'build/msix-manifest.xml')
+
+  const runtime: { applyDesktopIdentity: typeof applyDesktopIdentity } = await import('./product-identity')
+  const root: string = fs.mkdtempSync(path.join(os.tmpdir(), 'spqr-userdata-'))
+  const paths: Record<string, string> = { appData: root, userData: path.join(root, 'Hermes') }
+  let name = 'Hermes'
+  try {
+    assert.equal(runtime.applyDesktopIdentity({
+      getPath: key => paths[key],
+      setPath: (key, value) => { paths[key] = value },
+      setName: value => { name = value }
+    }, identity), 'SPQR')
+    assert.equal(paths.userData, path.join(root, 'SPQR'))
+    assert.equal(name, 'SPQR')
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
   }
 })
 
