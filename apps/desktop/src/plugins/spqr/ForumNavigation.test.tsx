@@ -106,7 +106,7 @@ test('navigation reports when a sealed room has no open route', () => {
   expect(screen.getByText(/No open route to that location/)).toBeTruthy()
 })
 
-test('the game Party opens Hermes-owned one-to-one and group chat choices', () => {
+test('the game Party opens SPQR-owned one-to-one and group chat choices', () => {
   const revealPane = vi.spyOn(host, 'revealPane')
   render(<CommandPane />)
 

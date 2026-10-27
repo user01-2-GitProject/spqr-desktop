@@ -4,7 +4,7 @@ Run `npm run test:spqr:electron --workspace apps/desktop` from the repository ro
 builds the desktop app, launches the real Electron shell, and exercises the SPQR plugin through its
 renderer, preload, native IPC, and persistence layers.
 
-The Hermes gateway and SPQR Bridge are isolated local fixtures. The Bridge fixture implements the
+The session backend and SPQR Bridge are isolated local fixtures. The Bridge fixture implements the
 MCP protocol and records requests in a temporary sandbox; it verifies read-only task context,
 result retrieval, and cancellation without contacting a real agent, provider, or daemon.
 
@@ -17,3 +17,16 @@ The journey covers:
 
 The test sandbox is created under the system temporary directory. A failing run saves one renderer
 screenshot beside this file for diagnosis; remove that generated screenshot after investigation.
+
+## Live SPQR Bridge acceptance (2026-10-27)
+
+The real Forum task dock dispatched one read-only task through the live SPQR Bridge using slot
+`caesar` and agent `codex`. Job `t_10853256b9167f8a` succeeded in the unit's current room,
+Emperor's Court; the result was restored after reload and the renderer reported no errors. The
+result was exactly `forum-live-pong`. The task requested no file reads or changes, and the Codex
+adapter's registered capability is read-only.
+
+The dock passed its configured default workspace, `/home/jimmy/Projects/SPQR/workspaces`, rather
+than the fresh subdirectory prepared by the acceptance harness. No files under that root changed
+during the 15-minute verification window. The current dock does not expose workspace selection;
+future live checks should address that before relying on a per-run workspace boundary.

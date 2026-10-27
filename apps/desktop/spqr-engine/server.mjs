@@ -1,10 +1,9 @@
 #!/usr/bin/env node
-// SPQR engine: the agent-neutral backend SPQR Desktop talks to instead of Hermes.
+// SPQR's local session and chat backend.
 //
-// The desktop app (a Hermes Desktop fork) speaks the Hermes gateway protocol: REST under
-// /api/* plus one JSON-RPC WebSocket at /api/ws. This server answers that protocol itself,
-// so the app boots with no Hermes installed or running. Step 1 covers startup only: the
-// requests the app makes before anyone chats. Chat routing to the Brain agent comes next.
+// The desktop client uses a gateway-compatible REST and JSON-RPC contract. This server
+// answers it locally, so SPQR starts without another app or agent runtime. Step 1 covers
+// startup requests only; provider and tool capabilities are separate runtime work.
 //
 // The launcher points the app here with HERMES_DESKTOP_REMOTE_URL / _REMOTE_TOKEN.
 //
@@ -55,8 +54,8 @@ function fixture(name) {
   )
 }
 
-// GET routes the app calls at startup. Values come from a fresh Hermes install's answers,
-// with Hermes-specific parts (updates, provider logins, gateway) turned off.
+// GET routes the app calls at startup. Values follow upstream app defaults, with
+// provider updates, logins, and external gateway state turned off in this local fixture.
 const GET = {
   '/api/health': () => fixture('health'),
   '/api/status': () => fixture('status'),
@@ -166,10 +165,10 @@ const server = http.createServer((req, res) => {
   }
 
   noteUnknown(`${req.method} ${url.pathname}`)
-  send(res, 404, { detail: 'Not available in SPQR (needs Hermes connected)' })
+  send(res, 404, { detail: 'Not available in SPQR yet' })
 })
 
-// JSON-RPC over WebSocket. On connect, announce readiness like the Hermes gateway does.
+// JSON-RPC over WebSocket. On connect, emit the readiness event expected by the client.
 // Requests SPQR does not implement yet get a standard "method not found" answer.
 const profileEntry = () => ({
   name: 'default', path: SPQR_HOME, is_default: true, model: null, provider: null, description: '', display_name: '',

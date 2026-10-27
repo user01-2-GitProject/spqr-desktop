@@ -1,5 +1,5 @@
 /** Bridge page, real Electron, live spqr-bridge daemon. Run from the repository root after the
- * renderer build and native bundle. The Hermes gateway is the same loopback test double as the
+ * renderer build and native bundle. The session backend is the same loopback test double as the
  * shared-memory harness; the SPQR bridge is NOT a double: it uses ~/.config/spqr and the running
  * daemon, and delegates one tiny read-only task (SPQR_TEST_SLOT -> SPQR_TEST_AGENT, default caesar -> claude) to prove the round trip.
  */

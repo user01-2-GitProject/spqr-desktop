@@ -1,6 +1,6 @@
 # Bridge page
 
-`/bridge` in SPQR Desktop. One page for the shared SPQR bridge (the `spqr-bridge` daemon):
+`/bridge` in SPQR. One page for the shared SPQR bridge (the `spqr-bridge` daemon):
 
 One window shows the hierarchy:
 
@@ -36,7 +36,7 @@ The bridge has no "list jobs" tool, so the page remembers the jobs it started in
 - `native/bridge-service.ts`: slots, validation, per-slot connections, job list
 - `native/bridge-ipc.ts`: `spqr:bridge:*` IPC, trusted shell frame only
 - `bridge/`: the page, strings, styles, tests
-- Hermes seams (kept small): `electron/main.ts`, `electron/preload.ts`, `src/global.d.ts`
+- Upstream Electron integration seams (kept small): `electron/main.ts`, `electron/preload.ts`, `src/global.d.ts`
 
 ## Check it
 
@@ -70,18 +70,18 @@ SPQR_TEST_SLOT=caesar SPQR_TEST_AGENT=omp node apps/desktop/src/plugins/spqr/bri
 ```
 
 The preload connected to the running daemon, the Brain listed Body agents, and a read-only task
-returned the exact `pong` response with no renderer errors. The harness uses a loopback Hermes
-gateway fixture; the SPQR daemon and OMP agent are real.
+returned the exact `pong` response with no renderer errors. The harness uses a loopback session
+backend fixture; the SPQR daemon and OMP agent are real.
 
-At Jimmy's request, stopped the stuck `hermes-gateway-3a9860e6.service` auto-restart unit. The
-primary `hermes-gateway.service` and `spqr-bridge.service` remained active. The separate
-`hermes --profile caesar mcp test spqr-bridge` check returned `Connection closed`; the caesar
-profile registration is disabled and launches the standalone server command, so that path is not
-verified by the live Electron smoke. No Hermes profile configuration was changed.
+At Jimmy's request, stopped the stuck Noodles gateway unit `hermes-gateway-3a9860e6.service`. The
+primary Noodles gateway `hermes-gateway.service` and `spqr-bridge.service` remained active. The
+separate `hermes --profile caesar mcp test spqr-bridge` check returned `Connection closed`; the
+caesar profile registration is disabled and launches the standalone server command, so that path is
+not verified by the live Electron smoke. No Noodles profile configuration was changed.
 
 On 2026-10-27, disabled and stopped the duplicate `hermes-gateway-3a9860e6.service` after
 confirming it was inactive with `203/EXEC`, still enabled, and had 19,793 recorded restarts.
-The primary `hermes-gateway.service` and `spqr-bridge.service` remained active; the Bridge unit
-is enabled with `Restart=on-failure`. A final systemd snapshot showed the duplicate inactive and
-disabled with its restart counter reset, and both healthy units active. No provider job was started
-as part of this service cleanup.
+The primary Noodles gateway `hermes-gateway.service` and `spqr-bridge.service` remained active; the
+Bridge unit is enabled with `Restart=on-failure`. A final systemd snapshot showed the duplicate
+inactive and disabled with its restart counter reset, and both healthy units active. No provider job
+was started as part of this service cleanup.

@@ -1,6 +1,5 @@
-// Chat sessions for the SPQR engine: the app's chat screen talks Hermes' session protocol
-// (session.create, prompt.submit, then message.* events); this routes each turn to the
-// current Brain agent instead.
+// SPQR chat sessions use the compatible session RPC contract (session.create,
+// prompt.submit, then message.* events) and route each turn to the selected agent.
 
 import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
@@ -378,7 +377,7 @@ function restMessage(s, x) {
   }
 }
 
-// Saved chats as the sidebar's session rows (Hermes' SessionInfo), newest first.
+// Saved chats as sidebar session rows, newest first.
 export function listSessions(limit = 50) {
   return [...sessions.values()]
     .filter(s => s.messages.length > 0)

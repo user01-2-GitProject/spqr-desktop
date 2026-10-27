@@ -45,14 +45,14 @@ Jimmy requested pausing for chat compaction/new thread. This is WORK IN PROGRESS
 
 ## User intent and canonical target
 
-Build our OWN Obsidian-style feature inside the FULL Hermes Desktop fork, including the graph.
-One shared library for ALL agent profiles, not separate project/profile vaults and not a dependency
+Build our OWN Obsidian-style feature inside SPQR, including the graph.
+One shared library for ALL SPQR agent profiles, not separate project/profile vaults and not a dependency
 on Library of Alexandria or a running Obsidian. Claude is concurrently establishing the fork.
 Canonical GitHub base: user01-2-GitProject/spqr-desktop, branch foundation,
-commit 6bc52f8464fa9eff768b6c837424346519ecc63e. Earlier small spqr-desktop scaffold is NOT the target.
-The work started in /tmp/spqr-hermes-shared-memory on codex/shared-memory-foundation; a durable
+commit 6bc52f8464fa9eff768b6c837424346519ecc63e. Earlier small SPQR scaffold is NOT the target.
+The work started in a temporary shared-memory worktree on codex/shared-memory-foundation; a durable
 checkout under SPQR/shared-memory-work is being saved for continuation. No push authorized for this
-new feature, no changes to installed Hermes runtime/gateway or real user memory.
+new feature, no changes to Noodles' runtime/gateway or real user memory.
 
 ## Implemented
 
@@ -65,14 +65,15 @@ No fake seed notes in the product. Nine feature-local language catalogs supplied
 Store: UUID.md files, # title + body, strict limits/UTF-8, sha256 revisions, compare-and-swap,
 cooperating cross-process lock, atomic write+fsync+rename, delete directory fsync, temporary cleanup.
 Native API: list/save/delete only, no renderer paths. Store is machine-local Electron userData/shared-memory,
-independent of selected Hermes profile/connection. Main permits only its top frame and exact shell URL.
+independent of selected agent profile/connection. Main permits only its top frame and exact app URL.
 Agent CLI: node --experimental-strip-types apps/desktop/src/plugins/spqr/native/memory-cli.mjs
 --directory /absolute/library list|read|search|save|delete (write JSON on stdin; revision required to update/delete).
 This makes shared data available to cooperating local agents; no remote sync or automatic agent grants.
 
-Core seams touched because SDK lacks revision-safe local persistence: Electron main/preload,
+Upstream app seams touched because its SDK lacks revision-safe local persistence: Electron main/preload,
 src/global.d.ts and tsconfig.electron.json. Keep this footprint narrow. Read SPQR.md and all
-root/apps/desktop/src AGENTS + DESIGN before continuing. Root source is Hermes, not old Zustand scaffold.
+root/apps/desktop/src AGENTS + DESIGN before continuing. Adapted source code originated in the
+Hermes Desktop codebase, not the old Zustand scaffold.
 
 ## Evidence and current limitations
 

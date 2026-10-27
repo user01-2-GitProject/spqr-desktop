@@ -1,16 +1,13 @@
 /**
- * SPQR wording: the interface calls the app SPQR, not Hermes.
+ * Give the app its SPQR identity while preserving labels for distinct agents and services.
  *
- * Hermes' strings live in hundreds of catalog entries across every locale, so
+ * Upstream interface strings live in hundreds of catalog entries across locales, so
  * rather than editing them (and fighting every upstream merge) this rewrites
  * the bundled catalog once, at startup, before the first render.
  *
- * Only the English catalog gets the full rewrite, because only there can we
- * tell the app's name from the Hermes agent and backend: "Hermes Cloud",
- * "Hermes Agent", "the Hermes backend/gateway/CLI", and actions on Hermes
- * itself ("Update Hermes", "Restart Hermes") keep their name, since they
- * really are about Hermes. Every other locale only gets "Hermes Desktop" ->
- * "SPQR Desktop", which is unambiguous in any language.
+ * The unambiguous source-app label "Hermes Desktop" becomes "SPQR" in every locale.
+ * Unqualified "Hermes" can name the agent, so it stays untouched. The one English
+ * app-only sentence below is rewritten explicitly.
  *
  * Identifiers, keys, paths and protocol names are never touched: this only
  * sees the human-readable values of the catalog.
@@ -20,25 +17,12 @@ import { TRANSLATIONS } from '@/i18n'
 
 const APP = 'SPQR'
 
-// "Hermes" followed by one of these is the Hermes product/agent, not this app.
-const HERMES_THINGS =
-  'Cloud|Agent|backend|backends|gateway|gateways|catalog|CLI|Python|source|installation|installations|update|updates|home|profile|profiles|server|service|background|version'
-
-// "Hermes" preceded by one of these is an action on Hermes itself.
-const HERMES_ACTIONS = 'Update|Restart|Install|Reinstall|Upgrade|Uninstall|Repair|Start|Stop'
-
-const ENGLISH = new RegExp(
-  `(?<!\\b(?:${HERMES_ACTIONS}) )\\bHermes\\b(?!['’]?s? (?:${HERMES_THINGS})\\b)(?! (?:${HERMES_THINGS})\\b)`,
-  'g'
-)
-
 export function spqrWordingEnglish(text: string): string {
-  // "Hermes Desktop" is always this app, even after "Restart" or before "update".
-  return spqrWordingAnyLocale(text).replace(ENGLISH, APP)
+  return spqrWordingAnyLocale(text).replaceAll('Quit and reopen Hermes,', 'Quit and reopen SPQR,')
 }
 
 export function spqrWordingAnyLocale(text: string): string {
-  return text.replaceAll('Hermes Desktop', `${APP} Desktop`)
+  return text.replaceAll('Hermes Desktop', APP)
 }
 
 type Rewrite = (text: string) => string
