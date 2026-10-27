@@ -36,7 +36,10 @@ contextBridge.exposeInMainWorld('hermesDesktop', {
     status: () => ipcRenderer.invoke('spqr:bridge:status'),
     setDaemonEnabled: enabled => ipcRenderer.invoke('spqr:bridge:set-enabled', { enabled }),
     agents: slot => ipcRenderer.invoke('spqr:bridge:agents', { slot }),
+    forumRoomTeams: () => ipcRenderer.invoke('spqr:bridge:forum-teams'),
+    setForumRoomTeamMember: (roomId, member, allowed) => ipcRenderer.invoke('spqr:bridge:set-forum-team-member', { room_id: roomId, member, allowed }),
     start: input => ipcRenderer.invoke('spqr:bridge:start', input),
+    startForumTask: input => ipcRenderer.invoke('spqr:bridge:start-forum-task', input),
     get: input => ipcRenderer.invoke('spqr:bridge:get', input),
     cancel: input => ipcRenderer.invoke('spqr:bridge:cancel', input),
     jobs: () => ipcRenderer.invoke('spqr:bridge:jobs')

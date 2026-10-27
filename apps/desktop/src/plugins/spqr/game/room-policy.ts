@@ -77,6 +77,16 @@ export function setForumRoomTeamMember(roomId: string, member: ForumTeamMember, 
   $forumRoomTeams.set({ ...current, [roomId]: next })
 }
 
+export function replaceForumRoomTeams(rooms: Record<string, ForumTeamMember[]>): void {
+  const validRooms = Object.fromEntries(Object.entries(rooms).flatMap(([roomId, members]) => {
+    if (!roomId || !Array.isArray(members) || members.some(member => !isMember(member))) {return []}
+
+    return members.length ? [[roomId, dedupe(members)]] : []
+  }))
+
+  $forumRoomTeams.set(validRooms)
+}
+
 export function resetForumRoomTeams(): void {
   $forumRoomTeams.set({})
 }

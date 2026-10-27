@@ -13,7 +13,7 @@ import {
 } from './entities'
 import { $forumWorld } from './model/forum-store'
 import { $forumCurrentRoom, $forumSelectedDestination, $forumTaskRoom } from './navigation'
-import { $forumRoomTeams, forumRoomTeamIncludes, setForumRoomTeamMember } from './room-policy'
+import { $forumRoomTeams, forumRoomTeamIncludes, replaceForumRoomTeams } from './room-policy'
 
 type BridgeApi = NonNullable<Window['hermesDesktop']['spqrBridge']>
 type BridgeAgent = Awaited<ReturnType<BridgeApi['agents']>>['agents'][number]
@@ -81,6 +81,27 @@ export function RoomTaskPanel({ api = window.hermesDesktop?.spqrBridge }: { api?
   useEffect(() => {
     refreshStatus()
   }, [refreshStatus])
+
+  useEffect(() => {
+    if (!api) {return}
+    let stopped = false
+    void api.forumRoomTeams().then(saved => {
+      if (stopped) {return}
+      const local = $forumRoomTeams.get()
+      const hasSaved = Object.values(saved).some(members => members.length)
+      const hasLegacy = Object.values(local).some(members => members.length)
+
+      if (!hasSaved && hasLegacy) {
+        void Promise.all(Object.entries(local).flatMap(([id, members]) => members.map(member =>
+          api.setForumRoomTeamMember(id, member, true)
+        ))).then(() => api.forumRoomTeams()).then(replaceForumRoomTeams).catch(e => setError(errorMessage(e)))
+      } else {
+        replaceForumRoomTeams(saved)
+      }
+    }).catch(e => setError(errorMessage(e)))
+
+    return () => { stopped = true }
+  }, [api])
 
   useEffect(() => {
     if (!activeEntitySlot || !activeEntityAgentId) {return}
@@ -200,7 +221,8 @@ export function RoomTaskPanel({ api = window.hermesDesktop?.spqrBridge }: { api?
     setView(null)
 
     try {
-      const started = await api.start({
+      const started = await api.startForumTask({
+        room_id: roomId,
         slot,
         agent_id: agentId,
         task: task.trim(),
@@ -218,7 +240,8 @@ export function RoomTaskPanel({ api = window.hermesDesktop?.spqrBridge }: { api?
         access: 'read_only',
         created_at: Date.now(),
         state: started.state,
-        terminal: started.terminal
+        terminal: started.terminal,
+        forum_room_id: roomId
       }
 
       setJob(startedJob)
@@ -318,7 +341,7 @@ export function RoomTaskPanel({ api = window.hermesDesktop?.spqrBridge }: { api?
                 checked={allowed}
                 onChange={event => {
                   if (!roomId) {return}
-                  setForumRoomTeamMember(roomId, entity, event.target.checked)
+                  void api?.setForumRoomTeamMember(roomId, entity, event.target.checked).then(replaceForumRoomTeams).catch(e => setError(errorMessage(e)))
                   if (event.target.checked) {
                     setSlot(entity.slot)
                     setAgentId(entity.agentId)

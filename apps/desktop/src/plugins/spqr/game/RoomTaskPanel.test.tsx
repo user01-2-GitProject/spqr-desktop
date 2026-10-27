@@ -9,7 +9,7 @@ import { $forumStation, $forumWorld, resetForumStation } from './model/forum-sto
 import { $forumNavigationRequest, $forumSelectedDestination, $forumTaskRoom, resetForumGame } from './navigation'
 import { ForumLevelView } from './ForumLevelView'
 import { RoomTaskPanel } from './RoomTaskPanel'
-import { resetForumRoomTeams, setForumRoomTeamMember } from './room-policy'
+import { $forumRoomTeams, resetForumRoomTeams, setForumRoomTeamMember } from './room-policy'
 
 type BridgeApi = NonNullable<Window['hermesDesktop']['spqrBridge']>
 type StartInput = Parameters<BridgeApi['start']>[0]
@@ -25,15 +25,28 @@ afterEach(() => {
 })
 
 function fakeApi(overrides: Partial<BridgeApi> = {}): BridgeApi {
+  const teams = structuredClone($forumRoomTeams.get())
+  const start = vi.fn(async (input: StartInput) => ({ task_id: 'task-1', agent_id: input.agent_id, state: 'completed', terminal: true, result_text: 'Room reviewed.' }))
+
   return {
     status: vi.fn(async () => ({ configDir: '/config', repo: '/spqr', daemonRunning: true, scriptFound: true, slots: ['caesar'], defaultWorkspace: '/spqr/workspaces' })),
     setDaemonEnabled: vi.fn(),
     agents: vi.fn(async () => ({ agents: [{ id: 'codex', adapter: 'codex', enabled: true, access_modes: ['read_only'], write_possible_with_grant: false, description: '', limitations: [] }], max_timeout_seconds: 60 })),
-    start: vi.fn(async (input: StartInput) => ({ task_id: 'task-1', agent_id: input.agent_id, state: 'completed', terminal: true, result_text: 'Room reviewed.' })),
+    forumRoomTeams: vi.fn(async () => structuredClone(teams)),
+    setForumRoomTeamMember: vi.fn(async (roomId, member, allowed) => {
+      const current = teams[roomId] ?? []
+      const next = allowed
+        ? [...current.filter(item => item.slot !== member.slot || item.agentId !== member.agentId), member]
+        : current.filter(item => item.slot !== member.slot || item.agentId !== member.agentId)
+      if (next.length) {teams[roomId] = next} else {delete teams[roomId]}
+      return structuredClone(teams)
+    }),
+    start,
     get: vi.fn(),
     cancel: vi.fn(),
     jobs: vi.fn(async () => []),
-    ...overrides
+    ...overrides,
+    startForumTask: overrides.startForumTask ?? vi.fn(async input => (overrides.start ?? start)(input))
   }
 }
 
@@ -52,7 +65,8 @@ test('Home dispatches only after explicit submit and keeps room tasks read-only'
   fireEvent.change(screen.getByRole('textbox', { name: 'Task for this room' }), { target: { value: 'Inspect the room wiring.' } })
   fireEvent.click(screen.getByRole('button', { name: 'Send read-only task' }))
 
-  await waitFor(() => expect(api.start).toHaveBeenCalledWith({
+  await waitFor(() => expect(api.startForumTask).toHaveBeenCalledWith({
+    room_id: 'atrium',
     slot: 'caesar',
     agent_id: 'codex',
     task: 'Inspect the room wiring.',

@@ -52,11 +52,14 @@ function fake(jobs: StoredJob[] = []): BridgeApi {
       agents: slot === 'caesar' ? [agent('claude')] : [agent('omp', false), agent('claude')],
       max_timeout_seconds: 60
     })),
+    forumRoomTeams: vi.fn(async () => ({})),
+    setForumRoomTeamMember: vi.fn(async () => ({})),
     start: vi.fn(async input => {
       jobs.unshift({ ...input, task_id: 't1', created_at: Date.now(), state: 'queued', terminal: false, access: 'read_only' })
 
       return { task_id: 't1', agent_id: input.agent_id, state: 'queued', terminal: false }
     }),
+    startForumTask: vi.fn(async input => ({ task_id: 't1', agent_id: input.agent_id, state: 'queued', terminal: false })),
     get: vi.fn(async ({ task_id }) => ({ task_id, agent_id: 'claude', state: 'succeeded', terminal: true, result_text: '<b>plain</b>' })),
     cancel: vi.fn(async ({ task_id }) => ({ task_id, agent_id: 'claude', state: 'cancelled', terminal: true })),
     jobs: vi.fn(async () => [...jobs])

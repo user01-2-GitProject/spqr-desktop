@@ -1,13 +1,14 @@
 // data-paths.mjs — the pure path-resolution core, shared by the desktop app
 // (via data-paths.ts, a typed re-export) and the CI smoke driver (which runs
 // under Node's type-stripping and therefore cannot import the app's
-// extensionless TypeScript directly). No Electron imports here; only node:path.
+// extensionless TypeScript directly). No Electron imports here; only Node built-ins.
 //
 // data-paths.ts re-exports these names and adds the TypeScript-facing
 // `HermesHomeOptions` interface. Keep the two in lockstep: every behavior in
 // this file is exercised by data-paths.test.ts through the re-export.
 
 import path from 'node:path'
+import { realpathSync } from 'node:fs'
 
 /** @typedef {'hermes' | 'spqr'} DesktopDataProduct */
 /** @typedef {{ home: string, env?: NodeJS.ProcessEnv, platform?: NodeJS.Platform, directoryExists?: (path: string) => boolean, readWindowsHome?: () => string | null, product?: DesktopDataProduct }} HermesHomeOptions */
@@ -24,6 +25,58 @@ function normalizeHermesHomeRoot(hermesHome, pathModule) {
     return pathModule.dirname(parent)
   }
   return resolved
+}
+
+function resolveExistingPath(candidate, pathModule) {
+  // Tests may exercise Windows path rules on a different host, where Node's
+  // filesystem APIs cannot resolve drive-letter paths.
+  if (pathModule === path.win32 && process.platform !== 'win32') {return pathModule.resolve(candidate)}
+
+  let current = pathModule.resolve(candidate)
+  const missing = []
+
+  while (true) {
+    try {
+      const real = realpathSync.native(current)
+      return pathModule.resolve(real, ...missing.reverse())
+    } catch {
+      const parent = pathModule.dirname(current)
+      if (parent === current) {return pathModule.resolve(candidate)}
+      missing.push(pathModule.basename(current))
+      current = parent
+    }
+  }
+}
+
+function pathsOverlap(left, right, pathModule) {
+  const a = resolveExistingPath(left, pathModule)
+  const b = resolveExistingPath(right, pathModule)
+  const normalizeCase = value => pathModule === path.win32 ? value.toLowerCase() : value
+  const leftPath = normalizeCase(a)
+  const rightPath = normalizeCase(b)
+  const contains = (parent, child) => child === parent || child.startsWith(parent.endsWith(pathModule.sep) ? parent : `${parent}${pathModule.sep}`)
+
+  return contains(leftPath, rightPath) || contains(rightPath, leftPath)
+}
+
+function resolveSpqrHome({ home, env, pathModule, platform, readWindowsHome }) {
+  const spqrHome = env.SPQR_HOME
+    ? normalizeHermesHomeRoot(env.SPQR_HOME, pathModule)
+    : env.HERMES_DESKTOP_USER_DATA_DIR
+      ? pathModule.join(pathModule.resolve(env.HERMES_DESKTOP_USER_DATA_DIR), 'spqr-home')
+      : platformDefaultHermesHome(home, env, platform, 'spqr')
+  const configuredNoodlesHome = env.HERMES_HOME === undefined && platform === 'win32'
+    ? readWindowsHome?.()
+    : env.HERMES_HOME
+  const noodlesHome = configuredNoodlesHome
+    ? normalizeHermesHomeRoot(configuredNoodlesHome, pathModule)
+    : platformDefaultHermesHome(home, env, platform, 'hermes')
+
+  if (pathsOverlap(spqrHome, noodlesHome, pathModule)) {
+    throw new Error('SPQR runtime home must not overlap Noodles runtime home')
+  }
+
+  return spqrHome
 }
 
 export function platformDefaultHermesHome(home, env = process.env, platform = process.platform, product = 'hermes') {
@@ -51,15 +104,9 @@ export function resolveDesktopUserData(defaultPath, env = process.env) {
 export function resolveDesktopHermesHome({ home, env = process.env, platform = process.platform, directoryExists = () => false, readWindowsHome = () => null, product = 'hermes' }) {
   const paths = platform === 'win32' ? path.win32 : path.posix
   if (product === 'spqr') {
-    if (env.SPQR_HOME) {
-      return normalizeHermesHomeRoot(env.SPQR_HOME, paths)
-    }
     // Keep development/fresh-install rehearsals isolated while production SPQR
-    // gets a stable data root that is independent from Noodles' runtime home.
-    if (env.HERMES_DESKTOP_USER_DATA_DIR) {
-      return paths.join(paths.resolve(env.HERMES_DESKTOP_USER_DATA_DIR), 'spqr-home')
-    }
-    return platformDefaultHermesHome(home, env, platform, 'spqr')
+    // gets a stable data root independent from Noodles' runtime home.
+    return resolveSpqrHome({ home, env, pathModule: paths, platform, readWindowsHome })
   }
   if (env.HERMES_HOME) {
     return normalizeHermesHomeRoot(env.HERMES_HOME, paths)

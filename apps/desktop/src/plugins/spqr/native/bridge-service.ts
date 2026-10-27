@@ -43,7 +43,15 @@ export interface StoredJob {
   created_at: number
   state: string
   terminal: boolean
+  forum_room_id?: string
 }
+
+export interface ForumRoomTeamMember {
+  slot: string
+  agentId: string
+}
+
+export type ForumRoomTeams = Record<string, ForumRoomTeamMember[]>
 
 export interface StartInput {
   slot: string
@@ -83,6 +91,7 @@ function text(value: unknown, field: string, max: number, required = true): stri
 export class BridgeService {
   private clients = new Map<string, Pick<McpStdioClient, 'callTool' | 'close'>>()
   private readonly jobsFile: string
+  private readonly forumTeamsFile: string
   private readonly runSystemctl: SystemctlRunner
 
   constructor(
@@ -92,6 +101,7 @@ export class BridgeService {
     systemctlRunner?: SystemctlRunner
   ) {
     this.jobsFile = path.join(stateDir, 'jobs.json')
+    this.forumTeamsFile = path.join(stateDir, 'forum-room-teams.json')
     this.runSystemctl = systemctlRunner ?? (args => this.systemctl(args))
   }
 
@@ -158,9 +168,64 @@ export class BridgeService {
   }
 
   async start(raw: unknown) {
+    return this.startTask(raw)
+  }
+
+  async startForumTask(raw: unknown) {
+    const input = (raw ?? {}) as Record<string, unknown>
+    const roomId = text(input.room_id, 'room_id', 128)!
+    const slot = this.slot(input.slot)
+    const agentId = text(input.agent_id, 'agent', 64)!
+    const team = this.forumRoomTeams()[roomId] ?? []
+
+    if (!team.some(member => member.slot === slot && member.agentId === agentId)) {
+      throw new Error('forum_room_team_denied')
+    }
+
+    return this.startTask({ ...input, slot, agent_id: agentId, access: 'read_only' }, roomId)
+  }
+
+  async setForumRoomTeamMember(raw: unknown) {
+    const input = (raw ?? {}) as Record<string, unknown>
+    const roomId = text(input.room_id, 'room_id', 128)!
+    const member = this.validateForumMember(input.member)
+    const allowed = input.allowed
+
+    if (typeof allowed !== 'boolean') {throw new Error('allowed must be a boolean')}
+
+    const teams = this.forumRoomTeams()
+    const current = teams[roomId] ?? []
+    const next = allowed
+      ? [...current.filter(item => item.slot !== member.slot || item.agentId !== member.agentId), member]
+      : current.filter(item => item.slot !== member.slot || item.agentId !== member.agentId)
+
+    if (next.length) {teams[roomId] = next} else {delete teams[roomId]}
+    this.writeForumRoomTeams(teams)
+
+    return teams
+  }
+
+  forumRoomTeams(): ForumRoomTeams {
+    try {
+      const value: unknown = JSON.parse(readFileSync(this.forumTeamsFile, 'utf8'))
+
+      if (!value || typeof value !== 'object' || Array.isArray(value)) {return {}}
+
+      return Object.fromEntries(Object.entries(value).flatMap(([roomId, members]) => {
+        if (!roomId || roomId.length > 128 || !Array.isArray(members)) {return []}
+        const valid = members.filter(member => this.isForumMember(member))
+
+        return valid.length ? [[roomId, valid]] : []
+      }))
+    } catch {
+      return {}
+    }
+  }
+
+  private async startTask(raw: unknown, forumRoomId?: string) {
     const input = (raw ?? {}) as Record<string, unknown>
     const slot = this.slot(input.slot)
-    const access = input.access === 'write' ? 'write' : 'read_only'
+    const access = forumRoomId ? 'read_only' : input.access === 'write' ? 'write' : 'read_only'
 
     const args: StartInput & { idempotency_key: string } = {
       slot,
@@ -187,7 +252,8 @@ export class BridgeService {
       access,
       created_at: Date.now(),
       state: view.state ?? 'queued',
-      terminal: Boolean(view.terminal)
+      terminal: Boolean(view.terminal),
+      forum_room_id: forumRoomId
     })
 
     return view
@@ -280,6 +346,25 @@ export class BridgeService {
     const tmp = `${this.jobsFile}.tmp`
     writeFileSync(tmp, JSON.stringify(jobs, null, 2), { mode: 0o600 })
     renameSync(tmp, this.jobsFile)
+  }
+
+  private isForumMember(value: unknown): value is ForumRoomTeamMember {
+    return typeof value === 'object' && value !== null
+      && typeof (value as ForumRoomTeamMember).slot === 'string' && SLOT_RE.test((value as ForumRoomTeamMember).slot)
+      && typeof (value as ForumRoomTeamMember).agentId === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test((value as ForumRoomTeamMember).agentId)
+  }
+
+  private validateForumMember(value: unknown): ForumRoomTeamMember {
+    if (!this.isForumMember(value)) {throw new Error('member is invalid')}
+
+    return { slot: value.slot, agentId: value.agentId }
+  }
+
+  private writeForumRoomTeams(teams: ForumRoomTeams) {
+    mkdirSync(path.dirname(this.forumTeamsFile), { recursive: true })
+    const tmp = `${this.forumTeamsFile}.tmp`
+    writeFileSync(tmp, JSON.stringify(teams, null, 2), { mode: 0o600 })
+    renameSync(tmp, this.forumTeamsFile)
   }
 
   private systemctl(args: string[]): Promise<string> {

@@ -4,10 +4,11 @@ Run `npm run test:spqr:electron --workspace apps/desktop` from the repository ro
 builds the desktop app, launches the real Electron shell, and exercises the SPQR plugin through its
 renderer, preload, native IPC, and persistence layers.
 
-The session backend and SPQR Bridge are isolated local fixtures by default. The Bridge fixture
-implements the MCP protocol and records requests in a temporary sandbox; it verifies deny-by-default
-room membership, read-only task context, exact workspace selection, result retrieval, and
-cancellation without contacting a real agent, provider, or daemon.
+The session backend and SPQR Bridge agent are isolated local fixtures by default. The Bridge fixture
+records MCP requests in a temporary sandbox. Room teams persist through Electron's native app-data
+store; the Forum-specific main-process route checks the exact room and `(slot, agentId)` before
+dispatch and forces `read_only`. The fixture verifies deny-by-default membership, context, workspace,
+result retrieval, and cancellation without contacting a real agent, provider, or daemon.
 
 The journey covers:
 
@@ -36,11 +37,24 @@ room team explicitly included `(caesar, codex)`. The child workspace was removed
 
 The live test used a loopback session-backend fixture; the SPQR Bridge daemon and Codex adapter were
 real. This is one successful provider receipt, not general provider health. Bridge `read_only` mode
-and the task instruction do not prove OS-level filesystem confinement. Room membership is currently
-enforced in the SPQR task dock, not as a Bridge security boundary. The room-team store is separate
-from station geometry. Corridor handoffs and prop grants remain unimplemented. Current systemd
-state was separately checked: `spqr-bridge.service` and the primary Noodles gateway were active, and
-the duplicate gateway was inactive and disabled. This does not establish SPQR's full standalone
-app lifecycle. A separate SPQR app identity, runtime home, and isolated-gateway selection are now
-implemented and packaged locally, but a real SPQR launch/reconnect and coexistence check are still
-pending. The SPQR Bridge daemon remains an independently supervised service.
+and the task instruction do not prove OS-level filesystem confinement. Room membership is enforced
+on the SPQR app's Forum dispatch route; direct Bridge clients and the separate generic Bridge view
+are outside that workflow rule. The room-team store is separate from station geometry. Corridor
+handoffs and prop grants remain unimplemented. A later isolated app lifecycle smoke confirmed a
+private gateway can start, survive app-window close, and recover after a deliberate stop/relaunch
+while the Noodles gateway and SPQR Bridge PIDs stayed unchanged. That smoke created runtime state but
+no real conversation or provider task; login/reboot supervision remains unverified. The SPQR Bridge
+daemon remains an independently supervised service. The recorded live provider task predates the
+main-process Forum room check; see the native-route acceptance below for the updated live result.
+
+## Native Forum route acceptance (2026-10-27)
+
+The current built SPQR app completed one live Forum task after the native main-process route accepted
+the explicitly selected `(caesar, codex)` member for Emperor's Court. The task ran in `read_only`
+mode and returned `forum-pong-1793133021408` from the temporary workspace
+`/home/jimmy/Projects/SPQR/workspaces/.forum-live-3601012-1793133018908`. The harness exited with
+code 0, asserted there were no renderer faults, removed the child workspace, and left the separate
+Noodles gateway and SPQR Bridge service unchanged. The session backend remained a loopback fixture;
+the real SPQR Bridge daemon and Codex adapter handled the task. This verifies one provider path through
+the current native Forum route. It does not prove general provider health, SPQR session-store
+persistence, or OS-level read-only confinement.

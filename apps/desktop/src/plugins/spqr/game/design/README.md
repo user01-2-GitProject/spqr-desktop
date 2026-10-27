@@ -50,7 +50,8 @@ SPQR does not infer authority from a prop's presence or type. Props stay geometr
 until the Bridge has an explicit, auditable capability-grant operation for them. Room teams are
 persisted separately from station geometry, start empty, and gate which enabled `(slot, agentId)`
 identities the Forum task dock can dispatch for the current room. The task dock's only offered
-access is `read_only`, so that is the current room ceiling. This is an SPQR UI policy gate; it does
-not replace Bridge-side authorization or adapter confinement. Corridor handoffs and prop grants
-remain unimplemented, and room policy still needs a trusted-runtime acceptance gate before it can
-be treated as a security boundary.
+access is `read_only`, so that is the current room ceiling. Electron persists this policy and checks
+the exact `(room, slot, agentId)` on the Forum-specific dispatch route; the ordinary Bridge view
+remains a separate manual-dispatch surface. This app-level check does not constrain direct Bridge
+clients or replace adapter confinement, and it is not an OS security boundary. Corridor handoffs
+and prop grants remain unimplemented.

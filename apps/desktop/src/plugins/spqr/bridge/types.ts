@@ -48,7 +48,15 @@ export interface StoredJob {
   created_at: number
   state: string
   terminal: boolean
+  forum_room_id?: string
 }
+
+export interface ForumRoomTeamMember {
+  slot: string
+  agentId: string
+}
+
+export type ForumRoomTeams = Record<string, ForumRoomTeamMember[]>
 
 export interface StartInput {
   slot: string
@@ -60,11 +68,18 @@ export interface StartInput {
   access?: 'read_only' | 'write'
 }
 
+export interface ForumTaskInput extends StartInput {
+  room_id: string
+}
+
 export interface BridgeApi {
   status(): Promise<BridgeStatus>
   setDaemonEnabled(enabled: boolean): Promise<BridgeStatus>
   agents(slot: string): Promise<BridgeAgents>
+  forumRoomTeams(): Promise<ForumRoomTeams>
+  setForumRoomTeamMember(roomId: string, member: ForumRoomTeamMember, allowed: boolean): Promise<ForumRoomTeams>
   start(input: StartInput): Promise<BridgeTask>
+  startForumTask(input: ForumTaskInput): Promise<BridgeTask>
   get(input: { slot: string; task_id: string; wait_seconds?: number }): Promise<BridgeTask>
   cancel(input: { slot: string; task_id: string }): Promise<BridgeTask>
   jobs(): Promise<StoredJob[]>

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { mkdtempSync, mkdirSync, rmSync, symlinkSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -92,4 +93,44 @@ test('SPQR resolves a private runtime home and ignores the upstream home overrid
     resolveDesktopHermesHome({ home: '/home/test', env: { HERMES_DESKTOP_USER_DATA_DIR: '/tmp/spqr-rehearsal' }, product: 'spqr' }),
     '/tmp/spqr-rehearsal/spqr-home'
   )
+  assert.throws(
+    () => resolveDesktopHermesHome({ home: '/home/test', env: { ...env, SPQR_HOME: '/home/test/.hermes/spqr' }, product: 'spqr' }),
+    /must not overlap Noodles runtime home/
+  )
+  assert.throws(
+    () => resolveDesktopHermesHome({ home: '/home/test', env: { SPQR_HOME: '/home/test/.hermes' }, product: 'spqr' }),
+    /must not overlap Noodles runtime home/
+  )
+  assert.throws(
+    () => resolveDesktopHermesHome({
+      home: 'C:\\Users\\test',
+      env: { SPQR_HOME: 'C:\\custom-noodles\\nested' },
+      platform: 'win32',
+      readWindowsHome: (): string => 'C:\\custom-noodles',
+      product: 'spqr'
+    }),
+    /must not overlap Noodles runtime home/
+  )
+})
+
+test.skipIf(process.platform === 'win32')('SPQR runtime-home overlap guard resolves symlink aliases', (): void => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'spqr-path-alias-'))
+  const noodlesHome = path.join(root, 'noodles')
+  const noodlesAlias = path.join(root, 'noodles-alias')
+  mkdirSync(noodlesHome)
+  symlinkSync(noodlesHome, noodlesAlias, 'dir')
+
+  try {
+    assert.throws(
+      () => resolveDesktopHermesHome({
+        home: root,
+        env: { HERMES_HOME: noodlesHome, SPQR_HOME: path.join(noodlesAlias, 'spqr') },
+        platform: 'linux',
+        product: 'spqr'
+      }),
+      /must not overlap Noodles runtime home/
+    )
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })
