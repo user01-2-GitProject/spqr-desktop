@@ -55,5 +55,26 @@ Real Electron against the running daemon (`verification/`):
 - caesar → claude: delegated and tracked, but the agent **failed**: the daemon's `claude` login expired
   ("OAuth session expired and could not be refreshed"). Re-login `claude`, then rerun the harness.
 
-Rerun: `SPQR_TEST_SLOT=codex SPQR_TEST_AGENT=omp node .../electron-bridge.mjs` (defaults caesar → claude).
+Rerun: `SPQR_TEST_SLOT=codex SPQR_TEST_AGENT=omp node .../electron-bridge.mjs` (defaults caesar → omp).
+The scratch workspace defaults to the sibling `SPQR/workspaces` worker root; override with
+`SPQR_TEST_WORKSPACE_ROOT` when the daemon config uses a different allowed worker root.
 Strings are English only for now; other locales fall back to English.
+
+## Live verification (2026-10-26)
+
+Updated `electron-bridge.mjs` to follow the current Throne controls and place its temporary
+workspace under an allowed worker root. This passed in live Electron:
+
+```sh
+SPQR_TEST_SLOT=caesar SPQR_TEST_AGENT=omp node apps/desktop/src/plugins/spqr/bridge/verification/electron-bridge.mjs
+```
+
+The preload connected to the running daemon, the Brain listed Body agents, and a read-only task
+returned the exact `pong` response with no renderer errors. The harness uses a loopback Hermes
+gateway fixture; the SPQR daemon and OMP agent are real.
+
+At Jimmy's request, stopped the stuck `hermes-gateway-3a9860e6.service` auto-restart unit. The
+primary `hermes-gateway.service` and `spqr-bridge.service` remained active. The separate
+`hermes --profile caesar mcp test spqr-bridge` check returned `Connection closed`; the caesar
+profile registration is disabled and launches the standalone server command, so that path is not
+verified by the live Electron smoke. No Hermes profile configuration was changed.
