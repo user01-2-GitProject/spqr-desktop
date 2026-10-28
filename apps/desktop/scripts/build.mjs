@@ -29,6 +29,9 @@ export function buildSourceDesktop({ source = repoRoot, icons, run = execFileSyn
   if (!nativeInputsComplete({ source, nativeDeps })) step('apps/desktop/scripts/stage-native-deps.mjs')
   step('scripts/build/desktop.mjs', ['--source', source, '--icons', icons,
     '--stamp', join(app, 'build/install-stamp.json'), '--native-deps', nativeDeps, '--out', join(app, 'dist')])
+  if (process.env.SPQR_DESKTOP === '1') {
+    cpSync(join(app, 'spqr-engine/fixtures'), join(app, 'dist/spqr-engine/fixtures'), { recursive: true })
+  }
 }
 
 

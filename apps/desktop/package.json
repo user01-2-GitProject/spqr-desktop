@@ -74,7 +74,8 @@
     "check:lint": "npm run typecheck && npm run lint",
     "check": "npm run check:lint && npm run test:ui && npm run test:desktop:platforms && npm run test:desktop:all",
     "test:e2e": "npm run build && playwright test e2e/",
-  "test:spqr:electron": "npm run build && node src/plugins/spqr/verification/electron-forum-integration.mjs",
+    "test:spqr:electron": "cross-env SPQR_DESKTOP=1 npm run build && cross-env SPQR_DESKTOP=1 node src/plugins/spqr/verification/electron-forum-integration.mjs",
+    "test:spqr:packaged": "cross-env SPQR_DESKTOP=1 node scripts/spqr-packaged-smoke.mjs",
     "test:e2e:visual": "npm run build && WLR_BACKENDS=headless WLR_NO_HARDWARE_CURSORS=1 cage -- npx playwright test e2e/ --reporter=list",
     "test:e2e:update-snapshots": "npm run build && WLR_BACKENDS=headless WLR_NO_HARDWARE_CURSORS=1 cage -- npx playwright test e2e/ --reporter=list --update-snapshots",
     "repro:short-session-hang": "node scripts/run-short-session-hang-repro.mjs"

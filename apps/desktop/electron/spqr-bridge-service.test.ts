@@ -170,3 +170,58 @@ test('jobs file is private to the user', async () => {
   assert.equal(raw[0].slot, 'codex')
   assert.ok(!JSON.stringify(raw).includes('secret'), 'token contents never reach the jobs file')
 })
+
+test('Forum task identities and terminal results survive desktop service recreation', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'spqr-bridge-recovery-'))
+  onTestFinished(() => rm(root, { recursive: true, force: true }))
+  const configDir = path.join(root, 'config')
+  const repo = path.join(root, 'repo')
+  const stateDir = path.join(root, 'state')
+  await mkdir(path.join(repo, 'scripts'), { recursive: true })
+  await mkdir(configDir)
+  await mkdir(stateDir)
+  await writeFile(path.join(repo, 'scripts', 'spqr-v2'), 'test bridge client target')
+  for (const slot of ['caesar', 'codex']) await writeFile(path.join(configDir, `${slot}.token`), 'secret')
+  await writeFile(path.join(configDir, 'bridge.sock'), '')
+
+  const daemonJobs = new Map<string, Record<string, unknown>>()
+  const makeClient: ConstructorParameters<typeof BridgeService>[2] = spec => ({
+    callTool: async (name, args) => {
+      const slot = spec.args[0]
+      if (name === 'start_task') {
+        const taskId = `${slot}-task`
+        const job = { task_id: taskId, agent_id: args.agent_id, state: 'running', terminal: false }
+        daemonJobs.set(`${slot}:${taskId}`, job)
+        return job
+      }
+      const job = daemonJobs.get(`${slot}:${String(args.task_id)}`)
+      if (!job) throw new Error('task_not_found')
+      if (name === 'cancel_task') Object.assign(job, { state: 'cancelled', terminal: true })
+      if (name === 'get_task') Object.assign(job, { state: 'succeeded', terminal: true, result_text: `result from ${slot}` })
+      return job
+    },
+    close: () => {}
+  })
+  const first = new BridgeService({ configDir, repo }, stateDir, makeClient, async () => 'active')
+  onTestFinished(() => first.close())
+  for (const [roomId, slot, agentId] of [['atrium', 'caesar', 'codex'], ['atrium', 'codex', 'claude']] as const) {
+    await first.setForumRoomTeamMember({ room_id: roomId, member: { slot, agentId }, allowed: true })
+  }
+  const cancelled = await first.startForumTask({ room_id: 'atrium', slot: 'caesar', agent_id: 'codex', task: 'cancel one', workspace: '/tmp' }) as { task_id: string }
+  const successful = await first.startForumTask({ room_id: 'atrium', slot: 'codex', agent_id: 'claude', task: 'finish another', workspace: '/tmp' }) as { task_id: string }
+  await first.cancel({ slot: 'caesar', task_id: cancelled.task_id })
+  first.close()
+
+  const second = new BridgeService({ configDir, repo }, stateDir, makeClient, async () => 'active')
+  onTestFinished(() => second.close())
+  assert.deepEqual(second.forumRoomTeams().atrium, [
+    { slot: 'caesar', agentId: 'codex' },
+    { slot: 'codex', agentId: 'claude' }
+  ])
+  assert.equal(second.jobs().find(job => job.task_id === cancelled.task_id)?.state, 'cancelled')
+  const recovered = await second.get({ slot: 'codex', task_id: successful.task_id }) as { result_text: string; state: string }
+  assert.equal(recovered.result_text, 'result from codex')
+  assert.equal(recovered.state, 'succeeded')
+  assert.equal(second.jobs().find(job => job.task_id === cancelled.task_id)?.slot, 'caesar')
+  assert.equal(second.jobs().find(job => job.task_id === successful.task_id)?.slot, 'codex')
+})

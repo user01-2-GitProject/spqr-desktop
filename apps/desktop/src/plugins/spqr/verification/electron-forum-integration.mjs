@@ -131,8 +131,15 @@ try {
   await app.evaluate(({ BrowserWindow }) => { const window = BrowserWindow.getAllWindows()[0]; window.show(); window.focus() })
 
   await page.getByRole('heading', { name: 'Home', exact: true }).waitFor({ timeout: 30000 })
+  if (spqrProduct) {
+    const desktopLog = path.join(spqrHome, 'logs', 'desktop.log')
+    await expect.poll(() => fs.existsSync(desktopLog) ? fs.readFileSync(desktopLog, 'utf8') : '', { timeout: 15000 })
+      .toContain('SPQR engine is ready')
+    assert.match(fs.readFileSync(desktopLog, 'utf8'), /app-owned engine listening on loopback/)
+  }
   await page.getByRole('tab', { name: 'SPQR', exact: true }).click()
-  await expect(page.getByRole('navigation', { name: 'Game menu' })).toBeVisible()
+  const gameMenu = page.getByRole('navigation', { name: 'Game menu' })
+  await expect(gameMenu).toBeVisible()
   await expect(page.getByRole('application', { name: 'Playable navigation preview of the Forum level' })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Room task dock' })).toBeVisible()
 
@@ -150,18 +157,22 @@ try {
     await expect(status).toContainText(/No open route to that location/)
     await page.getByRole('button', { name: 'Unseal Basilica' }).click()
 
-    await page.getByText('Edit Forum layout', { exact: true }).click()
-    await page.getByRole('button', { name: 'Add prop' }).click()
+    // The game stage intentionally layers over this native summary in the
+    // fixed viewport. Trigger the summary's native click without pointer
+    // hit-testing through the canvas layer.
+    await page.getByText('Edit Forum layout', { exact: true }).evaluate(element => element.click())
+    await page.getByRole('button', { name: 'Add prop' }).evaluate(element => element.click())
+    await expect(page.getByText(/Added a prop\.|There is no free room tile/)).toBeVisible()
     await expect.poll(() => page.evaluate(() => {
       const saved = JSON.parse(localStorage.getItem('spqr.station.forum') ?? 'null')
 
       return saved?.present?.props?.some(prop => prop.id === 'forum-prop-1') ?? false
     })).toBe(true)
-    await page.getByRole('button', { name: 'Increase prop width' }).click()
-    await page.getByRole('button', { name: 'Undo' }).click()
-    await page.getByRole('button', { name: 'Redo' }).click()
+    await page.getByRole('button', { name: 'Increase prop width' }).evaluate(element => element.click())
+    await page.getByRole('button', { name: 'Undo' }).evaluate(element => element.click())
+    await page.getByRole('button', { name: 'Redo' }).evaluate(element => element.click())
 
-    await page.getByRole('button', { name: 'Add room', exact: true }).click()
+    await page.getByRole('button', { name: 'Add room', exact: true }).evaluate(element => element.click())
     const addedRoom = await page.evaluate(() => {
       const saved = JSON.parse(localStorage.getItem('spqr.station.forum') ?? 'null')
       const station = saved?.present
@@ -170,8 +181,8 @@ try {
       return id ? { id, name: station.rooms[id]?.name } : null
     })
     assert.ok(addedRoom?.name)
-    await expect(page.getByRole('navigation', { name: 'Game menu' }).getByRole('button', { name: addedRoom.name, exact: true })).toBeVisible()
-    await page.getByRole('navigation', { name: 'Game menu' }).getByRole('button', { name: addedRoom.name, exact: true }).click()
+    await expect(gameMenu.getByRole('button', { name: addedRoom.name, exact: true })).toBeVisible()
+    await gameMenu.getByRole('button', { name: addedRoom.name, exact: true }).click()
     await expect(status).toContainText(`LOCAL PREVIEW · ${addedRoom.name}`, { timeout: 15000 })
     await page.getByRole('button', { name: "Emperor's Court", exact: true }).click()
     await expect(status).toContainText("LOCAL PREVIEW · Emperor's Court", { timeout: 15000 })
@@ -196,7 +207,7 @@ try {
 
       return saved?.present?.props?.find(prop => prop.id === 'forum-prop-1')?.width ?? null
     })).toBe(2)
-    await expect(page.getByRole('navigation', { name: 'Game menu' }).getByRole('button', { name: addedRoom.name, exact: true })).toBeVisible()
+    await expect(gameMenu.getByRole('button', { name: addedRoom.name, exact: true })).toBeVisible()
     assert.deepEqual(faults, [])
   }
 

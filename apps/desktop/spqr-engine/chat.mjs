@@ -137,21 +137,24 @@ export function modelInfo() {
   }
 }
 
-export function chatRpc({ broadcast, defaultCwd }) {
+export function chatRpc({ broadcast, defaultCwd, childEnv = process.env, brains = BRAINS }) {
   let seq = 0
+  const activeTurns = new Map()
+  const activePromises = new Set()
+  const scheduledTurns = new Map()
+  let closing = false
+  const brainFor = s => brains[s?.brain] || brains[currentBrain]
   const event = (type, sessionId, payload = {}) =>
     broadcast({ jsonrpc: '2.0', method: 'event', params: { type, session_id: sessionId, payload, seq: ++seq } })
 
-  async function runTurn(s, text) {
+  async function runTurn(s, text, userRow) {
+    const controller = new AbortController()
+    activeTurns.set(s.id, controller)
     s.running = true
     s.lastActive = Date.now() / 1000
-    const userRow = ++rowCounter
-
-    s.messages.push({ role: 'user', content: text, row: userRow, at: Date.now() / 1000 })
-    event('sessions.changed', '')
     event('message.start', s.id)
 
-    const brain = brainOf(s)
+    const brain = brainFor(s)
 
     try {
       const result = await brain.run({
@@ -159,6 +162,8 @@ export function chatRpc({ broadcast, defaultCwd }) {
         cwd: s.cwd,
         model: s.model,
         resume: s.resume,
+        signal: controller.signal,
+        env: childEnv,
         onText: piece => event('message.delta', s.id, { text: piece })
       })
 
@@ -190,12 +195,13 @@ export function chatRpc({ broadcast, defaultCwd }) {
         }
       })
     } catch (error) {
-      const message = `${brainOf(s).label} could not answer: ${error?.message || error}`
+      const message = `${brainFor(s).label} could not answer: ${error?.message || error}`
 
       s.messages.push({ role: 'assistant', content: message, row: ++rowCounter, at: Date.now() / 1000 })
       event('error', s.id, { message })
       event('message.complete', s.id, { text: message, status: 'error' })
     } finally {
+      activeTurns.delete(s.id)
       s.running = false
       s.lastActive = Date.now() / 1000
       persist()
@@ -205,6 +211,28 @@ export function chatRpc({ broadcast, defaultCwd }) {
   }
 
   return {
+    async close() {
+      closing = true
+      for (const [timer, pending] of scheduledTurns) {
+        clearTimeout(timer)
+        pending.s.running = false
+        pending.s.messages.push({
+          role: 'assistant',
+          content: 'SPQR shut down before this response started.',
+          row: ++rowCounter,
+          at: Date.now() / 1000
+        })
+        pending.s.lastActive = Date.now() / 1000
+        event('message.complete', pending.s.id, {
+          text: 'SPQR shut down before this response started.',
+          status: 'error'
+        })
+      }
+      scheduledTurns.clear()
+      persist()
+      for (const controller of activeTurns.values()) controller.abort(new Error('SPQR engine is shutting down'))
+      await Promise.allSettled([...activePromises])
+    },
     'session.create': params => {
       const id = randomBytes(4).toString('hex')
       const s = {
@@ -212,7 +240,7 @@ export function chatRpc({ broadcast, defaultCwd }) {
         stored: storedId(),
         cwd: params.cwd || defaultCwd,
         brain: currentBrain,
-        model: BRAINS[currentBrain].models()[0],
+        model: brains[currentBrain].models()[0],
         title: '',
         messages: [],
         resume: null,
@@ -248,20 +276,37 @@ export function chatRpc({ broadcast, defaultCwd }) {
         throw new Error('unknown session')
       }
 
+      if (closing) throw new Error('SPQR engine is shutting down')
       if (s.running) {
-        throw new Error(`${brainOf(s).label} is still answering the previous message`)
+        throw new Error(`${brainFor(s).label} is still answering the previous message`)
       }
 
       const text = String(params.text || '').trim()
+
+      if (!text) throw new Error('message text is required')
 
       if (!s.title) {
         s.title = text.slice(0, 60)
       }
 
-      // Answer the request first, then start streaming events, like Hermes does.
-      setTimeout(() => void runTurn(s, text), 20)
+      const userRow = ++rowCounter
+      s.messages.push({ role: 'user', content: text, row: userRow, at: Date.now() / 1000 })
+      s.running = true
+      s.lastActive = Date.now() / 1000
+      persist()
+      event('sessions.changed', '')
 
-      return { status: 'streaming', user_row_id: rowCounter + 1 }
+      // Answer the request first, then start streaming events, like Hermes does.
+      const timer = setTimeout(() => {
+        scheduledTurns.delete(timer)
+        if (closing) return
+        const turn = runTurn(s, text, userRow)
+        activePromises.add(turn)
+        void turn.finally(() => activePromises.delete(turn))
+      }, 20)
+      scheduledTurns.set(timer, { s, text, userRow })
+
+      return { status: 'streaming', user_row_id: userRow }
     },
 
     // Reopening a saved chat (sidebar click, /resume): the app names it by its stored id.
@@ -291,18 +336,20 @@ export function chatRpc({ broadcast, defaultCwd }) {
         return { value: params.value }
       }
 
-      const [model, ...flags] = String(params.value || '').trim().split(/\s+/)
+      const [model, ...flags] = String(params.value || '')
+        .trim()
+        .split(/\s+/)
       const i = flags.indexOf('--provider')
       const id = i >= 0 ? flags[i + 1] : null
 
-      if (!id || !BRAINS[id]) {
+      if (!id || !brains[id]) {
         throw new Error(`No agent named ${id || model} is available as the Brain`)
       }
 
       const s = sessions.get(params.session_id)
 
       if (s && s.running) {
-        throw new Error(`${brainOf(s).label} is still answering; pick again when it's done`)
+        throw new Error(`${brainFor(s).label} is still answering; pick again when it's done`)
       }
 
       currentBrain = id
@@ -313,7 +360,7 @@ export function chatRpc({ broadcast, defaultCwd }) {
         }
 
         s.brain = id
-        s.model = BRAINS[id].models().includes(model) ? model : BRAINS[id].models()[0]
+        s.model = brains[id].models().includes(model) ? model : brains[id].models()[0]
         persist()
         event('session.info', s.id, sessionInfo(s))
       }
@@ -322,7 +369,9 @@ export function chatRpc({ broadcast, defaultCwd }) {
     },
     'subagent.list': () => ({ subagents: [], delegations: [] }),
     'process.list': () => ({ processes: [] }),
-    'session.control.read': () => ({ control: { goal: null, loop: null, heartbeat: null, revision: '', updated_at: 0 } }),
+    'session.control.read': () => ({
+      control: { goal: null, loop: null, heartbeat: null, revision: '', updated_at: 0 }
+    }),
     'approval.pending': () => ({ approvals: [] }),
     'commands.catalog': () => ({ pairs: [] }),
     'complete.path': () => ({ items: [] }),

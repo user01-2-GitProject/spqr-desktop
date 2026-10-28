@@ -44,6 +44,7 @@ import type { Session } from 'electron'
 
 import { registerBridgeIpc } from '../src/plugins/spqr/native/bridge-ipc'
 import { memoryRendererUrlMatches, registerMemoryIpc } from '../src/plugins/spqr/native/memory-ipc'
+import { startSpqrEngine } from '../spqr-engine/server.mjs'
 
 import { type ActiveRuntimeState, classifyActiveRuntime } from './active-runtime-state'
 import { HERMES_API_EXPECTED_404 } from './api-expected-404'
@@ -1292,6 +1293,27 @@ const HERMES_HOME: string = resolveDesktopHermesHome({
   directoryExists,
   readWindowsHome: (): string | null => readWindowsUserEnvVar('HERMES_HOME')
 })
+
+let spqrEngine: Awaited<ReturnType<typeof startSpqrEngine>> | null = null
+let spqrEnginePromise: Promise<Awaited<ReturnType<typeof startSpqrEngine>>> | null = null
+
+function ensureSpqrEngine() {
+  if (!PRODUCT_IDENTITY.spqr) {
+    throw new Error('The SPQR engine can only be started by the SPQR product.')
+  }
+  if (spqrEngine) return Promise.resolve(spqrEngine)
+  if (!spqrEnginePromise) {
+    spqrEnginePromise = startSpqrEngine({
+      home: path.join(HERMES_HOME, 'engine'),
+      cwd: process.env.SPQR_WORKSPACE || path.join(app.getPath('home'), 'Projects', 'SPQR')
+    }).then(engine => {
+      spqrEngine = engine
+      rememberLog('[spqr] app-owned engine listening on loopback')
+      return engine
+    }).finally(() => { spqrEnginePromise = null })
+  }
+  return spqrEnginePromise
+}
 
 // #77311: `desktop.electron_flags` and the renderer heap ceiling
 // (`desktop.renderer_max_old_space_mb`) used to reach Chromium only through
@@ -12011,7 +12033,11 @@ async function startHermes(requestedProfile?: string) {
       // remotes and Apply invalidated this attempt), bail before probing.
       backendConnectionState.assertCurrentAttempt(connectionAttempt)
 
-      await advanceBootProgress('backend.remote', `Connecting to remote Hermes backend at ${remote.baseUrl}`, 24)
+      await advanceBootProgress(
+        'backend.remote',
+        PRODUCT_IDENTITY.spqr ? 'Connecting to the SPQR engine' : `Connecting to remote Hermes backend at ${remote.baseUrl}`,
+        24
+      )
       await waitForRemoteHermes(remote)
 
       // Second async boundary: the health probe itself can outlive the
@@ -12020,13 +12046,28 @@ async function startHermes(requestedProfile?: string) {
 
       updateBootProgress({
         phase: 'backend.ready',
-        message: 'Remote Hermes backend is ready',
+        message: PRODUCT_IDENTITY.spqr ? 'SPQR engine is ready' : 'Remote Hermes backend is ready',
         progress: 94,
         running: true,
         error: null
       })
 
       return createPrimaryRemoteConnection(remote, hermesLog.slice(-80), getWindowState())
+    }
+
+    if (PRODUCT_IDENTITY.spqr) {
+      await advanceBootProgress('backend.resolve', 'Starting the SPQR engine', 8)
+      const engine = await ensureSpqrEngine()
+      backendConnectionState.assertCurrentAttempt(connectionAttempt)
+      return connectRemote({
+        baseUrl: engine.baseUrl,
+        authMode: 'token',
+        headers: {},
+        remoteKind: 'url',
+        source: 'SPQR engine',
+        token: engine.token,
+        wsUrl: engine.wsUrl
+      })
     }
 
     await advanceBootProgress('backend.resolve', 'Resolving Hermes backend', 8)
@@ -18397,6 +18438,17 @@ app.on('before-quit', event => {
   const teardownTasks: QuitTeardownTask[] = [
     { run: (): Promise<void> => backendShutdown.run(), waitForCompletion: backendNeedsWait }
   ]
+
+  if (PRODUCT_IDENTITY.spqr && (spqrEngine || spqrEnginePromise)) {
+    teardownTasks.push({
+      run: async () => {
+        const engine = spqrEngine || (spqrEnginePromise ? await spqrEnginePromise.catch(() => null) : null)
+        if (engine) await engine.close()
+        spqrEngine = null
+      },
+      waitForCompletion: true
+    })
+  }
 
   if (sshNeedsWait) {
     teardownTasks.push({ run: teardownSshForQuit, waitForCompletion: true })

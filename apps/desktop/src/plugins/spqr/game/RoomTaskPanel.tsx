@@ -154,18 +154,26 @@ export function RoomTaskPanel({ api = window.hermesDesktop?.spqrBridge }: { api?
     }
 
     let stopped = false
-    void Promise.all(status.slots.map(async item => ({
+    void Promise.allSettled(status.slots.map(async item => ({
       slot: item,
       agents: (await api.agents(item)).agents ?? []
-    }))).then(rosters => {
+    }))).then(async results => {
       if (stopped) {return}
+      const rosters = results.flatMap(result => result.status === 'fulfilled' ? [result.value] : [])
       syncForumAgentRoster(rosters.flatMap(roster => roster.agents
         .filter(agent => agent.enabled)
         .map(agent => ({ slot: roster.slot, agentId: agent.id }))))
 
-      return api.jobs().then(syncForumAgentJobs)
-    }).catch(e => {
-      if (!stopped) {setError(errorMessage(e))}
+      const failedSlots = results.flatMap((result, index) => result.status === 'rejected' ? [status.slots[index]] : [])
+      if (failedSlots.length) {
+        setError(`Could not load agents from ${failedSlots.join(', ')}.`)
+      }
+      try {
+        const jobs = await api.jobs()
+        if (!stopped) syncForumAgentJobs(jobs)
+      } catch (e) {
+        if (!stopped) setError(errorMessage(e))
+      }
     })
 
     return () => { stopped = true }

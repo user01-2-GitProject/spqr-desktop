@@ -124,6 +124,21 @@ test('the task dock stays disabled when the bridge is offline', async () => {
   expect((screen.getByRole('button', { name: 'Send read-only task' }) as HTMLButtonElement).disabled).toBe(true)
 })
 
+test('one unavailable slot does not hide agents from healthy Forum slots', async () => {
+  const api = fakeApi({
+    status: vi.fn(async () => ({ configDir: '/config', repo: '/spqr', daemonRunning: true, scriptFound: true, slots: ['caesar', 'omp'], defaultWorkspace: '/spqr/workspaces' })),
+    agents: vi.fn(async slot => {
+      if (slot === 'omp') throw new Error('slot unavailable')
+      return { agents: [{ id: 'codex', adapter: 'codex', enabled: true, access_modes: ['read_only'], write_possible_with_grant: false, description: '', limitations: [] }], max_timeout_seconds: 60 }
+    })
+  })
+  render(<RoomTaskPanel api={api} />)
+
+  await waitFor(() => expect(screen.getByRole('checkbox', { name: "Add to Emperor's Court team: caesar · codex" })).toBeTruthy())
+  expect(screen.getByRole('alert').textContent).toContain('Could not load agents from omp.')
+  expect(api.jobs).toHaveBeenCalled()
+})
+
 test('room tasks are denied until the selected identity is explicitly added to the room team', async () => {
   const api = fakeApi()
   render(<RoomTaskPanel api={api} />)
