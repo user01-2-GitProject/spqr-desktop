@@ -20,6 +20,7 @@ import { LibrarySettings } from './memory/LibrarySettings'
 import { MemoryView } from './memory/MemoryView'
 import { startRomanNumerals } from './numerals'
 import { applySpqrWording } from './wording'
+import { WorkflowPane } from './workflow/WorkflowPane'
 
 // Before the first render, so every screen reads SPQR from the start.
 applySpqrWording()
@@ -34,7 +35,7 @@ function SpqrMarker() {
 
 /** Always-visible SPQR doors in the titlebar, whichever sidebar tab or page is showing. */
 /** Every functional SPQR pane, so one click can bring any closed one back. */
-const SPQR_PANES = ['spqr:command', 'spqr:chats']
+const SPQR_PANES = ['spqr:command', 'spqr:workflow', 'spqr:chats']
 
 function openSpqrHome() {
   host.navigate('/bridge')
@@ -113,6 +114,21 @@ const plugin: HermesPlugin = {
         dock: { pane: 'files', pos: 'right', enforce: true }
       },
       render: () => <ChatsColumn />
+    })
+
+    // Operational view of the same work shown spatially in the Forum. This
+    // occupies the column vacated when Library/Feynman moved to the far edge.
+    ctx.register({
+      id: 'workflow',
+      area: 'panes',
+      title: 'Workflow',
+      data: {
+        placement: 'main',
+        width: '300px',
+        lifecycleKeepAlive: true,
+        dock: { pane: 'workspace', pos: 'right', enforce: true }
+      },
+      render: () => <WorkflowPane />
     })
 
     ctx.register({

@@ -38,10 +38,11 @@ describe('SPQR functional navigation', () => {
   it('registers only the two finished panes', () => {
     const panes = registerPlugin().filter(contribution => contribution.area === 'panes')
 
-    expect(panes.map(pane => pane.id)).toEqual(['command', 'chats'])
+    expect(panes.map(pane => pane.id)).toEqual(['command', 'chats', 'workflow'])
     expect(panes.map(pane => pane.data)).toMatchObject([
       { dock: { enforce: true, pane: 'sessions', pos: 'center' } },
-      { dock: { enforce: true, pane: 'files', pos: 'right' } }
+      { dock: { enforce: true, pane: 'files', pos: 'right' } },
+      { dock: { enforce: true, pane: 'workspace', pos: 'right' } }
     ])
   })
 
@@ -64,6 +65,7 @@ describe('SPQR functional navigation', () => {
     expect(navigate).toHaveBeenNthCalledWith(2, '/bridge-console')
     expect(navigate).toHaveBeenNthCalledWith(3, '/shared-memory')
     expect(revealPane).toHaveBeenCalledWith('spqr:command')
+    expect(revealPane).toHaveBeenCalledWith('spqr:workflow')
     expect(revealPane).toHaveBeenCalledWith('spqr:chats')
     expect(revealPane).not.toHaveBeenCalledWith('spqr:upper')
     expect(revealPane).not.toHaveBeenCalledWith('spqr:lower')

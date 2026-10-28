@@ -1,0 +1,97 @@
+.spqr-workflow-pane {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+  gap: 0.65rem;
+  overflow: hidden;
+  padding: 0.75rem;
+  color: var(--ui-text-secondary);
+}
+
+.spqr-workflow-pane > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.spqr-workflow-pane > header div {
+  display: grid;
+}
+
+.spqr-workflow-pane > header span,
+.spqr-workflow-position-heading b {
+  color: var(--dt-midground, var(--dt-ring));
+  font-family: var(--spqr-display);
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.spqr-workflow-pane > header strong {
+  color: var(--ui-text-primary);
+  font-family: var(--spqr-display);
+  font-size: 0.8rem;
+}
+
+.spqr-workflow-pane > p {
+  margin: 0;
+  font-size: 0.6875rem;
+}
+
+.spqr-workflow-positions {
+  display: grid;
+  min-height: 0;
+  gap: 0.5rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 0.2rem;
+  scrollbar-gutter: stable;
+}
+
+.spqr-workflow-positions article {
+  display: grid;
+  gap: 0.45rem;
+  border: 1px solid var(--dt-border);
+  border-radius: 0.5rem;
+  padding: 0.55rem;
+  background: color-mix(in srgb, var(--ui-bg-editor) 88%, transparent);
+}
+
+.spqr-workflow-position-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 0.45rem;
+}
+
+.spqr-workflow-position-heading strong {
+  color: var(--ui-text-primary);
+  font-size: 0.75rem;
+}
+
+.spqr-workflow-positions label {
+  display: grid;
+  gap: 0.2rem;
+  color: var(--ui-text-tertiary);
+  font-size: 0.625rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.spqr-workflow-positions select {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--dt-border);
+  border-radius: 0.35rem;
+  padding: 0.35rem;
+  background: var(--ui-bg-editor);
+  color: var(--ui-text-primary);
+  font-size: 0.6875rem;
+  text-transform: none;
+}
+
+.spqr-workflow-created {
+  color: var(--ui-text-success);
+}

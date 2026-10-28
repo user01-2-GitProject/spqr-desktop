@@ -123,6 +123,10 @@ interface CapabilityCatalog {
 }
 interface CreateAgentDialogProps {
   onClose: () => void
+  /** Preserve Bot Mode by default; embedded consumers can keep their own workspace visible. */
+  openCanonicalChat?: boolean
+  /** Reports the created profile without changing the existing roster lifecycle. */
+  onCreated?: (bot: RosterRow) => void
   /** Opens the editor for a just-created local bot whose model is not ready. */
   onConfigureModel?: (bot: RosterRow) => void
   open: boolean
@@ -280,7 +284,7 @@ function useDraftProfile(
   return { discardDraft, draftGenRef, draftTargetRef }
 }
 
-export function CreateAgentDialog({ open, onClose, onConfigureModel, roster }: CreateAgentDialogProps) {
+export function CreateAgentDialog({ open, onClose, openCanonicalChat = true, onConfigureModel, onCreated, roster }: CreateAgentDialogProps) {
   const { t } = useI18n()
   const b = useBots()
   const [name, setName] = useState('')
@@ -681,6 +685,7 @@ export function CreateAgentDialog({ open, onClose, onConfigureModel, roster }: C
       const wasRemote = remoteTarget
       reset()
       onClose()
+      onCreated?.(bot)
 
       if (wasRemote) {
         // The bot lives on another machine: it appears in the roster via the
@@ -689,6 +694,12 @@ export function CreateAgentDialog({ open, onClose, onConfigureModel, roster }: C
         queryClient.invalidateQueries({
           queryKey: ROSTER_KEY
         })
+
+        return
+      }
+
+      if (!openCanonicalChat) {
+        queryClient.invalidateQueries({ queryKey: ROSTER_KEY })
 
         return
       }
