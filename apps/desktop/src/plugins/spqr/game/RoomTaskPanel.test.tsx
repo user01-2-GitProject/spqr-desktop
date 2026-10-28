@@ -139,6 +139,32 @@ test('one unavailable slot does not hide agents from healthy Forum slots', async
   expect(api.jobs).toHaveBeenCalled()
 })
 
+test('a failed provider start leaves other room-team units available', async () => {
+  setForumRoomTeamMember('atrium', { slot: 'caesar', agentId: 'codex' }, true)
+  setForumRoomTeamMember('atrium', { slot: 'omp', agentId: 'omp-fast' }, true)
+  const api = fakeApi({
+    status: vi.fn(async () => ({ configDir: '/config', repo: '/spqr', daemonRunning: true, scriptFound: true, slots: ['caesar', 'omp'], defaultWorkspace: '/spqr/workspaces' })),
+    agents: vi.fn(async slot => ({
+      agents: [{ id: slot === 'omp' ? 'omp-fast' : 'codex', adapter: slot === 'omp' ? 'omp' : 'codex', enabled: true, access_modes: ['read_only'], write_possible_with_grant: false, description: '', limitations: [] }],
+      max_timeout_seconds: 60
+    })),
+    startForumTask: vi.fn(async () => { throw new Error('selected provider unavailable') })
+  })
+  render(<RoomTaskPanel api={api} />)
+
+  const healthyUnit = await screen.findByRole('checkbox', { name: 'Remove from Emperor\'s Court team: caesar · codex' }) as HTMLInputElement
+  await screen.findByRole('checkbox', { name: 'Remove from Emperor\'s Court team: omp · omp-fast' })
+  fireEvent.change(screen.getByRole('combobox', { name: 'Slot' }), { target: { value: 'omp' } })
+  await waitFor(() => expect(screen.getByRole('option', { name: 'omp · omp-fast' })).toBeTruthy())
+  fireEvent.change(screen.getByRole('combobox', { name: 'Agent' }), { target: { value: 'omp-fast' } })
+  fireEvent.change(screen.getByRole('textbox', { name: 'Task for this room' }), { target: { value: 'Check the selected provider.' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Send read-only task' }))
+
+  expect((await screen.findByRole('alert')).textContent).toContain('selected provider unavailable')
+  expect(healthyUnit.checked).toBe(true)
+  expect(screen.getByRole('checkbox', { name: 'Remove from Emperor\'s Court team: omp · omp-fast' })).toBeTruthy()
+})
+
 test('room tasks are denied until the selected identity is explicitly added to the room team', async () => {
   const api = fakeApi()
   render(<RoomTaskPanel api={api} />)
