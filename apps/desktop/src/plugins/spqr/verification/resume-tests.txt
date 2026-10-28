@@ -1,0 +1,36 @@
+
+ RUN  v4.1.11 /home/jimmy/Projects (jimmy's)/SPQR/shared-memory-work/apps/desktop
+
+ ❯ |electron| electron/shared-memory-store.test.ts (11 tests | 1 failed) 183ms
+   × agent CLI shares persistence and requires explicit directory and revisions 131ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  |electron| electron/shared-memory-store.test.ts > agent CLI shares persistence and requires explicit directory and revisions
+AssertionError: {"code":1,"out":"","err":""}
+
+1 !== 0
+
+
+- Expected
++ Received
+
+- 0
++ 1
+
+ ❯ electron/shared-memory-store.test.ts:202:10
+    200|   const prefix = ['--directory', path.join(root, 'notes')]
+    201|   const created = await call([...prefix, 'save'], { title: 'From agent…
+    202|   assert.equal(created.code, 0, JSON.stringify(created))
+       |          ^
+    203|   const note = JSON.parse(created.out)
+    204|   assert.equal((await store.list()).notes[0].id, note.id)
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed | 4 passed (5)
+      Tests  1 failed | 29 passed (30)
+   Start at  11:22:45
+   Duration  3.39s (transform 1.86s, setup 671ms, import 2.58s, tests 879ms, environment 1.98s)
+

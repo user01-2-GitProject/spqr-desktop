@@ -1,0 +1,6 @@
+PASS [
+  "Real preload reaches native bridge IPC; slots: caesar, claude-code, codex, gemini, opencode",
+  "Sidebar opens /bridge; Brain codex lists its Body over a live spqr-v2 connection",
+  "Delegated codex -> omp read-only through the UI; job listed",
+  "Job reached succeeded; detail shows: \"pong-1792648155117\""
+]

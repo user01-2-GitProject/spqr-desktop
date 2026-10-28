@@ -1,0 +1,30 @@
+
+ RUN  v4.1.11 /home/jimmy/Projects (jimmy's)/SPQR/shared-memory-work/apps/desktop
+
+ ❯ |ui| src/plugins/spqr/memory/MemoryGraph.test.tsx (7 tests | 1 failed) 225ms
+     × preserves zoom and dragged nodes when a refresh returns the same connections 23ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  |ui| src/plugins/spqr/memory/MemoryGraph.test.tsx > memory graph interactions > preserves zoom and dragged nodes when a refresh returns the same connections
+AssertionError: expected 'translate(-12.807926586809572 38.4337…' to be 'translate(51.15045479344769 -26.95783…' // Object.is equality
+
+Expected: "translate(51.15045479344769 -26.95783603201926) scale(1.0898594534400643)"
+Received: "translate(-12.807926586809572 38.43373117438449) scale(0.8718875627520517)"
+
+ ❯ src/plugins/spqr/memory/MemoryGraph.test.tsx:127:32
+    125|       expect(draggedPosition).not.toBe(originalPosition)
+    126|       rerender(<MemoryGraph copy={copy} notes={notes.map(note => ({ ..…
+    127|       expect(stageTransform()).toBe(camera)
+       |                                ^
+    128|       expect(screen.getByRole('button', { name: 'Read Alpha' }).getAtt…
+    129|       expect(onSelect).not.toHaveBeenCalled()
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 6 passed (7)
+   Start at  11:24:57
+   Duration  1.12s (transform 252ms, setup 175ms, import 291ms, tests 225ms, environment 328ms)
+

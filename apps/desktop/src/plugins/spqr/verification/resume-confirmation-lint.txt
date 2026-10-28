@@ -1,0 +1,7 @@
+
+/home/jimmy/Projects (jimmy's)/SPQR/shared-memory-work/apps/desktop/src/plugins/spqr/memory/MemoryView.tsx
+  125:5  warning  Expected blank line before this statement  padding-line-between-statements
+
+✖ 1 problem (0 errors, 1 warning)
+  0 errors and 1 warning potentially fixable with the `--fix` option.
+

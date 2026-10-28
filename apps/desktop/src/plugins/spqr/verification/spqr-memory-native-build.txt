@@ -1,0 +1,12 @@
+
+  dist/electron-main.mjs  2.9mb ⚠️
+
+⚡ Done in 146ms
+
+  dist/electron-preload.js  43.9kb
+
+⚡ Done in 4ms
+
+  dist/preview-guest-preload.js  962b 
+
+⚡ Done in 2ms

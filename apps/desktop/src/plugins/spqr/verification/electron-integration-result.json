@@ -1,0 +1,36 @@
+{
+  "sandbox": "/tmp/spqr-electron-memory-6JszUw",
+  "checks": [
+    "Real preload invokes registered native IPC; initially empty store is under isolated userData",
+    "Three notes created through real UI; native Markdown files and IPC rereads agree",
+    "Wikilinks, derived backlinks, Markdown preview, and full-text search verified through UI",
+    "Graph zoom works; unchanged native refresh preserves node positions and camera",
+    "Narrow split editor remains reachable with a 170px Markdown control; graph remains reachable by scrolling",
+    "Shared delete confirmation cancel preserves note; confirmed deletion removes native file",
+    "Real renderer reload retains native library; no browser-only storage substituted"
+  ],
+  "faults": [],
+  "requests": [
+    "POST /api/auth/ws-ticket",
+    "GET /api/health",
+    "GET /api/profiles",
+    "GET /api/status",
+    "GET /api/profiles",
+    "GET /api/status",
+    "GET /api/health",
+    "GET /api/profiles",
+    "GET /api/health",
+    "GET /api/profiles",
+    "GET /api/health",
+    "POST /api/auth/ws-ticket",
+    "RPC bot_relay.roster.sync",
+    "GET /api/health",
+    "GET /api/profiles",
+    "GET /api/profiles",
+    "GET /api/health",
+    "GET /api/health",
+    "GET /api/profiles",
+    "GET /api/health",
+    "GET /api/profiles"
+  ]
+}

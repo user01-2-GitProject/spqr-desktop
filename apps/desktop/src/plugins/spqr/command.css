@@ -1,0 +1,526 @@
+:root {
+  --spqr-display: 'Cinzel', 'Times New Roman', Times, serif;
+}
+
+/* SPQR display face: the empty-chat wordmark, the titlebar mark and headers. */
+p.wordmark,
+h1,
+h2,
+h3,
+[data-slot='spqr_titlebar_mark'] {
+  font-family: var(--spqr-display);
+}
+
+/* Cinzel's Q tail drops below the baseline; give it room above the subtitle. */
+p.wordmark {
+  padding-bottom: 1.5rem;
+}
+
+.spqr-cmd {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  font-size: 0.8125rem;
+  color: var(--ui-text-primary);
+}
+
+.spqr-cmd h4 {
+  margin: 0;
+  padding: 0.625rem 0.75rem 0.375rem;
+  font-family: var(--spqr-display);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--dt-midground, var(--dt-ring));
+}
+
+.spqr-cmd section + section {
+  border-top: 1px solid var(--dt-border);
+}
+
+.spqr-cmd-hermes {
+  flex: 0 0 auto;
+}
+
+.spqr-hermes-roster {
+  display: flex;
+  max-height: 12rem;
+  flex-direction: column;
+  gap: 0.25rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 0.5rem 0.65rem;
+  scrollbar-gutter: stable;
+}
+
+.spqr-hermes-agent {
+  display: grid;
+  grid-template-columns: 1rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+  border: 1px solid transparent;
+  border-radius: 0.375rem;
+  padding: 0.45rem;
+  color: var(--ui-text-secondary);
+  text-align: left;
+}
+
+.spqr-hermes-agent[aria-pressed='true'],
+.spqr-hermes-agent:hover {
+  border-color: var(--dt-border);
+  background: var(--dt-accent);
+  color: var(--ui-text-primary);
+}
+
+.spqr-hermes-agent span:nth-child(2) {
+  display: grid;
+  min-width: 0;
+}
+
+.spqr-hermes-agent strong,
+.spqr-hermes-agent small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.spqr-hermes-agent strong {
+  color: var(--dt-midground, var(--dt-ring));
+}
+
+.spqr-hermes-agent small,
+.spqr-hermes-empty {
+  color: var(--ui-text-secondary);
+  font-size: 0.6875rem;
+}
+
+.spqr-hermes-agent-marker {
+  color: var(--dt-midground, var(--dt-ring));
+}
+
+.spqr-hermes-empty {
+  margin: 0;
+  padding: 0 0.75rem 0.75rem;
+}
+
+.spqr-cmd-destinations {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.spqr-cmd-scroll {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: 0.5rem;
+  scrollbar-gutter: stable;
+}
+
+.spqr-cmd-room-row {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--dt-border) 50%, transparent);
+}
+
+.spqr-cmd-room {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  gap: 0.5rem;
+  align-items: center;
+  padding: 0.55rem 0.75rem;
+  text-align: left;
+  color: var(--ui-text-secondary);
+}
+
+.spqr-cmd-room:hover {
+  background: var(--dt-accent);
+  color: var(--ui-text-primary);
+}
+
+.spqr-cmd-room[data-target] {
+  box-shadow: inset -2px 0 0 var(--dt-midground, var(--dt-ring));
+  color: var(--ui-text-primary);
+}
+
+.spqr-cmd-room[data-current] {
+  box-shadow: inset 2px 0 0 var(--dt-midground, var(--dt-ring));
+  color: var(--ui-text-primary);
+}
+
+.spqr-cmd-room-marker {
+  flex: none;
+  width: 1rem;
+  font-size: 0.75rem;
+  color: var(--dt-midground, var(--dt-ring));
+}
+
+.spqr-cmd-room-sealed {
+  flex: none;
+  margin-left: auto;
+  color: var(--dt-midground, var(--dt-ring));
+  font-size: 0.625rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.spqr-cmd-room-toggle {
+  flex: none;
+  min-width: 3.7rem;
+  padding: 0 0.45rem;
+  color: var(--ui-text-secondary);
+  font-size: 0.625rem;
+}
+
+.spqr-cmd-room-toggle:hover:not(:disabled) {
+  background: var(--dt-accent);
+  color: var(--ui-text-primary);
+}
+
+.spqr-cmd-room-toggle:disabled {
+  color: var(--ui-text-tertiary);
+  cursor: not-allowed;
+}
+
+/* ── SPQR backdrop: the Colosseum street scene behind the whole window ──
+   Same single-painter shape as window glass (styles.css): the field surfaces
+   go transparent and <body> paints once — the photo under an oxblood (dark)
+   or ivory (light) veil so text keeps its contrast. Raised content (cards,
+   popovers, bubbles, the composer) keeps its own opaque fills. */
+:root[data-hermes-theme='spqr'] {
+  --spqr-veil: color-mix(in srgb, #1a0709 84%, transparent);
+
+  background-color: #1a0709 !important;
+  --ui-chat-surface-background: transparent;
+  --ui-sidebar-surface-background: color-mix(in srgb, #1a0709 45%, transparent);
+  --ui-editor-surface-background: transparent;
+  --ui-terminal-surface-background: var(--ui-bg-chrome);
+}
+
+:root[data-hermes-theme='spqr'][data-hermes-mode='light'] {
+  --spqr-veil: color-mix(in srgb, #fbf8f1 86%, transparent);
+
+  background-color: #fbf8f1 !important;
+  --ui-sidebar-surface-background: color-mix(in srgb, #f4ecdd 55%, transparent);
+}
+
+:root[data-hermes-theme='spqr'] [data-contrib-shell],
+:root[data-hermes-theme='spqr'] [data-slot='sidebar-wrapper'] {
+  background-color: transparent !important;
+}
+
+/* Surfaces that mask their siblings stay filled (same contract as glass). */
+:root[data-hermes-theme='spqr'] [data-glass-opaque],
+:root[data-hermes-theme='spqr'] [data-glass-raised] {
+  --ui-chat-surface-background: var(--ui-bg-chrome);
+  --ui-editor-surface-background: var(--ui-bg-chrome);
+  --ui-sidebar-surface-background: var(--ui-bg-sidebar);
+}
+
+:root[data-hermes-theme='spqr'] body {
+  background:
+    linear-gradient(var(--spqr-veil), var(--spqr-veil)),
+    url('./assets/colosseum.webp') center / cover no-repeat fixed;
+}
+
+/* ── Reserved regions + the right chats column ── */
+.spqr-reserved {
+  display: grid;
+  flex: 1;
+  min-height: 2rem;
+  margin: 0 0.625rem 0.625rem;
+  place-items: center;
+  border: 1px dashed var(--dt-border);
+  border-radius: 0.5rem;
+  color: var(--ui-text-tertiary);
+  font-size: 0.75rem;
+  text-align: center;
+}
+
+.spqr-pane-fill {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+  padding-top: 0.625rem;
+}
+
+.spqr-chats {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+  font-size: 0.8125rem;
+}
+
+.spqr-chats section {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.spqr-chats section + section {
+  border-top: 1px solid var(--dt-border);
+}
+
+.spqr-chats-map {
+  flex: 1 1 0;
+}
+
+.spqr-chats-feynman {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.spqr-chats h4 {
+  margin: 0;
+  padding: 0.5rem 0.75rem 0.375rem;
+  font-family: var(--spqr-display);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--dt-midground, var(--dt-ring));
+}
+
+/* The upper strip is short: keep its reserved box inside it. */
+[data-slot='spqr_upper'] {
+  min-height: 0;
+  margin: 0.25rem 0.625rem;
+}
+
+.spqr-pane-fill:has([data-slot='spqr_upper']) {
+  padding-top: 0;
+}
+
+/* Grass green for the rare "stand out" states (ready, running, success). */
+:root[data-hermes-theme='spqr'] {
+  --ui-green: #5db84a;
+  --ui-text-success: #5db84a;
+}
+
+:root[data-hermes-theme='spqr'][data-hermes-mode='light'] {
+  --ui-green: #3f8f2a;
+  --ui-text-success: #3f8f2a;
+}
+
+/* ── Workflow (bust) view in the left menu ── */
+.spqr-wf {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  margin: 0 0.625rem 0.625rem;
+  flex-direction: column;
+  border: 1px solid var(--dt-border);
+  border-radius: 0.5rem;
+  background: color-mix(in srgb, var(--dt-card) 70%, transparent);
+  text-align: left;
+}
+
+.spqr-wf:hover {
+  border-color: var(--dt-midground, var(--dt-ring));
+}
+
+.spqr-wf svg {
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+}
+
+.spqr-wf-caption {
+  padding: 0.375rem 0.625rem 0;
+  color: var(--ui-text-tertiary);
+  font-size: 0.6875rem;
+}
+
+.spqr-wf-empty {
+  display: grid;
+  flex: 1;
+  padding: 0.75rem;
+  place-items: center;
+  color: var(--ui-text-tertiary);
+  font-size: 0.75rem;
+  text-align: center;
+}
+
+.spqr-wf-edge {
+  stroke: color-mix(in srgb, var(--dt-midground, var(--dt-ring)) 55%, transparent);
+  stroke-width: 1.5;
+}
+
+.spqr-wf-brain {
+  fill: var(--dt-secondary);
+  stroke: var(--dt-midground, var(--dt-ring));
+  stroke-width: 2;
+}
+
+.spqr-wf-node {
+  fill: var(--dt-card);
+  stroke: var(--dt-primary);
+  stroke-width: 2;
+}
+
+.spqr-wf-num,
+.spqr-wf-name {
+  dominant-baseline: central;
+  fill: var(--ui-text-primary);
+  text-anchor: middle;
+}
+
+.spqr-wf-num {
+  font: 700 10px var(--spqr-display);
+}
+
+.spqr-wf-name {
+  font-size: 10px;
+  fill: var(--ui-text-secondary);
+}
+
+/* The memory map tile: the graph fills it; its own toolbar stays compact. */
+.spqr-map {
+  flex: 1;
+  min-height: 0;
+  margin: 0 0.625rem 0.625rem;
+  overflow: hidden;
+  border: 1px solid var(--dt-border);
+  border-radius: 0.5rem;
+  font-size: 0.6875rem;
+}
+
+/* The full Library graph also serves a page with a tall canvas. In the compact
+   right sidebar it must instead flex inside its tile; otherwise the page-level
+   260px minimum is clipped and the user sees controls but no graph. */
+.spqr-map [data-part='memory-graph'] {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.spqr-map [data-part='memory-graph-help'],
+.spqr-map [data-part='memory-graph-list'] {
+  display: none;
+}
+
+.spqr-map [data-part='memory-graph-canvas'] {
+  flex: 1;
+  min-height: 0 !important;
+  max-height: none !important;
+}
+
+/* The Feynman terminal tile: a slim launch strip over a space-filling xterm,
+   bordered like the map tile so the two read as one stacked column. */
+.spqr-feynman-term {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  margin: 0 0.625rem 0.625rem;
+  overflow: hidden;
+  border: 1px solid var(--dt-border);
+  border-radius: 0.5rem;
+  /* Fixed dark backdrop (matches ROMAN_TERMINAL_THEME.background): feynman is a
+     complete TUI that assumes a dark terminal, so the tile must stay dark even
+     when the SPQR light skin paints chrome in parchment — a dark tablet inset
+     into the desk rather than a parchment frame around a dark screen. */
+  background: #1a0709;
+}
+
+/* Launch strip: one gold-on-oxblood button that types `feynman` into the shell
+   so the user starts the agent when they want. Fixed dark colors (not skin vars)
+   so it reads as part of the dark terminal, not the parchment chrome. */
+.spqr-feynman-bar {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  padding: 0.25rem 0.375rem;
+  border-bottom: 1px solid color-mix(in srgb, #c9a23a 20%, transparent);
+}
+
+.spqr-feynman-launch {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+  padding: 0.15rem 0.6rem;
+  border: 1px solid color-mix(in srgb, #c9a23a 45%, transparent);
+  border-radius: 0.3125rem;
+  background: color-mix(in srgb, #c9a23a 14%, transparent);
+  color: #e8c45a;
+  font: 600 0.6875rem / 1 var(--dt-font-mono, monospace);
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+.spqr-feynman-launch:hover {
+  border-color: #c9a23a;
+  background: color-mix(in srgb, #c9a23a 24%, transparent);
+  color: #fbf8f1;
+}
+
+.spqr-feynman-launch:active {
+  transform: translateY(0.5px);
+}
+
+.spqr-feynman-launch-glyph {
+  font-size: 0.75em;
+}
+
+/* The xterm fills everything below the launch strip. */
+.spqr-feynman-term-host {
+  flex: 1;
+  min-height: 0;
+}
+
+.spqr-feynman-term-host .xterm,
+.spqr-feynman-term-host .xterm-viewport,
+.spqr-feynman-term-host .xterm-screen {
+  height: 100% !important;
+}
+
+/* ── Busts (SVG until real art lands in bridge/busts/art) ── */
+.spqr-bust {
+  display: block;
+}
+
+.spqr-bust .spqr-bust-body {
+  fill: #e9e2d4;
+  stroke: #b9ad96;
+  stroke-width: 0.8;
+}
+
+.spqr-bust .spqr-bust-fold {
+  fill: none;
+  stroke: #b9ad96;
+  stroke-width: 1;
+}
+
+.spqr-bust .spqr-bust-plinth {
+  fill: var(--dt-secondary);
+}
+
+.spqr-bust .spqr-bust-wreath {
+  fill: var(--dt-midground, #c9a23a);
+}
+
+.spqr-bust[data-tone='silhouette'] .spqr-bust-body,
+.spqr-bust[data-tone='silhouette'] .spqr-bust-wreath {
+  fill: color-mix(in srgb, #000 70%, var(--dt-secondary));
+  stroke: color-mix(in srgb, var(--dt-midground, #c9a23a) 35%, transparent);
+}
+
+.spqr-bust[data-tone='silhouette'] .spqr-bust-fold {
+  stroke: transparent;
+}
+
+.spqr-bust-art {
+  object-fit: contain;
+}

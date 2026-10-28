@@ -1,0 +1,15 @@
+
+ RUN  v4.1.11 /home/jimmy/Projects (jimmy's)/SPQR/shared-memory-work/apps/desktop
+
+(node:2232356) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:2232350) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:2232362) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+ Test Files  5 passed (5)
+      Tests  32 passed (32)
+   Start at  11:26:07
+   Duration  3.91s (transform 1.94s, setup 608ms, import 2.89s, tests 1.85s, environment 2.52s)
+

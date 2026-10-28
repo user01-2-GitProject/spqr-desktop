@@ -1,0 +1,98 @@
+import './command.css'
+
+import { useStore } from '@nanostores/react'
+
+import { $forumActiveEntityId, $forumEntities, forumRoomIdAt, selectForumEntity } from './game/entities'
+import { $forumSealedRooms, canSealForumRoom, setForumRoomSealed } from './game/doors'
+import { FORUM_LOCATION_NAMES } from './game/model/forum'
+import { $forumWorld } from './game/model/forum-store'
+import { $forumCurrentRoom, navigateToForumRoom } from './game/navigation'
+
+/** The left SPQR pane is the game's room menu and character roster. */
+export function CommandPane() {
+  const entities = useStore($forumEntities)
+  const activeEntityId = useStore($forumActiveEntityId)
+  const sealedRooms = useStore($forumSealedRooms)
+  const soloRoom = useStore($forumCurrentRoom)
+  const forumWorld = useStore($forumWorld)
+  const destinations = Object.entries(forumWorld.zoneIdByDesignId)
+    .filter(([, zoneId]) => forumWorld.presentationByZone[zoneId]?.kind !== 'corridor')
+    .map(([id, zoneId]) => ({ id, name: forumWorld.presentationByZone[zoneId]?.name ?? id, role: forumWorld.presentationByZone[zoneId]?.role ?? 'editable room' }))
+  const availableEntities = entities.filter(entity => entity.available)
+  const activeEntity = availableEntities.find(entity => entity.id === activeEntityId)
+  const currentRoom = activeEntity ? forumRoomIdAt(activeEntity.position) : null
+
+  return (
+    <nav aria-label="Game menu" className="spqr-cmd" data-slot="spqr_command">
+      <section aria-label="Party" className="spqr-cmd-hermes" data-slot="spqr_hermes">
+        <h4>Party</h4>
+        {availableEntities.length
+          ? <div className="spqr-hermes-roster">
+            {availableEntities.map(entity => {
+              const roomId = forumRoomIdAt(entity.position)
+              const roomZoneId = roomId ? forumWorld.zoneIdByDesignId[roomId] : undefined
+              const roomName = roomId
+                ? forumWorld.presentationByZone[roomZoneId ?? '']?.name ?? FORUM_LOCATION_NAMES[roomId] ?? roomId
+                : 'Forum'
+
+              return <button
+                aria-pressed={entity.id === activeEntityId}
+                className="spqr-hermes-agent"
+                key={entity.id}
+                onClick={() => selectForumEntity(entity.id)}
+                type="button"
+              >
+                <span aria-hidden="true" className="spqr-hermes-agent-marker">●</span>
+                <span><strong>{entity.agentId}</strong><small>{entity.slot} · {roomName}</small></span>
+                <small>{entity.taskState ?? 'idle'}</small>
+              </button>
+            })}
+          </div>
+          : <p className="spqr-hermes-empty">Enable an agent in SPQR Bridge to add a unit.</p>}
+      </section>
+
+      <section aria-label="Forum destinations" className="spqr-cmd-destinations">
+        <h4>Forum</h4>
+        <div className="spqr-cmd-scroll">
+          {destinations.map(room => {
+            const isSealed = sealedRooms.includes(room.id)
+            const occupied = availableEntities.length
+              ? availableEntities.some(entity => forumRoomIdAt(entity.position) === room.id)
+              : soloRoom === room.id
+            const canToggle = canSealForumRoom(room.id) && (isSealed || !occupied)
+
+            return (
+              <div className="spqr-cmd-room-row" data-sealed={isSealed || undefined} key={room.id}>
+                <button
+                  aria-label={room.name}
+                  aria-current={room.id === currentRoom ? 'location' : undefined}
+                  className="spqr-cmd-room"
+                  data-current={room.id === currentRoom || undefined}
+                  data-target={(activeEntity?.destination && forumRoomIdAt(activeEntity.destination) === room.id) || undefined}
+                  onClick={() => navigateToForumRoom(room.id)}
+                  title={room.role}
+                  type="button"
+                >
+                  <span aria-hidden="true" className="spqr-cmd-room-marker">{room.id === currentRoom ? '●' : '○'}</span>
+                  <span>{room.name}</span>
+                  {isSealed && <span className="spqr-cmd-room-sealed">Sealed</span>}
+                </button>
+                <button
+                  aria-label={`${isSealed ? 'Unseal' : !canSealForumRoom(room.id) ? 'Trunk' : occupied ? 'Occupied' : 'Seal'} ${room.name}`}
+                  aria-pressed={isSealed}
+                  className="spqr-cmd-room-toggle"
+                  disabled={!canToggle}
+                  onClick={() => setForumRoomSealed(room.id, !isSealed)}
+                  title={!canSealForumRoom(room.id) ? 'The Forum atrium stays open as the trunk room' : occupied && !isSealed ? 'Move every unit out before sealing this room' : `${isSealed ? 'Open' : 'Seal'} room airlock`}
+                  type="button"
+                >
+                  {isSealed ? 'Unseal' : !canSealForumRoom(room.id) ? 'Trunk' : occupied ? 'Occupied' : 'Seal'}
+                </button>
+              </div>
+            )
+          })}
+        </div>
+      </section>
+    </nav>
+  )
+}

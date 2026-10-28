@@ -1,0 +1,30 @@
+
+/tmp/spqr-hermes-shared-memory/apps/desktop/electron/shared-memory-store.test.ts
+  12:48  error  `import()` type annotations are forbidden  @typescript-eslint/consistent-type-imports
+
+/tmp/spqr-hermes-shared-memory/apps/desktop/src/global.d.ts
+  36:22  error  `import()` type annotations are forbidden  @typescript-eslint/consistent-type-imports
+
+/tmp/spqr-hermes-shared-memory/apps/desktop/src/plugins/spqr/memory/MemoryGraph.tsx
+  4:1  error  '@/components/ui/button' import is restricted from being used by a pattern. Plugins import only @hermes/plugin-sdk (and react). Missing something? Add it to the SDK  no-restricted-imports
+
+/tmp/spqr-hermes-shared-memory/apps/desktop/src/plugins/spqr/memory/MemoryView.tsx
+   5:1   error    '@/components/chat/compact-markdown' import is restricted from being used by a pattern. Plugins import only @hermes/plugin-sdk (and react). Missing something? Add it to the SDK                                                                                     no-restricted-imports
+   6:1   error    '@/components/ui/button' import is restricted from being used by a pattern. Plugins import only @hermes/plugin-sdk (and react). Missing something? Add it to the SDK                                                                                                 no-restricted-imports
+   7:1   error    '@/components/ui/input' import is restricted from being used by a pattern. Plugins import only @hermes/plugin-sdk (and react). Missing something? Add it to the SDK                                                                                                  no-restricted-imports
+   8:1   error    '@/components/ui/textarea' import is restricted from being used by a pattern. Plugins import only @hermes/plugin-sdk (and react). Missing something? Add it to the SDK                                                                                               no-restricted-imports
+  46:9   warning  The 'notes' logical expression could make the dependencies of useMemo Hook (at line 109) change on every render. To fix this, wrap the initialization of 'notes' in its own useMemo() Hook                                                                           react-hooks/exhaustive-deps
+  84:18  warning  The ref value 'generation.current' will likely have changed by the time this effect cleanup function runs. If this ref points to a node rendered by React, copy 'generation.current' to a variable inside the effect, and use that variable in the cleanup function  react-hooks/exhaustive-deps
+
+/tmp/spqr-hermes-shared-memory/apps/desktop/src/plugins/spqr/memory/i18n.ts
+  1:1  error  '@/i18n/plugin-i18n' import is restricted from being used by a pattern. Plugins import only @hermes/plugin-sdk (and react). Missing something? Add it to the SDK  no-restricted-imports
+  2:1  error  '@/i18n/runtime' import is restricted from being used by a pattern. Plugins import only @hermes/plugin-sdk (and react). Missing something? Add it to the SDK      no-restricted-imports
+
+/tmp/spqr-hermes-shared-memory/apps/desktop/src/plugins/spqr/native/memory-store.ts
+  182:7  error  Unexpected control character(s) in regular expression: \x00, \x1f  no-control-regex
+
+/tmp/spqr-hermes-shared-memory/apps/desktop/src/plugins/spqr/plugin.tsx
+  11:1  error  '@/i18n/runtime' import is restricted from being used by a pattern. Plugins import only @hermes/plugin-sdk (and react). Missing something? Add it to the SDK  no-restricted-imports
+
+✖ 13 problems (11 errors, 2 warnings)
+
