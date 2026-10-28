@@ -6,10 +6,13 @@ import { applySpqrWording, rewriteCatalog, spqrWordingAnyLocale, spqrWordingEngl
 
 describe('spqrWordingEnglish', () => {
   it('renames the app', () => {
-    expect(spqrWordingEnglish('About Hermes Desktop')).toBe('About SPQR Desktop')
-    expect(spqrWordingEnglish('Hermes finished')).toBe('SPQR finished')
-    expect(spqrWordingEnglish('Hermes is waiting for your response.')).toBe('SPQR is waiting for your response.')
+    expect(spqrWordingEnglish('About Hermes Desktop')).toBe('About SPQR')
     expect(spqrWordingEnglish('Quit and reopen Hermes, then come back here.')).toBe('Quit and reopen SPQR, then come back here.')
+  })
+
+  it('preserves an unqualified Hermes agent identity', () => {
+    expect(spqrWordingEnglish('Hermes finished')).toBe('Hermes finished')
+    expect(spqrWordingEnglish('Hermes is waiting for your response.')).toBe('Hermes is waiting for your response.')
   })
 
   it('keeps Hermes where the text is about Hermes itself', () => {
@@ -34,7 +37,7 @@ describe('spqrWordingEnglish', () => {
 
 describe('spqrWordingAnyLocale', () => {
   it('only renames the product name', () => {
-    expect(spqrWordingAnyLocale('Über Hermes Desktop')).toBe('Über SPQR Desktop')
+    expect(spqrWordingAnyLocale('Über Hermes Desktop')).toBe('Über SPQR')
     expect(spqrWordingAnyLocale('Hermes wartet')).toBe('Hermes wartet')
   })
 })
@@ -42,18 +45,18 @@ describe('spqrWordingAnyLocale', () => {
 describe('rewriteCatalog', () => {
   it('rewrites nested strings and the strings functions return, nothing else', () => {
     const catalog = {
-      a: 'Hermes finished',
-      nested: { b: (name: string) => `Hermes can use ${name}` },
+      a: 'About Hermes Desktop',
+      nested: { b: (name: string) => `About Hermes Desktop can use ${name}` },
       n: 3,
       list: ['Hermes Desktop']
     }
 
     rewriteCatalog(catalog, spqrWordingEnglish)
 
-    expect(catalog.a).toBe('SPQR finished')
-    expect(catalog.nested.b('Gmail')).toBe('SPQR can use Gmail')
+    expect(catalog.a).toBe('About SPQR')
+    expect(catalog.nested.b('Gmail')).toBe('About SPQR can use Gmail')
     expect(catalog.n).toBe(3)
-    expect(catalog.list).toEqual(['SPQR Desktop'])
+    expect(catalog.list).toEqual(['SPQR'])
   })
 })
 
@@ -64,9 +67,9 @@ describe('applySpqrWording', () => {
 
     const flat = JSON.stringify(TRANSLATIONS.en)
 
-    expect(flat).toContain('About SPQR Desktop')
+    expect(flat).toContain('About SPQR')
     expect(flat).not.toContain('Hermes Desktop')
-    expect(JSON.stringify(resolveTranslations('en'))).toContain('About SPQR Desktop')
+    expect(JSON.stringify(resolveTranslations('en'))).toContain('About SPQR')
     expect(flat).toContain('Hermes Cloud')
   })
 })

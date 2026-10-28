@@ -1,5 +1,5 @@
 /** Bridge page, real Electron, live spqr-bridge daemon. Run from the repository root after the
- * renderer build and native bundle. The Hermes gateway is the same loopback test double as the
+ * renderer build and native bundle. The session backend is the same loopback test double as the
  * shared-memory harness; the SPQR bridge is NOT a double: it uses ~/.config/spqr and the running
  * daemon, and delegates one tiny read-only task (SPQR_TEST_SLOT -> SPQR_TEST_AGENT, default caesar -> claude) to prove the round trip.
  */
@@ -89,10 +89,13 @@ Object.assign(env, {
 })
 const FROM = process.env.SPQR_TEST_SLOT || 'caesar'
 // The bridge caps rounds and stops repeats per principal + agent + workspace each hour, so every
-// run uses its own empty workspace under the shared root and removes it afterwards.
-const checkWorkspace = path.join(env.SPQR_REPO, 'workspaces', `.bridge-check-${process.pid}-${Date.now()}`)
+// run uses its own empty workspace under the configured worker root and removes it afterwards.
+const checkWorkspaceRoot = process.env.SPQR_TEST_WORKSPACE_ROOT || path.join(path.dirname(env.SPQR_REPO), 'workspaces')
+const madeWorkspaceRoot = !fs.existsSync(checkWorkspaceRoot)
+fs.mkdirSync(checkWorkspaceRoot, { recursive: true })
+const checkWorkspace = path.join(checkWorkspaceRoot, `.bridge-check-${process.pid}-${Date.now()}`)
 fs.mkdirSync(checkWorkspace)
-const TO = process.env.SPQR_TEST_AGENT || 'claude'
+const TO = process.env.SPQR_TEST_AGENT || 'omp'
 let app
 let page
 try {
@@ -109,14 +112,13 @@ try {
 
   await page.getByText('Bridge', { exact: true }).first().click()
   await page.getByRole('heading', { name: 'Bridge', exact: true }).waitFor({ timeout: 30000 })
-  const tree = page.getByRole('region', { name: 'Hierarchy', exact: true })
-  await tree.getByLabel('Brain').selectOption(FROM)
-  const body = tree.getByRole('list', { name: 'Body', exact: true })
-  await expect(body.locator('select').first()).toBeVisible({ timeout: 30000 })
-  assert.equal(await tree.locator('.bridge-error').count(), 0, 'the Brain connects through the daemon')
+  const throne = page.locator('.throne')
+  await throne.locator('.throne-controls select').nth(1).selectOption(FROM)
+  const member = throne.locator(`[data-throne-square="${TO}"]`)
+  await expect(member).toBeVisible({ timeout: 30000 })
+  assert.equal(await page.locator('.bridge-error').count(), 0, 'the Brain connects through the daemon')
   checks.push(`Sidebar opens /bridge; Brain ${FROM} lists its Body over a live spqr-v2 connection`)
-  await body.locator('select').first().selectOption(TO)
-  await body.getByRole('button', { name: 'Give task', exact: true }).first().click()
+  await member.getByRole('button', { name: 'Give task', exact: true }).click()
   await page.screenshot({ path: path.join(here, 'bridge-electron.png') })
   const form = page.getByRole('region', { name: 'Task', exact: true })
   await form.getByLabel('Workspace (absolute path)').fill(checkWorkspace)
@@ -145,6 +147,7 @@ try {
   fs.writeFileSync(path.join(here, 'bridge-electron-result.json'), JSON.stringify({ sandbox, checks, faults }, null, 2))
   await app?.close().catch(() => {})
   fs.rmSync(checkWorkspace, { recursive: true, force: true })
+  if (madeWorkspaceRoot) {try {fs.rmdirSync(checkWorkspaceRoot)} catch {}}
   for (const socket of sockets.clients) socket.terminate()
   sockets.close()
   server.closeAllConnections()

@@ -18,6 +18,7 @@ const { createMacSigner } = require('./scripts/mac-sign.mjs')
 const {
   light,
   store,
+  spqr,
   storeMsix,
   displayName,
   appId,
@@ -78,7 +79,7 @@ module.exports = {
   protocols: [
     {
       name: `${displayName} Protocol`,
-      schemes: ['hermes']
+      schemes: [spqr ? 'spqr' : 'hermes']
     }
   ],
   // A store build is archived, never served to a feed — prefix its artifact
@@ -102,10 +103,11 @@ module.exports = {
       ],
   extraMetadata: {
     name: appNamePascal,
+    ...(spqr ? { description: 'SPQR desktop application.' } : {}),
     // Electron bootstrap reads package.productName before main.ts. Keep the
     // shipped stable default, but isolate nonstable userData from first access.
     // A stable-branded channel has no token and keeps stable's userData.
-    ...((channelRequest && token) || appNamePascal !== artifactNamePascal ? { productName: displayName } : {}),
+    ...((channelRequest && token) || spqr || appNamePascal !== artifactNamePascal ? { productName: displayName } : {}),
     desktopName: appId
   },
   directories: {
@@ -268,7 +270,7 @@ module.exports = {
     // time, so typecheck/test imports don't touch the filesystem.
     customExtensionsPath: 'build/msix-extensions.xml',
     customManifestPath: store ? 'build/store-msix-manifest.xml'
-      : releaseBuild || channelRequest || appNamePascal !== artifactNamePascal
+      : releaseBuild || channelRequest || spqr || appNamePascal !== artifactNamePascal
         ? 'build/msix-manifest.xml' : 'assets/msix-manifest.xml',
     // Hermes state is deliberately shared with unpackaged CLI/gateway
     // processes. Pair the manifest's disabled virtualization properties with

@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { createServer } from 'node:net'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
@@ -8,59 +7,54 @@ import { onTestFinished, test } from 'vitest'
 
 import { BridgeService } from '../src/plugins/spqr/native/bridge-service'
 
-// A stand-in for scripts/spqr-v2: speaks MCP on stdio and records the slot it was started for.
-const FAKE_SPQR_V2 = `#!/usr/bin/env node
-const slot = process.argv[2]
-const tasks = new Map()
-let buf = ''
-const send = m => process.stdout.write(JSON.stringify(m) + '\\n')
-const ok = (id, value) => send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(value) }], isError: false, structuredContent: value } })
-process.stdin.setEncoding('utf8')
-process.stdin.on('data', chunk => {
-  buf += chunk
-  let i
-  while ((i = buf.indexOf('\\n')) >= 0) {
-    const line = buf.slice(0, i); buf = buf.slice(i + 1)
-    if (!line.trim()) continue
-    const m = JSON.parse(line)
-    if (m.method === 'initialize') send({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: '2025-06-18', capabilities: {}, serverInfo: { name: 'fake', version: '0' } } })
-    if (m.method !== 'tools/call') continue
-    const { name, arguments: a } = m.params
-    if (name === 'list_agents') ok(m.id, { agents: [{ id: 'claude', adapter: 'claude', enabled: true, access_modes: ['read_only'], write_possible_with_grant: false, description: slot, limitations: [] }], max_timeout_seconds: 60 })
-    if (name === 'start_task') {
-      if (a.grant_id === 'nope') { send({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: 'grant_denied' }], isError: true } }); continue }
-      const view = { task_id: 't' + (tasks.size + 1), agent_id: a.agent_id, state: 'running', terminal: false, idem: a.idempotency_key, slot }
-      tasks.set(view.task_id, view); ok(m.id, view)
-    }
-    if (name === 'get_task') { const t = tasks.get(a.task_id); t.state = 'succeeded'; t.terminal = true; t.result_text = 'done by ' + slot; ok(m.id, t) }
-    if (name === 'cancel_task') { const t = tasks.get(a.task_id); t.state = 'cancelled'; t.terminal = true; ok(m.id, t) }
-  }
-})
-`
-
-async function fixture({ daemon = true } = {}) {
+async function fixture({ daemon = true, makeClient }: {
+  daemon?: boolean
+  makeClient?: ConstructorParameters<typeof BridgeService>[2]
+} = {}) {
   const root = await mkdtemp(path.join(tmpdir(), 'spqr-bridge-'))
   onTestFinished(() => rm(root, { recursive: true, force: true }))
   const configDir = path.join(root, 'config')
   const repo = path.join(root, 'repo')
   await mkdir(path.join(repo, 'scripts'), { recursive: true })
   await mkdir(configDir)
-  const script = path.join(repo, 'scripts', 'spqr-v2')
-  await writeFile(script, FAKE_SPQR_V2)
-  await chmod(script, 0o755)
+  await writeFile(path.join(repo, 'scripts', 'spqr-v2'), 'test bridge client target')
 
   for (const slot of ['caesar', 'codex', 'Bad Name']) {await writeFile(path.join(configDir, `${slot}.token`), 'secret')}
 
   if (daemon) {
-    const server = createServer()
-    await new Promise<void>(resolve => server.listen(path.join(configDir, 'bridge.sock'), resolve))
-    onTestFinished(() => new Promise<void>(resolve => server.close(() => resolve())))
+    // BridgeService only checks this socket path before spawning the stdio client.
+    // A marker file avoids requiring Unix-domain socket permissions in sandboxed test runners.
+    await writeFile(path.join(configDir, 'bridge.sock'), '')
   }
 
   let serviceState = daemon ? 'active' : 'inactive'
   const systemctlCalls: string[][] = []
 
-  const service = new BridgeService({ configDir, repo }, path.join(root, 'state'), undefined, async args => {
+  const fakeClient = makeClient ?? (spec => {
+    const slot = spec.args[0]
+    const tasks = new Map<string, Record<string, unknown>>()
+
+    return {
+      callTool: async (name: string, args: Record<string, unknown>) => {
+        if (name === 'list_agents') {return { agents: [{ id: 'claude', adapter: 'claude', enabled: true, access_modes: ['read_only'], write_possible_with_grant: false, description: slot, limitations: [] }], max_timeout_seconds: 60 }}
+        if (name === 'start_task') {
+          if (args.grant_id === 'nope') {throw new Error('grant_denied')}
+          const view = { task_id: `t${tasks.size + 1}`, agent_id: args.agent_id, access: args.access, state: 'running', terminal: false, idem: args.idempotency_key, slot }
+          tasks.set(view.task_id, view)
+
+          return view
+        }
+        const task = tasks.get(String(args.task_id))
+        if (!task) {throw new Error('task_not_found')}
+        if (name === 'get_task') {Object.assign(task, { state: 'succeeded', terminal: true, result_text: `done by ${slot}` })}
+        if (name === 'cancel_task') {Object.assign(task, { state: 'cancelled', terminal: true })}
+
+        return task
+      },
+      close: () => {}
+    }
+  })
+  const service = new BridgeService({ configDir, repo }, path.join(root, 'state'), fakeClient, async args => {
     systemctlCalls.push(args)
 
     if (args[0] === 'show') {return serviceState}
@@ -118,6 +112,40 @@ test('each slot gets its own connection and jobs are remembered', async () => {
   assert.equal(service.jobs()[0].terminal, true)
 })
 
+test('Forum dispatch requires the exact room and unit membership and enforces read-only access', async () => {
+  const { service, root } = await fixture({
+    makeClient: () => ({
+      callTool: async (name: string, args: Record<string, unknown>) => {
+        assert.equal(name, 'start_task')
+        return { task_id: 'forum-task', agent_id: args.agent_id, access: args.access, state: 'running', terminal: false }
+      },
+      close: () => {}
+    })
+  })
+  const teams = await service.setForumRoomTeamMember({
+    room_id: 'atrium',
+    member: { slot: 'caesar', agentId: 'claude' },
+    allowed: true
+  })
+
+  assert.deepEqual(teams, { atrium: [{ slot: 'caesar', agentId: 'claude' }] })
+  await assert.rejects(service.startForumTask({
+    room_id: 'atrium', slot: 'codex', agent_id: 'claude', task: 'deny mismatched slot', workspace: '/tmp'
+  }), /forum_room_team_denied/)
+  await assert.rejects(service.startForumTask({
+    room_id: 'basilica', slot: 'caesar', agent_id: 'claude', task: 'deny mismatched room', workspace: '/tmp'
+  }), /forum_room_team_denied/)
+
+  const started = await service.startForumTask({
+    room_id: 'atrium', slot: 'caesar', agent_id: 'claude', task: 'review safely', workspace: '/tmp', access: 'write'
+  }) as { access: string; task_id: string }
+
+  assert.equal(started.access, 'read_only')
+  assert.equal(service.jobs()[0].forum_room_id, 'atrium')
+  assert.equal(service.jobs()[0].access, 'read_only')
+  assert.equal(JSON.parse(await readFile(path.join(root, 'state', 'forum-room-teams.json'), 'utf8')).atrium[0].agentId, 'claude')
+})
+
 test('bridge errors surface and nothing is remembered', async () => {
   const { service } = await fixture()
   await assert.rejects(
@@ -141,4 +169,59 @@ test('jobs file is private to the user', async () => {
   const raw = JSON.parse(await readFile(path.join(root, 'state', 'jobs.json'), 'utf8'))
   assert.equal(raw[0].slot, 'codex')
   assert.ok(!JSON.stringify(raw).includes('secret'), 'token contents never reach the jobs file')
+})
+
+test('Forum task identities and terminal results survive desktop service recreation', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'spqr-bridge-recovery-'))
+  onTestFinished(() => rm(root, { recursive: true, force: true }))
+  const configDir = path.join(root, 'config')
+  const repo = path.join(root, 'repo')
+  const stateDir = path.join(root, 'state')
+  await mkdir(path.join(repo, 'scripts'), { recursive: true })
+  await mkdir(configDir)
+  await mkdir(stateDir)
+  await writeFile(path.join(repo, 'scripts', 'spqr-v2'), 'test bridge client target')
+  for (const slot of ['caesar', 'codex']) await writeFile(path.join(configDir, `${slot}.token`), 'secret')
+  await writeFile(path.join(configDir, 'bridge.sock'), '')
+
+  const daemonJobs = new Map<string, Record<string, unknown>>()
+  const makeClient: ConstructorParameters<typeof BridgeService>[2] = spec => ({
+    callTool: async (name, args) => {
+      const slot = spec.args[0]
+      if (name === 'start_task') {
+        const taskId = `${slot}-task`
+        const job = { task_id: taskId, agent_id: args.agent_id, state: 'running', terminal: false }
+        daemonJobs.set(`${slot}:${taskId}`, job)
+        return job
+      }
+      const job = daemonJobs.get(`${slot}:${String(args.task_id)}`)
+      if (!job) throw new Error('task_not_found')
+      if (name === 'cancel_task') Object.assign(job, { state: 'cancelled', terminal: true })
+      if (name === 'get_task') Object.assign(job, { state: 'succeeded', terminal: true, result_text: `result from ${slot}` })
+      return job
+    },
+    close: () => {}
+  })
+  const first = new BridgeService({ configDir, repo }, stateDir, makeClient, async () => 'active')
+  onTestFinished(() => first.close())
+  for (const [roomId, slot, agentId] of [['atrium', 'caesar', 'codex'], ['atrium', 'codex', 'claude']] as const) {
+    await first.setForumRoomTeamMember({ room_id: roomId, member: { slot, agentId }, allowed: true })
+  }
+  const cancelled = await first.startForumTask({ room_id: 'atrium', slot: 'caesar', agent_id: 'codex', task: 'cancel one', workspace: '/tmp' }) as { task_id: string }
+  const successful = await first.startForumTask({ room_id: 'atrium', slot: 'codex', agent_id: 'claude', task: 'finish another', workspace: '/tmp' }) as { task_id: string }
+  await first.cancel({ slot: 'caesar', task_id: cancelled.task_id })
+  first.close()
+
+  const second = new BridgeService({ configDir, repo }, stateDir, makeClient, async () => 'active')
+  onTestFinished(() => second.close())
+  assert.deepEqual(second.forumRoomTeams().atrium, [
+    { slot: 'caesar', agentId: 'codex' },
+    { slot: 'codex', agentId: 'claude' }
+  ])
+  assert.equal(second.jobs().find(job => job.task_id === cancelled.task_id)?.state, 'cancelled')
+  const recovered = await second.get({ slot: 'codex', task_id: successful.task_id }) as { result_text: string; state: string }
+  assert.equal(recovered.result_text, 'result from codex')
+  assert.equal(recovered.state, 'succeeded')
+  assert.equal(second.jobs().find(job => job.task_id === cancelled.task_id)?.slot, 'caesar')
+  assert.equal(second.jobs().find(job => job.task_id === successful.task_id)?.slot, 'codex')
 })

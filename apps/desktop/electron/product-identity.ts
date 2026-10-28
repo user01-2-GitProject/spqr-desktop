@@ -35,7 +35,7 @@ export function applyDesktopIdentity(
   },
   identity: Readonly<ProductIdentity> = PRODUCT_IDENTITY
 ): string | null {
-  if (!identity.token && identity.appNamePascal === identity.artifactNamePascal) {
+  if (!identity.token && !identity.spqr && identity.appNamePascal === identity.artifactNamePascal) {
     return null
   }
 

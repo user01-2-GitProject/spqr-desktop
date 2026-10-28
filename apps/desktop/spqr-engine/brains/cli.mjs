@@ -96,7 +96,13 @@ export const SPECS = {
   claude: {
     label: 'Claude Code',
     bin: () => process.env.SPQR_CLAUDE_BIN || firstExisting(path.join(MISE, 'claude', 'latest', 'claude')) || 'claude',
-    args: ({ resume }) => ['-p', '--output-format', 'stream-json', '--verbose', ...(resume ? ['--resume', resume] : [])],
+    args: ({ resume }) => [
+      '-p',
+      '--output-format',
+      'stream-json',
+      '--verbose',
+      ...(resume ? ['--resume', resume] : [])
+    ],
     stdin: true,
     // stream-json: assistant messages arrive as they finish; the final `result` line has the answer.
     onEvent(e, turn) {
@@ -125,9 +131,12 @@ export const SPECS = {
 
   codex: {
     label: 'Codex',
-    bin: () => process.env.SPQR_CODEX_BIN || firstExisting(path.join(MISE, 'codex', 'latest', 'bin', 'codex')) || 'codex',
+    bin: () =>
+      process.env.SPQR_CODEX_BIN || firstExisting(path.join(MISE, 'codex', 'latest', 'bin', 'codex')) || 'codex',
     args: ({ resume }) =>
-      resume ? ['exec', 'resume', resume, '--json', '--skip-git-repo-check', '-'] : ['exec', '--json', '--skip-git-repo-check', '-'],
+      resume
+        ? ['exec', 'resume', resume, '--json', '--skip-git-repo-check', '-']
+        : ['exec', '--json', '--skip-git-repo-check', '-'],
     stdin: true,
     onEvent(e, turn) {
       if (e.type === 'thread.started') {
@@ -146,7 +155,9 @@ export const SPECS = {
   gemini: {
     label: 'Gemini',
     bin: () =>
-      process.env.SPQR_GEMINI_BIN || firstExisting(path.join(MISE, 'gemini', 'latest', 'node_modules', '.bin', 'gemini')) || 'gemini',
+      process.env.SPQR_GEMINI_BIN ||
+      firstExisting(path.join(MISE, 'gemini', 'latest', 'node_modules', '.bin', 'gemini')) ||
+      'gemini',
     // Gemini's headless mode takes the prompt as an argument and resumes by session id.
     args: ({ text, resume }) => ['-p', text, '-o', 'stream-json', ...(resume ? ['--resume', resume] : [])],
     stdin: false,
@@ -195,7 +206,15 @@ export const SPECS = {
       process.env.SPQR_HERMES_BIN ||
       firstExisting(path.join(os.homedir(), '.hermes', 'hermes-agent', '.hermes', 'bin', 'hermes')) ||
       'hermes',
-    args: ({ text, resume }) => ['chat', '-q', text, '--oneshot', '--format', 'stream-json', ...(resume ? ['--resume', resume] : [])],
+    args: ({ text, resume }) => [
+      'chat',
+      '-q',
+      text,
+      '--oneshot',
+      '--format',
+      'stream-json',
+      ...(resume ? ['--resume', resume] : [])
+    ],
     stdin: false,
     onEvent(e, turn) {
       if (e.type === 'text' && e.text) {
@@ -221,10 +240,11 @@ export function makeBrain(id) {
     id,
     label: spec.label,
     models: () => [id],
-    run({ text, cwd, resume, onText, signal }) {
+    run({ text, cwd, resume, onText, signal, env = process.env }) {
       return new Promise((resolve, reject) => {
         const child = spawn(spec.bin(), spec.args({ text, resume }), {
           cwd: cwd || os.homedir(),
+          env,
           stdio: [spec.stdin ? 'pipe' : 'ignore', 'pipe', 'pipe'],
           signal
         })
@@ -271,6 +291,11 @@ export function makeBrain(id) {
         })
         child.on('error', reject)
         child.on('close', code => {
+          if (signal?.aborted) {
+            reject(signal.reason || new Error(`${spec.label} was interrupted`))
+            return
+          }
+
           const tail = buffer.trim() && json(buffer.trim())
 
           if (tail) {
@@ -278,7 +303,10 @@ export function makeBrain(id) {
           }
 
           if (spec.plain && code !== 0) {
-            const lines = `${stderr}\n${turn.text}`.split('\n').map(l => l.trim()).filter(Boolean)
+            const lines = `${stderr}\n${turn.text}`
+              .split('\n')
+              .map(l => l.trim())
+              .filter(Boolean)
 
             const meaningful = lines.filter(l => l !== 'ERROR')
 
@@ -289,7 +317,7 @@ export function makeBrain(id) {
             turn.resume = spec.afterRun(cwd || os.homedir(), spec.bin()) || turn.resume
           }
 
-          if (turn.error || (code !== 0 && !turn.text)) {
+          if (turn.error || code !== 0) {
             const lastLine = stderr.trim().split('\n').filter(Boolean).pop()
 
             reject(new Error(turn.error || lastLine || `${spec.label} exited with code ${code}`))

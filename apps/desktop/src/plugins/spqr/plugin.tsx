@@ -1,7 +1,7 @@
 /**
- * SPQR — home for everything SPQR Desktop adds on top of Hermes Desktop
- * (bridge jobs, all-agent rooms, shared memory). Keep SPQR changes inside
- * this folder so upstream Hermes merges stay conflict-free.
+ * SPQR owns the app experience for agent tasks, Forum rooms, and shared memory.
+ * Keep these features inside this plugin so source adapted from upstream projects
+ * stays isolated and easier to update.
  *
  * Pages: Home (/bridge), Bridge console (/bridge-console), and Library of Alexandria.
  */
@@ -26,7 +26,7 @@ applySpqrWording()
 
 function SpqrMarker() {
   return (
-    <Tip label="SPQR Desktop">
+    <Tip label="SPQR">
       <span className="inline-flex h-full items-center px-1.5 text-[0.6875rem] text-(--ui-text-tertiary)">SPQR</span>
     </Tip>
   )
@@ -77,7 +77,7 @@ function SpqrTitlebar({ bridge, memory }: { bridge: string; memory: string }) {
 const plugin: HermesPlugin = {
   id: 'spqr',
   name: 'SPQR',
-  description: 'SPQR additions: agent bridge, all-agent rooms, shared memory.',
+  description: 'SPQR: agent tasks, Forum rooms, and shared memory.',
   defaultEnabled: true,
   register(ctx) {
     registerMemoryLocales(ctx.i18n)

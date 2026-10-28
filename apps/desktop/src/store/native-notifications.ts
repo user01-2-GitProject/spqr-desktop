@@ -344,11 +344,12 @@ export function clearPluginNotifyHandlers(notifyId?: string): void {
  *  user is away from Hermes — the in-app toast (`host.notify`) covers the
  *  foreground case. */
 export function dispatchPluginNativeNotification(pluginId: string, input: PluginNativeNotificationInput): void {
-  const activate = resolveHermesOpenPath(input.activate) ?? undefined
+  const deepLinkSchemes = window.hermesDesktop.deepLinkSchemes ?? ['hermes']
+  const activate = resolveHermesOpenPath(input.activate, deepLinkSchemes) ?? undefined
   const notifyId = input.onActivate || input.actions?.some(a => a.onAction) ? mintNotifyId(pluginId) : undefined
 
   const actions: NativeNotificationAction[] | undefined = input.actions?.map(action => ({
-    activate: resolveHermesOpenPath(action.activate) ?? undefined,
+    activate: resolveHermesOpenPath(action.activate, deepLinkSchemes) ?? undefined,
     id: action.id,
     text: action.label
   }))

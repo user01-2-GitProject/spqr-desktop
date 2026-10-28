@@ -14,8 +14,6 @@
 
 export type HermesOpenTarget = string | { href: string } | { path: string; params?: Record<string, string> }
 
-const HERMES_PROTOCOL = 'hermes:'
-
 /** Hostnames owned by core deep-link handlers — never treated as plugin routes. */
 const RESERVED_DEEP_LINK_KINDS = new Set([
   'blueprint',
@@ -66,14 +64,14 @@ function isPluginDeepLinkHost(host: string): boolean {
 }
 
 /** Normalize a string target to a hash-router path, or null. */
-export function normalizeHermesOpenString(raw: string): string | null {
+export function normalizeHermesOpenString(raw: string, deepLinkSchemes: readonly string[] = ['hermes']): string | null {
   const trimmed = raw.trim()
 
   if (!trimmed) {
     return null
   }
 
-  if (trimmed.startsWith('hermes://') || trimmed.startsWith(`${HERMES_PROTOCOL}//`)) {
+  if (deepLinkSchemes.some(scheme => trimmed.startsWith(`${scheme}://`))) {
     try {
       const url = new URL(trimmed)
       const host = url.hostname || ''
@@ -121,13 +119,13 @@ export function normalizeHermesOpenString(raw: string): string | null {
 }
 
 /** Resolve any supported activate/open target to a hash-router path, or null. */
-export function resolveHermesOpenPath(target: HermesOpenTarget | null | undefined): string | null {
+export function resolveHermesOpenPath(target: HermesOpenTarget | null | undefined, deepLinkSchemes: readonly string[] = ['hermes']): string | null {
   if (target == null) {
     return null
   }
 
   if (typeof target === 'string') {
-    return normalizeHermesOpenString(target)
+    return normalizeHermesOpenString(target, deepLinkSchemes)
   }
 
   if (typeof target !== 'object') {
@@ -135,11 +133,11 @@ export function resolveHermesOpenPath(target: HermesOpenTarget | null | undefine
   }
 
   if ('href' in target && typeof target.href === 'string') {
-    return normalizeHermesOpenString(target.href)
+    return normalizeHermesOpenString(target.href, deepLinkSchemes)
   }
 
   if ('path' in target && typeof target.path === 'string') {
-    const base = normalizeHermesOpenString(target.path)
+    const base = normalizeHermesOpenString(target.path, deepLinkSchemes)
 
     if (!base) {
       return null

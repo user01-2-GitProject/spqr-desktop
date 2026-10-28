@@ -5,7 +5,8 @@ import { useStore } from '@nanostores/react'
 
 import { $forumActiveEntityId, $forumEntities, forumRoomIdAt, selectForumEntity } from './game/entities'
 import { $forumSealedRooms, canSealForumRoom, setForumRoomSealed } from './game/doors'
-import { FORUM_DESTINATIONS, FORUM_LOCATION_NAMES } from './game/model/forum'
+import { FORUM_LOCATION_NAMES } from './game/model/forum'
+import { $forumWorld } from './game/model/forum-store'
 import { $forumCurrentRoom, navigateToForumRoom } from './game/navigation'
 
 /** The left SPQR pane is the game's room menu and character roster. */
@@ -14,6 +15,10 @@ export function CommandPane() {
   const activeEntityId = useStore($forumActiveEntityId)
   const sealedRooms = useStore($forumSealedRooms)
   const soloRoom = useStore($forumCurrentRoom)
+  const forumWorld = useStore($forumWorld)
+  const destinations = Object.entries(forumWorld.zoneIdByDesignId)
+    .filter(([, zoneId]) => forumWorld.presentationByZone[zoneId]?.kind !== 'corridor')
+    .map(([id, zoneId]) => ({ id, name: forumWorld.presentationByZone[zoneId]?.name ?? id, role: forumWorld.presentationByZone[zoneId]?.role ?? 'editable room' }))
   const availableEntities = entities.filter(entity => entity.available)
   const activeEntity = availableEntities.find(entity => entity.id === activeEntityId)
   const currentRoom = activeEntity ? forumRoomIdAt(activeEntity.position) : null
@@ -26,6 +31,10 @@ export function CommandPane() {
           ? <div className="spqr-hermes-roster">
             {availableEntities.map(entity => {
               const roomId = forumRoomIdAt(entity.position)
+              const roomZoneId = roomId ? forumWorld.zoneIdByDesignId[roomId] : undefined
+              const roomName = roomId
+                ? forumWorld.presentationByZone[roomZoneId ?? '']?.name ?? FORUM_LOCATION_NAMES[roomId] ?? roomId
+                : 'Forum'
 
               return <button
                 aria-pressed={entity.id === activeEntityId}
@@ -35,7 +44,7 @@ export function CommandPane() {
                 type="button"
               >
                 <span aria-hidden="true" className="spqr-hermes-agent-marker">●</span>
-                <span><strong>{entity.agentId}</strong><small>{entity.slot} · {roomId ? FORUM_LOCATION_NAMES[roomId] : 'Forum'}</small></span>
+                <span><strong>{entity.agentId}</strong><small>{entity.slot} · {roomName}</small></span>
                 <small>{entity.taskState ?? 'idle'}</small>
               </button>
             })}
@@ -44,17 +53,17 @@ export function CommandPane() {
         <button
           className="spqr-cmd-conversations"
           onClick={() => host.revealPane('hermes-bots:pane')}
-          title="Choose a Hermes one-to-one bot chat or group room"
+          title="Choose a Noodles agent chat or group room"
           type="button"
         >
-          Hermes conversations
+          Noodles conversations
         </button>
       </section>
 
       <section aria-label="Forum destinations" className="spqr-cmd-destinations">
         <h4>Forum</h4>
         <div className="spqr-cmd-scroll">
-          {FORUM_DESTINATIONS.map(room => {
+          {destinations.map(room => {
             const isSealed = sealedRooms.includes(room.id)
             const occupied = availableEntities.length
               ? availableEntities.some(entity => forumRoomIdAt(entity.position) === room.id)

@@ -20,6 +20,12 @@ describe('normalizeHermesOpenString', () => {
     )
   })
 
+  it('maps only the configured SPQR protocol for SPQR activation targets', () => {
+    expect(normalizeHermesOpenString('spqr://forum/room/atrium', ['spqr'])).toBe('/forum/room/atrium')
+    expect(normalizeHermesOpenString('spqr-dev://forum/room/atrium', ['spqr-dev', 'spqr'])).toBe('/forum/room/atrium')
+    expect(normalizeHermesOpenString('hermes://forum/room/atrium', ['spqr'])).toBeNull()
+  })
+
   it('maps hermes://open/… deep links by stripping the open host', () => {
     expect(normalizeHermesOpenString('hermes://open/index-network/intent/1')).toBe('/index-network/intent/1')
     expect(normalizeHermesOpenString('hermes://open/settings/plugins')).toBe('/settings/plugins')
@@ -43,6 +49,10 @@ describe('resolveHermesOpenPath', () => {
 
   it('resolves href the same as a bare string', () => {
     expect(resolveHermesOpenPath({ href: 'hermes://index-network/intent/1' })).toBe('/index-network/intent/1')
+  })
+
+  it('resolves SPQR href targets using the SPQR scheme list', () => {
+    expect(resolveHermesOpenPath({ href: 'spqr://forum/room/atrium' }, ['spqr'])).toBe('/forum/room/atrium')
   })
 })
 

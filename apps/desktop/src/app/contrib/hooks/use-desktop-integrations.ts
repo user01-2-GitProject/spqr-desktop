@@ -391,7 +391,7 @@ export function useDesktopIntegrations({
         // Defense-in-depth: re-resolve at the IPC boundary rather than trusting
         // the pre-IPC validation — any future hermesDesktop.notify caller gets
         // funneled through the same resolver.
-        const path = resolveHermesOpenPath(payload.activate)
+        const path = resolveHermesOpenPath(payload.activate, window.hermesDesktop.deepLinkSchemes)
 
         if (path) {
           navigate(path)

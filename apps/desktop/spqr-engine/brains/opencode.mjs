@@ -52,7 +52,7 @@ export function models() {
   return [DEFAULT_MODEL]
 }
 
-export function run({ text, cwd, model, resume, onText, signal }) {
+export function run({ text, cwd, model, resume, onText, signal, env = process.env }) {
   const args = ['run', '--format', 'json', '-m', model || DEFAULT_MODEL]
 
   if (resume) {
@@ -62,7 +62,7 @@ export function run({ text, cwd, model, resume, onText, signal }) {
   args.push(text)
 
   return new Promise((resolve, reject) => {
-    const child = spawn(BIN, args, { cwd: cwd || os.homedir(), stdio: ['ignore', 'pipe', 'pipe'], signal })
+    const child = spawn(BIN, args, { cwd: cwd || os.homedir(), env, stdio: ['ignore', 'pipe', 'pipe'], signal })
     let buffer = ''
     let stderr = ''
     let answer = ''
@@ -118,7 +118,12 @@ export function run({ text, cwd, model, resume, onText, signal }) {
 
     child.on('error', reject)
     child.on('close', code => {
-      if (error || (code !== 0 && !answer)) {
+      if (signal?.aborted) {
+        reject(signal.reason || new Error('opencode was interrupted'))
+        return
+      }
+
+      if (error || code !== 0) {
         reject(new Error(error || stderr.trim().split('\n').pop() || `opencode exited with code ${code}`))
       } else {
         resolve({ text: answer, resume: sessionId, usage })

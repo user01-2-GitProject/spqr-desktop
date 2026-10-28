@@ -11,10 +11,13 @@ import {
   resetForumEntities,
   routeForumEntityTo,
   selectForumEntity,
+  syncForumAgentJobs,
   syncForumAgentRoster
 } from './entities'
 import { $forumSealedRooms, setForumRoomSealed } from './doors'
 import { FORUM_WORLD } from './model/forum'
+import { $forumStation, $forumWorld, editForumStation, resetForumStation } from './model/forum-store'
+import type { TilePoint } from './model/station'
 import { $forumNavigationMessage, $forumTaskRoom, resetForumGame } from './navigation'
 
 beforeEach(() => {
@@ -26,6 +29,7 @@ afterEach(() => {
   resetForumEntities()
   resetForumGame()
   $forumSealedRooms.set([])
+  resetForumStation()
 })
 
 test('each enabled bridge bot gets a separate walkable Forum unit with a stable identity', () => {
@@ -68,6 +72,35 @@ test('disabled bots keep saved progress but leave the playable roster', () => {
   expect($forumActiveEntityId.get()).toBe(claude.id)
   selectForumEntity(codex.id)
   expect($forumActiveEntityId.get()).toBe(claude.id)
+})
+
+test('one provider failure stays on its own Forum unit and does not disable another agent', () => {
+  syncForumAgentRoster([
+    { slot: 'caesar', agentId: 'codex' },
+    { slot: 'caesar', agentId: 'omp' }
+  ])
+  syncForumAgentJobs([{
+    slot: 'caesar',
+    agent_id: 'codex',
+    task_id: 'failed-codex-task',
+    created_at: 10,
+    state: 'failed'
+  }])
+
+  const [codex, omp] = $forumEntities.get()
+
+  expect(codex).toMatchObject({ available: true, taskId: 'failed-codex-task', taskState: 'failed' })
+  expect(omp).toMatchObject({ available: true, taskId: null, taskState: null })
+
+  syncForumAgentRoster([
+    { slot: 'caesar', agentId: 'codex' },
+    { slot: 'caesar', agentId: 'omp' }
+  ])
+
+  expect($forumEntities.get().map(entity => ({ id: entity.id, available: entity.available }))).toEqual([
+    { id: codex?.id, available: true },
+    { id: omp?.id, available: true }
+  ])
 })
 
 test('a bot position and in-progress route restore from saved game state', async () => {
@@ -178,8 +211,91 @@ test('sealing a room during agent travel reroutes or stops before the closed sea
 
   const stopped = $forumEntities.get().find(item => item.id === entity.id)
 
-  expect(stopped?.position).toEqual(entity.position)
+  expect(stopped?.position).toEqual(outside)
   expect(stopped).toMatchObject({ route: [], destination: null })
   expect($forumTaskRoom.get()).not.toBe('basilica')
-  expect($forumNavigationMessage.get()).toMatch(/room was sealed/i)
+  expect($forumNavigationMessage.get()).toMatch(/route is blocked/i)
+})
+
+test('restores a bot roster when a saved position is newly blocked by a prop', async () => {
+  syncForumAgentRoster([{ slot: 'caesar', agentId: 'codex' }])
+  const entity = $forumEntities.get()[0]
+
+  expect(entity).toBeTruthy()
+
+  if (!entity) {return}
+  const blockedPosition = { x: -4, y: -2 }
+  window.localStorage.setItem('spqr.game.forum-entities-v1', JSON.stringify({
+    version: 1,
+    entities: [{ ...entity, position: blockedPosition, route: [], destination: null }],
+    activeEntityId: entity.id
+  }))
+  vi.resetModules()
+
+  const restored = await import('./entities')
+  const saved = restored.$forumEntities.get()[0]
+
+  expect(saved?.id).toBe(entity.id)
+  expect(saved?.position).not.toEqual(blockedPosition)
+  expect(saved?.route).toEqual([])
+  expect(saved?.destination).toBeNull()
+  expect(FORUM_WORLD.projection.isWalkable(FORUM_WORLD.projection.worldToLocal(saved?.position ?? blockedPosition))).toBe(true)
+})
+
+test('relocates multiple units to distinct walkable tiles after a prop edit', () => {
+  syncForumAgentRoster([
+    { slot: 'caesar', agentId: 'codex' },
+    { slot: 'caesar', agentId: 'claude' }
+  ])
+  const world = $forumWorld.get()
+  const roomId = world.zoneIdByDesignId.basilica
+  const candidates: TilePoint[] = []
+
+  for (let y = 0; y < world.projection.rows; y++) {
+    for (let x = 0; x < world.projection.cols; x++) {
+      const local = { x, y }
+      const point = world.projection.localToWorld(local)
+      const overlapsProp = world.projection.props.some(prop => local.x >= prop.x && local.x < prop.x + prop.width
+        && local.y >= prop.y && local.y < prop.y + prop.height)
+
+      if (world.projection.zoneAt(local) === roomId && world.projection.isWalkable(local)
+        && !overlapsProp && (point.x !== world.spawn.x || point.y !== world.spawn.y)) {candidates.push(point)}
+    }
+  }
+  const adjacentPair = candidates.flatMap(point => {
+    const next = candidates.find(candidate => Math.abs(point.x - candidate.x) + Math.abs(point.y - candidate.y) === 1)
+    return next ? [[point, next] as const] : []
+  })[0]
+
+  expect(adjacentPair).toBeTruthy()
+  if (!adjacentPair) {return}
+  const [first, second] = adjacentPair
+  const entities = $forumEntities.get()
+  $forumEntities.set(entities.map((entity, index) => ({
+    ...entity,
+    position: index === 0 ? first : second,
+    route: [],
+    destination: null
+  })))
+  const result = editForumStation(station => ({
+    ...station,
+    props: [...station.props, ...[first, second].map((point, index) => ({
+      id: `recovery-blocker-${index}`,
+      type: 'fixture',
+      x: point.x,
+      y: point.y,
+      width: 1,
+      height: 1,
+      blocksMovement: true
+    }))]
+  }))
+
+  expect(result.ok).toBe(true)
+  const recovered = $forumEntities.get().filter(entity => entity.available)
+  const occupied = recovered.map(entity => `${entity.position.x},${entity.position.y}`)
+  const currentWorld = $forumWorld.get()
+
+  expect(new Set(occupied).size).toBe(recovered.length)
+  expect(recovered.every(entity => currentWorld.projection.isWalkable(currentWorld.projection.worldToLocal(entity.position)))).toBe(true)
+  expect($forumStation.get().props.some(prop => prop.id === 'recovery-blocker-0')).toBe(true)
 })

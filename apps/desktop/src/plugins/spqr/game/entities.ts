@@ -1,7 +1,7 @@
 import { atom } from 'nanostores'
 
 import { forumSealedZoneIds } from './doors'
-import { FORUM_DESTINATIONS, FORUM_WORLD } from './model/forum'
+import { $forumWorld, getForumWorld } from './model/forum-store'
 import type { TilePoint } from './model/station'
 import { $forumNavigationMessage, $forumTaskRoom } from './navigation'
 
@@ -20,7 +20,8 @@ export type ForumEntity = ForumAgent & {
 type SavedEntities = { version: 1; entities: ForumEntity[]; activeEntityId: string | null }
 
 const STORAGE_KEY = 'spqr.game.forum-entities-v1'
-const projection = FORUM_WORLD.projection
+let world = getForumWorld()
+let projection = world.projection
 
 function entityId({ slot, agentId }: ForumAgent): string {
   return `${encodeURIComponent(slot)}:${encodeURIComponent(agentId)}`
@@ -36,8 +37,12 @@ function isPoint(value: unknown): value is TilePoint {
     && Number.isInteger((value as TilePoint).y)
 }
 
-function isWalkable(point: TilePoint): boolean {
+function isOnFloor(point: TilePoint): boolean {
   return Boolean(projection.zoneAt(projection.worldToLocal(point)))
+}
+
+function isWalkable(point: TilePoint): boolean {
+  return projection.isWalkable(projection.worldToLocal(point))
 }
 
 function isValidEntity(value: unknown): value is ForumEntity {
@@ -48,17 +53,17 @@ function isValidEntity(value: unknown): value is ForumEntity {
 
   if (entity.id !== entityId({ slot: entity.slot, agentId: entity.agentId })) {return false}
 
-  if (!isPoint(entity.position) || !isWalkable(entity.position) || !Array.isArray(entity.route)) {return false}
+  if (!isPoint(entity.position) || !isOnFloor(entity.position) || !Array.isArray(entity.route)) {return false}
 
   if (entity.route.length > projection.cols * projection.rows) {return false}
   let previous = entity.position
 
   for (const point of entity.route) {
-    if (!isPoint(point) || !projection.canStep(projection.worldToLocal(previous), projection.worldToLocal(point))) {return false}
+    if (!isPoint(point) || !projection.canStepGeometry(projection.worldToLocal(previous), projection.worldToLocal(point))) {return false}
     previous = point
   }
 
-  if (entity.destination !== null && (!isPoint(entity.destination) || !isWalkable(entity.destination))) {return false}
+  if (entity.destination !== null && (!isPoint(entity.destination) || !isOnFloor(entity.destination))) {return false}
 
   if (entity.route.length && (entity.route.at(-1)?.x !== entity.destination?.x || entity.route.at(-1)?.y !== entity.destination?.y)) {return false}
 
@@ -94,8 +99,11 @@ function loadSaved(): SavedEntities {
     return {
       version: 1,
       entities: saved.entities.map(entity => {
-        let previous = entity.position
-        const routeOpen = entity.route.every(point => {
+        const position = isWalkable(entity.position) ? entity.position : projection.nearestWalkable(entity.position)
+
+        if (!position) {return { ...entity, available: false, route: [], destination: null }}
+        let previous = position
+        const routeOpen = position.x === entity.position.x && position.y === entity.position.y && entity.route.every(point => {
           const canStep = projection.canStep(
             projection.worldToLocal(previous),
             projection.worldToLocal(point),
@@ -107,9 +115,14 @@ function loadSaved(): SavedEntities {
           return canStep
         })
 
-        return routeOpen
-          ? { ...entity, available: false }
-          : { ...entity, available: false, route: [], destination: null }
+        const destinationWalkable = entity.destination === null || isWalkable(entity.destination)
+        const routeMatchesDestination = entity.route.length === 0
+          ? entity.destination === null || position.x === entity.destination.x && position.y === entity.destination.y
+          : entity.route.at(-1)?.x === entity.destination?.x && entity.route.at(-1)?.y === entity.destination?.y
+
+        return routeOpen && destinationWalkable && routeMatchesDestination
+          ? { ...entity, available: false, position }
+          : { ...entity, available: false, position, route: [], destination: null }
       }),
       activeEntityId: typeof saved.activeEntityId === 'string' && ids.has(saved.activeEntityId) ? saved.activeEntityId : null
     }
@@ -136,8 +149,48 @@ function persist() {
 $forumEntities.listen(persist)
 $forumActiveEntityId.listen(persist)
 
+$forumWorld.listen(nextWorld => {
+  world = nextWorld
+  projection = nextWorld.projection
+
+  const entities = $forumEntities.get()
+  const occupied = new Set(entities.filter(entity => entity.available).map(entity => `${entity.position.x},${entity.position.y}`))
+  const updated = entities.map(entity => {
+    occupied.delete(`${entity.position.x},${entity.position.y}`)
+    const currentLocal = projection.worldToLocal(entity.position)
+    const position = projection.zoneAt(currentLocal)
+      ? projection.isWalkable(currentLocal) ? entity.position : projection.nearestWalkable(entity.position, occupied)
+      : projection.nearestWalkable(world.spawn, occupied)
+
+    if (!position) {return { ...entity, route: [], destination: null }}
+    if (entity.available) {occupied.add(`${position.x},${position.y}`)}
+    let previous = position
+    const routeOpen = position.x === entity.position.x && position.y === entity.position.y && entity.route.every(point => {
+      const canStep = projection.canStep(
+        projection.worldToLocal(previous),
+        projection.worldToLocal(point),
+        forumSealedZoneIds()
+      )
+
+      previous = point
+
+      return canStep
+    })
+    const destinationOpen = entity.destination === null || isWalkable(entity.destination)
+    const routeMatchesDestination = entity.route.length === 0
+      ? entity.destination === null || position.x === entity.destination.x && position.y === entity.destination.y
+      : entity.route.at(-1)?.x === entity.destination?.x && entity.route.at(-1)?.y === entity.destination?.y
+
+    return routeOpen && destinationOpen && routeMatchesDestination
+      ? { ...entity, position }
+      : { ...entity, position, route: [], destination: null }
+  })
+
+  if (updated.some((entity, index) => entity !== entities[index])) {$forumEntities.set(updated)}
+})
+
 function freeSpawn(entities: ForumEntity[]): TilePoint | null {
-  const spawnZone = projection.zoneAt(projection.worldToLocal(FORUM_WORLD.spawn))
+  const spawnZone = projection.zoneAt(projection.worldToLocal(world.spawn))
   const bounds = spawnZone ? projection.zones[spawnZone] : null
   const occupied = new Set(entities.map(entity => `${entity.position.x},${entity.position.y}`))
   const points: TilePoint[] = []
@@ -148,10 +201,10 @@ function freeSpawn(entities: ForumEntity[]): TilePoint | null {
     }
   }
 
-  points.sort((a, b) => Math.abs(a.x - FORUM_WORLD.spawn.x) + Math.abs(a.y - FORUM_WORLD.spawn.y)
-    - Math.abs(b.x - FORUM_WORLD.spawn.x) - Math.abs(b.y - FORUM_WORLD.spawn.y))
+  points.sort((a, b) => Math.abs(a.x - world.spawn.x) + Math.abs(a.y - world.spawn.y)
+    - Math.abs(b.x - world.spawn.x) - Math.abs(b.y - world.spawn.y))
 
-  return points.find(point => !occupied.has(`${point.x},${point.y}`)) ?? null
+  return points.find(point => isWalkable(point) && !occupied.has(`${point.x},${point.y}`)) ?? null
 }
 
 export function syncForumAgentRoster(agents: ForumAgent[]): void {
@@ -238,7 +291,7 @@ function routeAvoidingOccupants(entity: ForumEntity, goal: TilePoint): TilePoint
   const start = projection.worldToLocal(entity.position)
   const target = projection.worldToLocal(goal)
 
-  if (!projection.zoneAt(target) || occupied.has(`${target.x},${target.y}`)) {return null}
+  if (!projection.isWalkable(target) || occupied.has(`${target.x},${target.y}`)) {return null}
   const key = (point: TilePoint) => `${point.x},${point.y}`
   const previous = new Map<string, TilePoint | null>([[key(start), null]])
   const queue = [start]
@@ -288,7 +341,7 @@ export function routeForumEntityTo(id: string, point: TilePoint): boolean {
       const width = zoneBounds.x2 - zoneBounds.x1 + 1
 
       return projection.localToWorld({ x: zoneBounds.x1 + index % width, y: zoneBounds.y1 + Math.floor(index / width) })
-    }).filter(candidate => !occupied.has(`${candidate.x},${candidate.y}`))
+    }).filter(candidate => isWalkable(candidate) && !occupied.has(`${candidate.x},${candidate.y}`))
     : []
 
   candidates.sort((a, b) => Math.abs(a.x - point.x) + Math.abs(a.y - point.y) - Math.abs(b.x - point.x) - Math.abs(b.y - point.y))
@@ -333,7 +386,7 @@ export function advanceForumEntity(id: string): void {
     }
     updateEntity(id, current => ({ ...current, route: [], destination: null }))
     $forumTaskRoom.set(forumRoomIdAt(entity.position))
-    $forumNavigationMessage.set('A room was sealed and the current route is blocked.')
+    $forumNavigationMessage.set('The current route is blocked. A room may be sealed or an obstacle may be in the way.')
 
     return
   }
@@ -372,8 +425,8 @@ export function setForumEntityTask(id: string, taskId: string | null, taskState:
 }
 
 export function forumEntityDestination(roomId: string): TilePoint | null {
-  if (!FORUM_DESTINATIONS.some(destination => destination.id === roomId)) {return null}
-  const zoneId = FORUM_WORLD.zoneIdByDesignId[roomId]
+  const zoneId = world.zoneIdByDesignId[roomId]
+  if (!zoneId || world.presentationByZone[zoneId]?.kind === 'corridor') {return null}
   const bounds = zoneId ? projection.zones[zoneId] : null
 
   if (!bounds) {return null}
@@ -385,5 +438,5 @@ export function forumEntityDestination(roomId: string): TilePoint | null {
 export function forumRoomIdAt(point: TilePoint): string | null {
   const zoneId = projection.zoneAt(projection.worldToLocal(point))
 
-  return Object.entries(FORUM_WORLD.zoneIdByDesignId).find(([, id]) => id === zoneId)?.[0] ?? null
+  return Object.entries(world.zoneIdByDesignId).find(([, id]) => id === zoneId)?.[0] ?? null
 }

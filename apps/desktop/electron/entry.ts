@@ -5,6 +5,7 @@ import path from 'node:path'
 import { app } from 'electron'
 
 import { resolveDesktopHermesHome } from './data-paths'
+import { PRODUCT_IDENTITY } from './product-identity'
 import { readDesktopLaunchConfig } from './renderer-heap-flags'
 import { wslgLaunchArgs } from './wslg-launch'
 import { spawnWslgLaunch } from './wslg-launch-process'
@@ -17,6 +18,7 @@ function configuredElectronFlags(env: NodeJS.ProcessEnv): string[] {
   const home = resolveDesktopHermesHome({
     home: os.homedir(),
     env,
+    product: PRODUCT_IDENTITY.spqr ? 'spqr' : 'hermes',
     // Linux-only pre-launch path; the win32 legacy-migration probe is never
     // consulted on posix, so its directoryExists callback is not needed here.
     directoryExists: () => false,
