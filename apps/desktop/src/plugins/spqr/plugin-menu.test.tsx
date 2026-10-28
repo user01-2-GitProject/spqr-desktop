@@ -38,11 +38,11 @@ describe('SPQR functional navigation', () => {
   it('registers only the two finished panes', () => {
     const panes = registerPlugin().filter(contribution => contribution.area === 'panes')
 
-    expect(panes.map(pane => pane.id)).toEqual(['command', 'chats', 'workflow'])
+    expect(panes.map(pane => pane.id)).toEqual(['command', 'workflow', 'chats'])
     expect(panes.map(pane => pane.data)).toMatchObject([
       { dock: { enforce: true, pane: 'sessions', pos: 'center' } },
-      { dock: { enforce: true, pane: 'files', pos: 'right' } },
-      { dock: { enforce: true, pane: 'workspace', pos: 'right' } }
+      { dock: { enforce: true, pane: 'workspace', pos: 'right' } },
+      { dock: { enforce: true, pane: 'files', pos: 'right' } }
     ])
   })
 

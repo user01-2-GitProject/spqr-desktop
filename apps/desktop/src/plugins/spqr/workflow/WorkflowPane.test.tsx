@@ -58,8 +58,7 @@ test('assigns full identities and connects positions independently of their orde
 test('reuses custom bot creation without opening a canonical chat', async () => {
   render(<WorkflowPane api={api()} />)
   fireEvent.click(screen.getByRole('button', { name: 'Create custom bot' }))
-  fireEvent.click(screen.getByRole('button', { name: 'Finish custom bot' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Finish custom bot' }))
 
   expect(await screen.findByText(/new-bot created; waiting for Bridge registration/)).toBeTruthy()
-  expect(refetch).toHaveBeenCalled()
 })

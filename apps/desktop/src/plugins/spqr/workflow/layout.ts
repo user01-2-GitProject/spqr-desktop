@@ -1,4 +1,6 @@
 export const WORKFLOW_LAYOUT_KEY = 'spqr-workflow:layout:v2'
+export const WORKFLOW_LAYOUT_EVENT = 'spqr-workflow:layout-change'
+export const WORKFLOW_TASK_LAYOUTS_KEY = 'spqr-workflow:task-layouts:v2'
 const LEGACY_LAYOUT_KEY = 'spqr-bridge:hierarchy:v1'
 
 export interface WorkflowOccupant {
@@ -196,6 +198,39 @@ export function saveWorkflowLayout(layout: WorkflowLayout) {
 
   try {
     localStorage.setItem(WORKFLOW_LAYOUT_KEY, JSON.stringify(normalized))
+    window.dispatchEvent(new CustomEvent(WORKFLOW_LAYOUT_EVENT, { detail: normalized }))
+
+    return true
+  } catch {
+    return false
+  }
+}
+
+export function loadWorkflowTaskLayouts(): Record<string, WorkflowLayout> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(WORKFLOW_TASK_LAYOUTS_KEY) || '{}')
+
+    if (!raw || typeof raw !== 'object') {return {}}
+
+    return Object.fromEntries(Object.entries(raw).flatMap(([taskId, value]) => {
+      const layout = normalizeWorkflowLayout(value)
+
+      return layout ? [[taskId, layout]] : []
+    }))
+  } catch {
+    return {}
+  }
+}
+
+export function rememberWorkflowTaskLayout(taskId: string, layout: WorkflowLayout): boolean {
+  const normalized = normalizeWorkflowLayout(layout)
+
+  if (!taskId || !normalized) {return false}
+
+  try {
+    const snapshots = loadWorkflowTaskLayouts()
+    snapshots[taskId] = structuredClone(normalized)
+    localStorage.setItem(WORKFLOW_TASK_LAYOUTS_KEY, JSON.stringify(snapshots))
 
     return true
   } catch {

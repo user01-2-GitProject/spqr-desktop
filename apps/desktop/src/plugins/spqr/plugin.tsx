@@ -98,11 +98,26 @@ const plugin: HermesPlugin = {
       render: () => <CommandPane />
     })
 
+    // Operational view of the same work shown spatially in the Forum. This
+    // occupies the column vacated when Library/Feynman moved to the far edge.
+    ctx.register({
+      id: 'workflow',
+      area: 'panes',
+      title: 'Workflow',
+      data: {
+        placement: 'main',
+        width: '260px',
+        minWidth: '220px',
+        maxWidth: '320px',
+        dock: { pane: 'workspace', pos: 'right', enforce: true }
+      },
+      render: () => <WorkflowPane />
+    })
+
     // Furthest-right column (per the home sketch): the Library of Alexandria on
     // top, the Feynman terminal (running `feynman`) filling the space below.
-    // Anchor it beyond the core files sidebar (the pane headed by the current
-    // project name), rather than merely beyond the workspace, so it occupies
-    // the true outside edge even when the files sidebar is open.
+    // Keep its established outside anchor beyond the core Files/SPQR pane. The
+    // workflow fills the workspace-adjacent column that this move vacated.
     ctx.register({
       id: 'chats',
       area: 'panes',
@@ -114,21 +129,6 @@ const plugin: HermesPlugin = {
         dock: { pane: 'files', pos: 'right', enforce: true }
       },
       render: () => <ChatsColumn />
-    })
-
-    // Operational view of the same work shown spatially in the Forum. This
-    // occupies the column vacated when Library/Feynman moved to the far edge.
-    ctx.register({
-      id: 'workflow',
-      area: 'panes',
-      title: 'Workflow',
-      data: {
-        placement: 'main',
-        width: '300px',
-        lifecycleKeepAlive: true,
-        dock: { pane: 'workspace', pos: 'right', enforce: true }
-      },
-      render: () => <WorkflowPane />
     })
 
     ctx.register({

@@ -1,25 +1,20 @@
 import './workflow.css'
 
 import { Button } from '@hermes/plugin-sdk'
-import { useEffect, useMemo, useState } from 'react'
+import { useStore } from '@nanostores/react'
+import { useMemo, useState } from 'react'
 
-import { CreateAgentDialog } from '../../hermes-bots/create-dialog'
-import { useRoster } from '../../hermes-bots/data'
 import type { RosterRow } from '../../hermes-bots/types'
 import type { BridgeApi } from '../bridge/types'
 import {
   assignWorkflowOccupant,
-  loadWorkflowLayout,
   plugWorkflowVine,
-  saveWorkflowLayout,
-  type WorkflowLayout,
   type WorkflowOccupant,
   unplugWorkflowVine
 } from './layout'
-
-interface AvailableOccupant extends WorkflowOccupant {
-  enabled: boolean
-}
+import { WorkflowBotCreator } from './WorkflowBotCreator'
+import { useWorkflowDiscovery } from './discovery'
+import { $workflowLayout, updateWorkflowLayout } from './store'
 
 const keyOf = (occupant: WorkflowOccupant) => `${occupant.slot}\0${occupant.agentId}`
 const parseKey = (value: string): WorkflowOccupant | null => {
@@ -29,27 +24,11 @@ const parseKey = (value: string): WorkflowOccupant | null => {
 }
 
 export function WorkflowPane({ api = window.hermesDesktop?.spqrBridge }: { api?: BridgeApi } = {}) {
-  const [layout, setLayout] = useState<WorkflowLayout>(loadWorkflowLayout)
-  const [available, setAvailable] = useState<AvailableOccupant[]>([])
+  const layout = useStore($workflowLayout)
   const [createOpen, setCreateOpen] = useState(false)
   const [created, setCreated] = useState('')
-  const rosterQuery = useRoster()
-  const roster = Array.isArray(rosterQuery.data?.profiles) ? rosterQuery.data.profiles : []
-
-  const refresh = async () => {
-    if (!api) {return}
-
-    try {
-      const status = await api.status()
-      const results = await Promise.all(status.slots.map(async slot => ({ slot, agents: (await api.agents(slot)).agents })))
-      setAvailable(results.flatMap(({ slot, agents }) => agents.map(agent => ({ slot, agentId: agent.id, enabled: agent.enabled }))))
-    } catch {
-      // Existing assignments remain visible through provider outages.
-    }
-  }
-
-  useEffect(() => { void refresh() }, [api])
-  useEffect(() => { saveWorkflowLayout(layout) }, [layout])
+  const discovery = useWorkflowDiscovery(api)
+  const available = discovery.data?.occupants ?? []
 
   const incoming = useMemo(() => {
     const byTarget = new Map<string, { id: string; source: string }>()
@@ -58,8 +37,8 @@ export function WorkflowPane({ api = window.hermesDesktop?.spqrBridge }: { api?:
     return byTarget
   }, [layout.vines])
 
-  const assign = (positionId: string, value: string) => setLayout(current => assignWorkflowOccupant(current, positionId, parseKey(value)))
-  const connect = (target: string, source: string) => setLayout(current => {
+  const assign = (positionId: string, value: string) => updateWorkflowLayout(current => assignWorkflowOccupant(current, positionId, parseKey(value)))
+  const connect = (target: string, source: string) => updateWorkflowLayout(current => {
     const existing = Object.values(current.vines).find(vine => vine.toPositionId === target)
 
     if (!source) {return existing ? unplugWorkflowVine(current, existing.id) : current}
@@ -68,8 +47,7 @@ export function WorkflowPane({ api = window.hermesDesktop?.spqrBridge }: { api?:
   })
   const handleCreated = (bot: RosterRow) => {
     setCreated(`${bot.title || bot.name} created; waiting for Bridge registration.`)
-    void rosterQuery.refetch()
-    window.setTimeout(() => void refresh(), 750)
+    void discovery.refetch()
   }
 
   return (
@@ -108,14 +86,12 @@ export function WorkflowPane({ api = window.hermesDesktop?.spqrBridge }: { api?:
           )
         })}
       </div>
+      {Object.keys(discovery.data?.slotErrors ?? {}).length > 0 && (
+        <p className="spqr-workflow-created" role="status">Some providers are offline; healthy positions remain available.</p>
+      )}
+      {discovery.error && <p className="spqr-workflow-created" role="status">Bridge unavailable; saved positions remain intact.</p>}
       {created && <p aria-live="polite" className="spqr-workflow-created">{created}</p>}
-      <CreateAgentDialog
-        onClose={() => setCreateOpen(false)}
-        onCreated={handleCreated}
-        open={createOpen}
-        openCanonicalChat={false}
-        roster={roster}
-      />
+      {createOpen && <WorkflowBotCreator onClose={() => setCreateOpen(false)} onCreated={handleCreated} />}
     </section>
   )
 }
