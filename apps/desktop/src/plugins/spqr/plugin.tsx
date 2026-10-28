@@ -109,7 +109,7 @@ const plugin: HermesPlugin = {
         placement: 'main',
         width: '300px',
         lifecycleKeepAlive: true,
-        dock: { pane: 'workspace', pos: 'right' }
+        dock: { pane: 'workspace', pos: 'right', enforce: true }
       },
       render: () => <ChatsColumn />
     })

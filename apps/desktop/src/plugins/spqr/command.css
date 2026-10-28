@@ -286,7 +286,7 @@ p.wordmark {
 }
 
 .spqr-chats-feynman {
-  flex: 2 1 0;
+  flex: 1 1 0;
   min-height: 0;
 }
 
@@ -403,6 +403,27 @@ p.wordmark {
   border: 1px solid var(--dt-border);
   border-radius: 0.5rem;
   font-size: 0.6875rem;
+}
+
+/* The full Library graph also serves a page with a tall canvas. In the compact
+   right sidebar it must instead flex inside its tile; otherwise the page-level
+   260px minimum is clipped and the user sees controls but no graph. */
+.spqr-map [data-part='memory-graph'] {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.spqr-map [data-part='memory-graph-help'],
+.spqr-map [data-part='memory-graph-list'] {
+  display: none;
+}
+
+.spqr-map [data-part='memory-graph-canvas'] {
+  flex: 1;
+  min-height: 0 !important;
+  max-height: none !important;
 }
 
 /* The Feynman terminal tile: a slim launch strip over a space-filling xterm,
