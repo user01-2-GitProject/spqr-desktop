@@ -12,7 +12,7 @@ import { type HermesPlugin, host, ROUTES_AREA, SIDEBAR_NAV_AREA, STATUSBAR_AREAS
 
 import { BridgeView } from './bridge/BridgeView'
 import { registerBridgeLocales } from './bridge/i18n'
-import { ChatsColumn, Reserved } from './Columns'
+import { ChatsColumn } from './Columns'
 import { CommandPane } from './CommandPane'
 import { HomeView } from './HomeView'
 import { registerMemoryLocales } from './memory/i18n'
@@ -33,34 +33,32 @@ function SpqrMarker() {
 }
 
 /** Always-visible SPQR doors in the titlebar, whichever sidebar tab or page is showing. */
-/** Every SPQR pane, so one click can bring any closed one back. */
-const SPQR_PANES = ['spqr:command', 'spqr:chats', 'spqr:upper', 'spqr:lower']
+/** Every functional SPQR pane, so one click can bring any closed one back. */
+const SPQR_PANES = ['spqr:command', 'spqr:chats']
 
 function openSpqrHome() {
   host.navigate('/bridge')
   host.revealPane('spqr:command')
 }
 
-function SpqrTitlebar({ bridge, memory }: { bridge: string; memory: string }) {
+function SpqrTitlebar({ memory }: { memory: string }) {
   const link = 'rounded px-2 py-0.5 text-[0.75rem] text-(--ui-text-secondary) hover:bg-(--ui-bg-tertiary) hover:text-(--ui-text-primary)'
 
   return (
     <div className="flex h-full items-center gap-1 px-2 [-webkit-app-region:no-drag]">
       <Tip label="Home">
-        <button
-          className="rounded px-1 text-[0.8125rem] font-bold tracking-[0.2em] text-(--ui-text-primary) hover:bg-(--ui-bg-tertiary)"
+        <span
+          className="px-1 text-[0.8125rem] font-bold tracking-[0.2em] text-(--ui-text-primary)"
           data-slot="spqr_titlebar_mark"
-          onClick={openSpqrHome}
-          type="button"
         >
           SPQR
-        </button>
+        </span>
       </Tip>
       <button className={link} onClick={openSpqrHome} type="button">
-        Home
+        Forum
       </button>
       <button className={link} onClick={() => host.navigate('/bridge-console')} type="button">
-        {bridge}
+        Workflow
       </button>
       <button className={link} onClick={() => host.navigate('/shared-memory')} type="button">
         {memory}
@@ -117,29 +115,6 @@ const plugin: HermesPlugin = {
       render: () => <ChatsColumn />
     })
 
-    // Reserved strips above and below the main view; designs still to come.
-    ctx.register({
-      id: 'upper',
-      area: 'panes',
-      title: 'Menu',
-      data: { placement: 'main', height: '64px', dock: { pane: 'workspace', pos: 'top' } },
-      render: () => (
-        <div className="spqr-pane-fill">
-          <Reserved label="Future menu" slot="spqr_upper" />
-        </div>
-      )
-    })
-    ctx.register({
-      id: 'lower',
-      area: 'panes',
-      title: 'Lower',
-      data: { placement: 'main', height: '140px', dock: { pane: 'workspace', pos: 'bottom' } },
-      render: () => (
-        <div className="spqr-pane-fill">
-          <Reserved label="To be decided" slot="spqr_lower" />
-        </div>
-      )
-    })
     ctx.register({
       id: 'shared-memory-page',
       area: ROUTES_AREA,
@@ -178,7 +153,7 @@ const plugin: HermesPlugin = {
         id: 'bridge-nav',
         area: SIDEBAR_NAV_AREA,
         order: 27,
-        data: { codicon: 'broadcast', label: ctx.i18n.t('bridge.title'), path: '/bridge-console' }
+        data: { codicon: 'broadcast', label: 'Workflow', path: '/bridge-console' }
       })
     }
 
@@ -188,7 +163,7 @@ const plugin: HermesPlugin = {
       id: 'titlebar',
       area: TITLEBAR_AREAS.left,
       order: 50,
-      render: () => <SpqrTitlebar bridge={ctx.i18n.t('bridge.title')} memory={ctx.i18n.t('title')} />
+      render: () => <SpqrTitlebar memory={ctx.i18n.t('title')} />
     })
     ctx.register({
       id: 'marker',

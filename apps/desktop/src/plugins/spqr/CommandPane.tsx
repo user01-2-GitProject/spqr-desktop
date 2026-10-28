@@ -1,6 +1,5 @@
 import './command.css'
 
-import { host } from '@hermes/plugin-sdk'
 import { useStore } from '@nanostores/react'
 
 import { $forumActiveEntityId, $forumEntities, forumRoomIdAt, selectForumEntity } from './game/entities'
@@ -50,14 +49,6 @@ export function CommandPane() {
             })}
           </div>
           : <p className="spqr-hermes-empty">Enable an agent in SPQR Bridge to add a unit.</p>}
-        <button
-          className="spqr-cmd-conversations"
-          onClick={() => host.revealPane('hermes-bots:pane')}
-          title="Choose a Noodles agent chat or group room"
-          type="button"
-        >
-          Noodles conversations
-        </button>
       </section>
 
       <section aria-label="Forum destinations" className="spqr-cmd-destinations">

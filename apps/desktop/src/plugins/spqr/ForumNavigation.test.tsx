@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 
-import { host } from '@hermes/plugin-sdk'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 
@@ -106,13 +105,10 @@ test('navigation reports when a sealed room has no open route', () => {
   expect(screen.getByText(/No open route to that location/)).toBeTruthy()
 })
 
-test('the game Party labels its shortcut to Noodles conversations clearly', () => {
-  const revealPane = vi.spyOn(host, 'revealPane')
+test('the game Party does not open a Hermes-owned conversations pane', () => {
   render(<CommandPane />)
 
-  fireEvent.click(screen.getByRole('button', { name: 'Noodles conversations' }))
-
-  expect(revealPane).toHaveBeenCalledWith('hermes-bots:pane')
+  expect(screen.queryByRole('button', { name: 'Noodles conversations' })).toBeNull()
 })
 
 test('the second-viewer selector opens a live Forum overview', () => {
