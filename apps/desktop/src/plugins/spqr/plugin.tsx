@@ -101,6 +101,9 @@ const plugin: HermesPlugin = {
 
     // Furthest-right column (per the home sketch): the Library of Alexandria on
     // top, the Feynman terminal (running `feynman`) filling the space below.
+    // Anchor it beyond the core files sidebar (the pane headed by the current
+    // project name), rather than merely beyond the workspace, so it occupies
+    // the true outside edge even when the files sidebar is open.
     ctx.register({
       id: 'chats',
       area: 'panes',
@@ -109,7 +112,7 @@ const plugin: HermesPlugin = {
         placement: 'main',
         width: '300px',
         lifecycleKeepAlive: true,
-        dock: { pane: 'workspace', pos: 'right', enforce: true }
+        dock: { pane: 'files', pos: 'right', enforce: true }
       },
       render: () => <ChatsColumn />
     })

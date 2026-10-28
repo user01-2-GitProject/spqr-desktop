@@ -16,6 +16,7 @@ import { WebSocketServer } from 'ws'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const desktop = path.resolve(here, '../../../..')
+const visualOutput = path.resolve(desktop, '../../output/playwright')
 const require = createRequire(path.join(desktop, 'package.json'))
 const liveBridge = process.env.SPQR_FORUM_LIVE === '1'
 const spqrProduct = process.env.SPQR_DESKTOP === '1'
@@ -30,6 +31,7 @@ const taskWorkspace = liveBridge
   ? path.join(os.homedir(), 'Projects', 'SPQR', 'workspaces', `.forum-live-${process.pid}-${Date.now()}`)
   : path.join(sandbox, 'workspaces', 'forum-task')
 fs.mkdirSync(path.join(home, '.hermes'), { recursive: true })
+fs.mkdirSync(visualOutput, { recursive: true })
 fs.mkdirSync(userData, { recursive: true })
 fs.mkdirSync(bridgeConfig, { recursive: true })
 if (!liveBridge) {
@@ -142,6 +144,9 @@ try {
   await expect(gameMenu).toBeVisible()
   await expect(page.getByRole('application', { name: 'Playable navigation preview of the Forum level' })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Room task dock' })).toBeVisible()
+  if (spqrProduct) {
+    await page.screenshot({ path: path.join(visualOutput, 'spqr-outermost-library-feynman.png') })
+  }
 
   const status = page.locator('.spqr-game-level-status').first()
   if (!liveBridge) {
