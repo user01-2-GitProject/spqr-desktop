@@ -2,42 +2,56 @@ import './workflow.css'
 
 import { Button } from '@hermes/plugin-sdk'
 import { useStore } from '@nanostores/react'
-import { useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import type { RosterRow } from '../../hermes-bots/types'
-import type { BridgeApi } from '../bridge/types'
+import { EMPERORS, loadEmperor, saveEmperor } from '../bridge/emperors'
+import type { BridgeApi, BridgeStatus } from '../bridge/types'
+
+import { useWorkflowDiscovery } from './discovery'
 import {
   assignWorkflowOccupant,
   plugWorkflowVine,
-  type WorkflowOccupant,
-  unplugWorkflowVine
+  unplugWorkflowVine,
+  type WorkflowOccupant
 } from './layout'
-import { WorkflowBotCreator } from './WorkflowBotCreator'
-import { useWorkflowDiscovery } from './discovery'
+import { PositionsGraph } from './PositionsGraph'
 import { $workflowLayout, updateWorkflowLayout } from './store'
+import { WorkflowBotCreator } from './WorkflowBotCreator'
 
-const keyOf = (occupant: WorkflowOccupant) => `${occupant.slot}\0${occupant.agentId}`
 const parseKey = (value: string): WorkflowOccupant | null => {
   const [slot, agentId] = value.split('\0')
 
   return slot && agentId ? { slot, agentId } : null
 }
 
+/**
+ * The Bridge, in the workflow column: the emperor's throne on top, and the
+ * vineyard of fixed positions beneath it. Positions stay put while occupants
+ * and grapevines are plugged, moved, or removed independently.
+ */
 export function WorkflowPane({ api = window.hermesDesktop?.spqrBridge }: { api?: BridgeApi } = {}) {
   const layout = useStore($workflowLayout)
   const [createOpen, setCreateOpen] = useState(false)
   const [created, setCreated] = useState('')
+  const [emperor, setEmperor] = useState(loadEmperor)
+  const [status, setStatus] = useState<BridgeStatus | null>(null)
   const discovery = useWorkflowDiscovery(api)
   const available = discovery.data?.occupants ?? []
 
-  const incoming = useMemo(() => {
-    const byTarget = new Map<string, { id: string; source: string }>()
-    Object.values(layout.vines).forEach(vine => byTarget.set(vine.toPositionId, { id: vine.id, source: vine.fromPositionId }))
+  useEffect(() => {
+    if (!api) {return}
+    let live = true
 
-    return byTarget
-  }, [layout.vines])
+    void api.status().then(next => live && setStatus(next)).catch(() => undefined)
+
+    return () => {
+      live = false
+    }
+  }, [api])
 
   const assign = (positionId: string, value: string) => updateWorkflowLayout(current => assignWorkflowOccupant(current, positionId, parseKey(value)))
+
   const connect = (target: string, source: string) => updateWorkflowLayout(current => {
     const existing = Object.values(current.vines).find(vine => vine.toPositionId === target)
 
@@ -45,10 +59,14 @@ export function WorkflowPane({ api = window.hermesDesktop?.spqrBridge }: { api?:
 
     return plugWorkflowVine(current, existing?.id ?? `vine-${target}`, source, target)
   })
+
   const handleCreated = (bot: RosterRow) => {
     setCreated(`${bot.title || bot.name} created; waiting for Bridge registration.`)
     void discovery.refetch()
   }
+
+  const delegator = layout.positionOrder[0]
+  const brain = delegator ? layout.positions[delegator]?.occupant ?? null : null
 
   return (
     <section aria-label="Workflow positions" className="spqr-workflow-pane" data-slot="spqr_workflow_pane">
@@ -56,36 +74,41 @@ export function WorkflowPane({ api = window.hermesDesktop?.spqrBridge }: { api?:
         <div><span>Workflow</span><strong>Positions &amp; grapevines</strong></div>
         <Button onClick={() => setCreateOpen(true)} size="sm" variant="outline">Create custom bot</Button>
       </header>
-      <p>Positions stay fixed. Agents and vines can be plugged, moved, or removed independently.</p>
-      <div className="spqr-workflow-positions">
-        {layout.positionOrder.map((positionId, index) => {
-          const position = layout.positions[positionId]!
-          const current = position.occupant ? keyOf(position.occupant) : ''
-          const known = position.occupant && !available.some(item => keyOf(item) === current)
-          const vine = incoming.get(positionId)
 
-          return (
-            <article data-position-id={positionId} key={positionId}>
-              <div className="spqr-workflow-position-heading"><b>{index + 1}</b><strong>{position.label}</strong></div>
-              <label>
-                Occupant
-                <select aria-label={`${position.label} occupant`} onChange={event => assign(positionId, event.target.value)} value={current}>
-                  <option value="">Unassigned</option>
-                  {known && <option value={current}>{position.occupant!.slot} · {position.occupant!.agentId} · offline</option>}
-                  {available.map(item => <option key={keyOf(item)} value={keyOf(item)}>{item.slot} · {item.agentId}{item.enabled ? '' : ' · unavailable'}</option>)}
-                </select>
-              </label>
-              <label>
-                Grapevine from
-                <select aria-label={`${position.label} grapevine source`} onChange={event => connect(positionId, event.target.value)} value={vine?.source ?? ''}>
-                  <option value="">No vine</option>
-                  {layout.positionOrder.filter(id => id !== positionId).map(id => <option key={id} value={id}>{layout.positions[id]!.label}</option>)}
-                </select>
-              </label>
-            </article>
-          )
-        })}
+      <div className="spqr-workflow-throne" data-crowned={brain ? '' : undefined}>
+        <span className="spqr-workflow-inscription">Imperator</span>
+        <strong className="spqr-workflow-emperor">{emperor.name}</strong>
+        <span className="spqr-workflow-emperor-title">{emperor.title}</span>
+        <p className="spqr-workflow-brain">
+          <span>Brain</span>
+          <b>{brain ? `${brain.slot} · ${brain.agentId}` : 'Unassigned'}</b>
+        </p>
+        <div className="spqr-workflow-throne-row">
+          <label>
+            Emperor
+            <select
+              aria-label="Emperor"
+              onChange={event => {
+                saveEmperor(event.target.value)
+                setEmperor(EMPERORS.find(item => item.id === event.target.value) ?? EMPERORS[0]!)
+              }}
+              value={emperor.id}
+            >
+              {EMPERORS.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select>
+          </label>
+          {status && (
+            <span className={status.daemonRunning ? 'bridge-pill ok' : 'bridge-pill bad'}>
+              {status.daemonRunning ? 'Bridge daemon running' : 'Bridge off'}
+            </span>
+          )}
+        </div>
       </div>
+
+      <p className="spqr-workflow-note">Positions stay fixed. Agents and vines can be plugged, moved, or removed independently.</p>
+
+      <PositionsGraph available={available} layout={layout} onAssign={assign} onConnect={connect} />
+
       {Object.keys(discovery.data?.slotErrors ?? {}).length > 0 && (
         <p className="spqr-workflow-created" role="status">Some providers are offline; healthy positions remain available.</p>
       )}

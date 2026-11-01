@@ -12,6 +12,7 @@ import { type HermesPlugin, host, ROUTES_AREA, SIDEBAR_NAV_AREA, STATUSBAR_AREAS
 
 import { BridgeView } from './bridge/BridgeView'
 import { registerBridgeLocales } from './bridge/i18n'
+import { ChatDock } from './chats/ChatDock'
 import { ChatsColumn } from './Columns'
 import { CommandPane } from './CommandPane'
 import { HomeView } from './HomeView'
@@ -35,7 +36,7 @@ function SpqrMarker() {
 
 /** Always-visible SPQR doors in the titlebar, whichever sidebar tab or page is showing. */
 /** Every functional SPQR pane, so one click can bring any closed one back. */
-const SPQR_PANES = ['spqr:command', 'spqr:workflow', 'spqr:chats']
+const SPQR_PANES = ['spqr:command', 'spqr:commons', 'spqr:workflow', 'spqr:chats']
 
 function openSpqrHome() {
   host.navigate('/bridge')
@@ -98,18 +99,37 @@ const plugin: HermesPlugin = {
       render: () => <CommandPane />
     })
 
-    // Operational view of the same work shown spatially in the Forum. This
-    // occupies the column vacated when Library/Feynman moved to the far edge.
+    // The left column's bottom band: one group chat, a chat per member, and a
+    // single composer (the chat dock in the home sketch). It closes the column
+    // under the BOTS band, so sessions stay on top and the composer keeps the
+    // bottom edge.
+    ctx.register({
+      id: 'commons',
+      area: 'panes',
+      title: 'Chats',
+      data: {
+        placement: 'left',
+        width: '300px',
+        collapsible: true,
+        dock: { pane: 'hermes-bots:pane', pos: 'bottom' }
+      },
+      render: () => <ChatDock />
+    })
+
+    // The Bridge's hierarchy belongs in the sidebar menu, not the centre: the
+    // emperor's throne over the fixed positions and their grapevines, as a tab
+    // in the SESSIONS | SPQR strip. Enforcing the dock also reclaims the
+    // centre from an install that still splits Workflow out beside the
+    // workspace.
     ctx.register({
       id: 'workflow',
       area: 'panes',
       title: 'Workflow',
       data: {
-        placement: 'main',
-        width: '260px',
-        minWidth: '220px',
-        maxWidth: '320px',
-        dock: { pane: 'workspace', pos: 'right', enforce: true }
+        placement: 'left',
+        width: '300px',
+        collapsible: true,
+        dock: { pane: 'sessions', pos: 'center', enforce: true }
       },
       render: () => <WorkflowPane />
     })

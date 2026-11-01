@@ -1,9 +1,8 @@
 // @vitest-environment jsdom
 
+import { host } from '@hermes/plugin-sdk'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-
-import { host } from '@hermes/plugin-sdk'
 
 import plugin from './plugin'
 
@@ -16,6 +15,7 @@ afterEach(() => {
 
 function registerPlugin() {
   const contributions: Array<{ area: string; data?: unknown; id: string; render?: () => React.ReactNode }> = []
+
   const ctx = {
     i18n: {
       onLocaleChange: vi.fn(),
@@ -24,6 +24,7 @@ function registerPlugin() {
     },
     register: (contribution: (typeof contributions)[number]) => {
       contributions.push(contribution)
+
       return () => undefined
     },
     registerSettingsPage: vi.fn()
@@ -38,10 +39,11 @@ describe('SPQR functional navigation', () => {
   it('registers only the two finished panes', () => {
     const panes = registerPlugin().filter(contribution => contribution.area === 'panes')
 
-    expect(panes.map(pane => pane.id)).toEqual(['command', 'workflow', 'chats'])
+    expect(panes.map(pane => pane.id)).toEqual(['command', 'commons', 'workflow', 'chats'])
     expect(panes.map(pane => pane.data)).toMatchObject([
       { dock: { enforce: true, pane: 'sessions', pos: 'center' } },
-      { dock: { enforce: true, pane: 'workspace', pos: 'right' } },
+      { dock: { pane: 'hermes-bots:pane', pos: 'bottom' } },
+      { dock: { enforce: true, pane: 'sessions', pos: 'center' } },
       { dock: { enforce: true, pane: 'files', pos: 'right' } }
     ])
   })
@@ -65,6 +67,7 @@ describe('SPQR functional navigation', () => {
     expect(navigate).toHaveBeenNthCalledWith(2, '/bridge-console')
     expect(navigate).toHaveBeenNthCalledWith(3, '/shared-memory')
     expect(revealPane).toHaveBeenCalledWith('spqr:command')
+    expect(revealPane).toHaveBeenCalledWith('spqr:commons')
     expect(revealPane).toHaveBeenCalledWith('spqr:workflow')
     expect(revealPane).toHaveBeenCalledWith('spqr:chats')
     expect(revealPane).not.toHaveBeenCalledWith('spqr:upper')
