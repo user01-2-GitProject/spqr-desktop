@@ -2,12 +2,13 @@
  * Bot Mode's pane layout contract, asserted by running the real `register()`
  * against a recording plugin context:
  *
- *  - the Bots pane center-stacks into the sessions zone (a SESSIONS | BOTS tab
- *    strip), never splits below it, and carries the ENFORCED dock invariant so
- *    every boot re-homes a stacked install. No heal token, no user-placed
- *    exemption — the retired one-shot heal burned its token even when its
- *    guards skipped the move, so exactly the users who had dragged their panes
- *    stayed stacked forever;
+ *  - the Bots pane docks into its own band at the BOTTOM of the left column,
+ *    under the sessions zone (SPQR's home layout), and carries the ENFORCED
+ *    dock invariant so every boot re-homes an install that still has it
+ *    stacked with sessions. No heal token, no user-placed exemption — the
+ *    retired one-shot heal burned its token even when its guards skipped the
+ *    move, so exactly the users who had dragged their panes kept the old
+ *    placement forever;
  *  - the Scheduled jobs (internally `routines`) pane only exists while a BOT
  *    CHAT owns the main workspace and the Bots pane is on screen. It is
  *    registered and unregistered through the contribution disposer, driven by

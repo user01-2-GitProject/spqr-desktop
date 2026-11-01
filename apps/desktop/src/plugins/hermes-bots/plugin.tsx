@@ -446,28 +446,23 @@ export default {
       // `title` is sampled at register (module import, before the locale has
       // loaded) — the tab renders `tabTitle` below so BOTS follows the locale.
       title: translateNow('common.bots'),
-      // dock: explicit adoption gesture — CENTER-STACK into the sessions zone
-      // so the sidebar grows a SESSIONS | BOTS tab strip instead of splitting
-      // two cramped panes down the column. Center is safe now: insertAtGroup
-      // pins the zone's header explicitly shown on a center gain (and it
-      // stays shown once the zone has stacked), so the sessions pane can
-      // never vanish behind a stripless Bots tab — the lone-pane auto-hide
-      // trap this dock used to work around with a 'bottom' split.
+      // dock: SPQR's home layout puts BOTS at the BOTTOM of the left column —
+      // its own band under SESSIONS and over the chat dock, not a tab beside
+      // sessions. A bottom split keeps SESSIONS in its own zone with its own
+      // strip, so nothing stacked in the band can hide it; the band is also a
+      // plain row, so a lone BOTS pane never auto-hides the sessions header.
       // enforce: standing invariant, not a one-shot migration — the pane
-      // re-homes into the sessions strip at EVERY boot it isn't already
-      // there, whatever tokens or user placement an older install persisted.
-      // The one-time heal ('sessions-tab-v1') burned its token even when its
-      // guards skipped the move, so exactly the users who had fought the old
-      // stacked layout (dragged panes → $userPlacedPanes) stayed stacked
-      // forever. Owner's order: SESSIONS | BOTS is always a tab strip.
-      // An intra-session drag still sticks until the next launch (the
-      // invariant runs at adoption time only — see enforceDockedPanes in the
-      // tree store).
-      // collapsible: the pane lives in the sessions zone, so it must LEAVE
-      // the grid with that zone below the sidebar-collapse breakpoint. The
-      // sessions pane collapses alone without this flag. The zone then keeps
-      // a stranded BOTS tab on screen. The narrow edge overlay mirrors the
-      // zone's tab strip, so the pane stays reachable while collapsed.
+      // re-homes under the sessions zone at EVERY boot it isn't already
+      // there, whatever tokens or user placement an older install persisted
+      // (the retired 'sessions-tab-v1' heal burned its token even when its
+      // guards skipped the move). An intra-session drag still sticks until
+      // the next launch (the invariant runs at adoption time only — see
+      // enforceDockedPanes in the tree store).
+      // collapsible: the band ships with the sessions column, so it must LEAVE
+      // the grid with that column below the sidebar-collapse breakpoint. The
+      // band collapses alone without this flag, keeping a stranded BOTS tab
+      // on screen; the narrow edge overlay mirrors the zone's tab strip, so
+      // the pane stays reachable while collapsed.
       data: {
         placement: 'left',
         width: '260px',
@@ -477,7 +472,7 @@ export default {
         tabTitleText: () => translateNow('common.bots'),
         dock: {
           pane: 'sessions',
-          pos: 'center',
+          pos: 'bottom',
           enforce: true
         }
       },
