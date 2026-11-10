@@ -22,6 +22,7 @@ import {
   type IsoChamfer,
   type IsoMetrics,
   type ScreenPoint,
+  isoBounds,
   isoDepthKey,
   isoFootprintAnchor,
   isoFootprintSlices,
@@ -95,6 +96,9 @@ export type SceneLabel = { zoneId: string; name: string; at: ScreenPoint }
 
 export type ForumIsoScene = {
   viewBox: string
+  /** Left edge of the projected surface: negative, because tiles fan west. */
+  minX: number
+  minY: number
   width: number
   height: number
   floors: SceneFloor[]
@@ -306,12 +310,14 @@ export function buildForumIsoScene(
   })
 
   const viewBox = isoViewBox(metrics, projection.cols, projection.rows)
-  const [, , width, height] = viewBox.split(' ').map(Number)
+  const bounds = isoBounds(metrics, projection.cols, projection.rows)
 
   return {
     viewBox,
-    width: width ?? 0,
-    height: height ?? 0,
+    minX: bounds.minX,
+    minY: bounds.minY,
+    width: bounds.width,
+    height: bounds.height,
     floors,
     walls,
     props,

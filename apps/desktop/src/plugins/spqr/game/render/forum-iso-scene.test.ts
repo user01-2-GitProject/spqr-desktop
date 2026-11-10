@@ -118,3 +118,25 @@ test('sweeps each clip band upward as a closed hexagon', () => {
     expect(prop.clip.match(/L /g)?.length).toBe(5)
   }
 })
+
+test('reports an origin that matches its own viewBox', () => {
+  // The background must cover the viewBox. Painting it at (-width, -height)
+  // puts it in the wrong quadrant entirely and inflates the SVG bounding box.
+  expect(scene.viewBox).toBe(`${scene.minX} ${scene.minY} ${scene.width} ${scene.height}`)
+  expect(scene.minX).toBeLessThan(0)
+  expect(scene.minY).toBe(0)
+})
+
+test('contains every drawn floor inside the declared viewBox', () => {
+  const numbers = scene.floors.flatMap(floor =>
+    [...floor.path.matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].map(match => [Number(match[1]), Number(match[2])] as const))
+
+  expect(numbers.length).toBeGreaterThan(0)
+
+  for (const [x, y] of numbers) {
+    expect(x).toBeGreaterThanOrEqual(scene.minX)
+    expect(x).toBeLessThanOrEqual(scene.minX + scene.width)
+    expect(y).toBeGreaterThanOrEqual(scene.minY)
+    expect(y).toBeLessThanOrEqual(scene.minY + scene.height)
+  }
+})

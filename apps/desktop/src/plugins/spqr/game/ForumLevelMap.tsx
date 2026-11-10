@@ -36,7 +36,7 @@ export function ForumLevelMap() {
       role="img"
       viewBox={scene.viewBox}
     >
-      <rect fill="#171817" height={scene.height} width={scene.width} x={-scene.width} y={-scene.height} />
+      <rect fill="#171817" height={scene.height} width={scene.width} x={scene.minX} y={scene.minY} />
       {scene.floors.map(floor => (
         <path
           d={floor.path}

@@ -106,7 +106,7 @@ export function ForumIsoStage({
         </filter>
       </defs>
 
-      <rect fill="#171817" height={scene.height} width={scene.width} x={-scene.width} y={-scene.height} />
+      <rect fill="#171817" height={scene.height} width={scene.width} x={scene.minX} y={scene.minY} />
 
       {scene.floors.map(floor => (
         <g key={`floor:${floor.zoneId}:${floor.path.slice(0, 24)}`}>
