@@ -31,7 +31,16 @@ export type ItemSprite = {
   groundHeight: number
   /** Painted height above the ground diamond. */
   risePx: number
+  /**
+   * Horizontal pixel of the footprint's southern lattice corner.
+   *
+   * This is `12 * footprintWidth`, which equals the canvas centre only for a
+   * square footprint. An 8x2 table's southern corner sits 36px right of
+   * centre, so treating every anchor as bottom-centre would mis-place every
+   * table sprite.
+   */
   anchorX: number
+  /** Bottom row of the canvas: padding is added above, never below. */
   anchorY: number
 }
 
@@ -61,7 +70,7 @@ function sprite(type: string, width: number, height: number, risePx: number): It
     height: canvasHeight,
     groundHeight,
     risePx,
-    anchorX: canvasWidth / 2,
+    anchorX: width * 12,
     anchorY: canvasHeight - 1
   }
 }

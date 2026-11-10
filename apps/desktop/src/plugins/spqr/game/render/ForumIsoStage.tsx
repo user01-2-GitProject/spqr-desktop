@@ -5,6 +5,7 @@ import type { ForumZonePresentation } from '../model/forum'
 import type { TilePoint } from '../model/station'
 import type { ForumIsoScene } from './forum-iso-scene'
 import { type IsoMetrics, isoTileCenter } from './iso'
+import { propSpriteUrl } from './sprites'
 
 /**
  * The isometric stage. Owns every pixel of the Forum's world surface and
@@ -153,20 +154,44 @@ export function ForumIsoStage({
         />
       ))}
 
-      {scene.props.map(prop => (
-        <g aria-label={`${prop.type} prop`} key={`prop:${prop.id}:${prop.slice}`} pointerEvents="none">
-          <path d={prop.path} fill="#241d16" fillOpacity={0.45} />
-          <path
-            d={prop.path}
-            fill={prop.blocksMovement ? '#6b4430' : '#7f755c'}
-            stroke="#f0c86e"
-            strokeOpacity={0.7}
-            strokeWidth={1}
-            transform={`translate(0 ${-prop.risePx})`}
-            vectorEffect="non-scaling-stroke"
-          />
-        </g>
-      ))}
+      {scene.props.map(prop => {
+        const url = prop.spriteFile ? propSpriteUrl(prop.spriteFile) : null
+        const clipId = `spqr-prop-clip-${prop.id}-${prop.slice}`
+
+        // Sprite art, clipped to this column so depth stays per-strip.
+        if (url) {
+          return (
+            <g aria-label={`${prop.type} prop`} key={`prop:${prop.id}:${prop.slice}`} pointerEvents="none">
+              <clipPath id={clipId}><path d={prop.clip} /></clipPath>
+              <image
+                clipPath={`url(#${clipId})`}
+                height={prop.spriteHeight}
+                href={url}
+                preserveAspectRatio="none"
+                width={prop.spriteWidth}
+                x={prop.propAnchor.x - prop.spriteAnchorX}
+                y={prop.propAnchor.y - prop.spriteAnchorY}
+              />
+            </g>
+          )
+        }
+
+        // Placeholder block: art for this type has not landed yet.
+        return (
+          <g aria-label={`${prop.type} prop`} key={`prop:${prop.id}:${prop.slice}`} pointerEvents="none">
+            <path d={prop.path} fill="#241d16" fillOpacity={0.45} />
+            <path
+              d={prop.path}
+              fill={prop.blocksMovement ? '#6b4430' : '#7f755c'}
+              stroke="#f0c86e"
+              strokeOpacity={0.7}
+              strokeWidth={1}
+              transform={`translate(0 ${-prop.risePx})`}
+              vectorEffect="non-scaling-stroke"
+            />
+          </g>
+        )
+      })}
 
       {destinationAt && (
         <circle cx={destinationAt.x} cy={destinationAt.y} fill="none" r={7} stroke="#f0c86e" strokeWidth={2} vectorEffect="non-scaling-stroke" />

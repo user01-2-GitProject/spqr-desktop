@@ -69,7 +69,24 @@ export type SceneProp = {
   path: string
   /** Painted height above the ground, from the item catalog. */
   risePx: number
+  /** Southern lattice corner of this strip, projected. */
   anchor: ScreenPoint
+  /** Southern lattice corner of the WHOLE footprint, where the sprite anchors. */
+  propAnchor: ScreenPoint
+  /**
+   * Column band this strip occupies, swept upward by the sprite height.
+   *
+   * A sprite is one image but depth is per column, so the same image is drawn
+   * once per strip clipped to that strip's band. Without this a unit standing
+   * south of a table's western end draws behind the whole table.
+   */
+  clip: string
+  /** Sprite file name, or null when the art has not landed yet. */
+  spriteFile: string | null
+  spriteWidth: number
+  spriteHeight: number
+  spriteAnchorX: number
+  spriteAnchorY: number
   depth: number
 }
 
@@ -174,6 +191,23 @@ function wallRuns(
   return runs
 }
 
+/**
+ * The footprint strip swept straight up by `sweep` pixels: a hexagon covering
+ * every pixel of sprite art that belongs to this column.
+ */
+function sweptColumnPath(metrics: IsoMetrics, slice: { x: number; y: number; width: number; height: number }, sweep: number): string {
+  const north = isoProject(metrics, { x: slice.x, y: slice.y })
+  const east = isoProject(metrics, { x: slice.x + slice.width, y: slice.y })
+  const south = isoProject(metrics, { x: slice.x + slice.width, y: slice.y + slice.height })
+  const west = isoProject(metrics, { x: slice.x, y: slice.y + slice.height })
+  const up = (point: ScreenPoint) => ({ x: point.x, y: point.y - sweep })
+  const points = [up(west), up(north), up(east), east, south, west]
+
+  return points
+    .map((point, index) => `${index === 0 ? 'M' : 'L'} ${point.x},${point.y}`)
+    .join(' ') + ' Z'
+}
+
 export function buildForumIsoScene(
   projection: StationProjection,
   presentationByZone: Record<string, ForumZonePresentation>,
@@ -208,7 +242,10 @@ export function buildForumIsoScene(
   const props: SceneProp[] = []
 
   for (const prop of projection.props) {
-    const risePx = itemFor(prop.type)?.sprite.risePx ?? metrics.tileHeight
+    const item = itemFor(prop.type)
+    const risePx = item?.sprite.risePx ?? metrics.tileHeight
+    const propAnchor = isoProject(metrics, isoFootprintAnchor({ x: prop.x, y: prop.y }, prop.width, prop.height))
+    const sweep = item?.sprite.height ?? risePx + metrics.tileHeight
 
     isoFootprintSlices({ x: prop.x, y: prop.y }, prop.width, prop.height).forEach((slice, index) => {
       const anchorLattice = isoFootprintAnchor(slice, slice.width, slice.height)
@@ -226,6 +263,13 @@ export function buildForumIsoScene(
         }),
         risePx,
         anchor: isoProject(metrics, anchorLattice),
+        propAnchor,
+        clip: sweptColumnPath(metrics, slice, sweep),
+        spriteFile: item?.sprite.file ?? null,
+        spriteWidth: item?.sprite.width ?? 0,
+        spriteHeight: item?.sprite.height ?? 0,
+        spriteAnchorX: item?.sprite.anchorX ?? 0,
+        spriteAnchorY: item?.sprite.anchorY ?? 0,
         depth: isoDepthKey(anchorLattice, ISO_LAYER.prop, index)
       })
     })

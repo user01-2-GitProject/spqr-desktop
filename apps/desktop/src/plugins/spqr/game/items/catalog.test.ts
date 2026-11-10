@@ -44,11 +44,31 @@ test('keeps every sprite canvas consistent with the isometric footprint', () => 
   }
 })
 
-test('anchors every sprite at bottom centre, with padding only above', () => {
+test('anchors every sprite on its southern lattice corner, padding only above', () => {
   for (const item of Object.values(FORUM_ITEMS)) {
-    expect(item.sprite.anchorX, `${item.type} anchorX`).toBe(item.sprite.width / 2)
+    expect(item.sprite.anchorX, `${item.type} anchorX`).toBe(item.width * 12)
     expect(item.sprite.anchorY, `${item.type} anchorY`).toBe(item.sprite.height - 1)
     expect(item.sprite.risePx, `${item.type} rise`).toBeGreaterThan(0)
+  }
+})
+
+test('only a square footprint anchors at the canvas centre', () => {
+  // The trap: "bottom-centre" is true for the 3x3 plinth and the 2x2 fountain
+  // and false for every table, whose southern corner sits right of centre.
+  for (const item of Object.values(FORUM_ITEMS)) {
+    const centred = item.sprite.anchorX === item.sprite.width / 2
+
+    expect(centred, item.type).toBe(item.width === item.height)
+  }
+})
+
+test('places the anchor so the sprite covers its own footprint', () => {
+  // Left edge of the canvas must land on the footprint's western corner.
+  for (const item of Object.values(FORUM_ITEMS)) {
+    const southernCornerX = (item.width - item.height) * 12
+    const westernCornerX = -item.height * 12
+
+    expect(southernCornerX - item.sprite.anchorX, item.type).toBe(westernCornerX)
   }
 })
 

@@ -88,3 +88,33 @@ test('is deterministic for the same inputs', () => {
 
   expect(JSON.stringify(again)).toBe(JSON.stringify(scene))
 })
+
+test('anchors every strip of a prop on the whole footprint, not the strip', () => {
+  const table = scene.props.filter(prop => prop.type === 'council-table')
+
+  expect(table.length).toBe(8)
+
+  const anchors = new Set(table.map(prop => `${prop.propAnchor.x},${prop.propAnchor.y}`))
+
+  // One shared sprite position for all eight strips.
+  expect(anchors.size).toBe(1)
+  // ...but eight distinct depths and eight distinct clip bands.
+  expect(new Set(table.map(prop => prop.depth)).size).toBe(8)
+  expect(new Set(table.map(prop => prop.clip)).size).toBe(8)
+})
+
+test('names a sprite file for every placed prop', () => {
+  for (const prop of scene.props) {
+    expect(prop.spriteFile, prop.type).toMatch(/\.png$/)
+    expect(prop.spriteWidth, prop.type).toBeGreaterThan(0)
+    expect(prop.spriteHeight, prop.type).toBeGreaterThan(0)
+  }
+})
+
+test('sweeps each clip band upward as a closed hexagon', () => {
+  for (const prop of scene.props) {
+    expect(prop.clip.startsWith('M ')).toBe(true)
+    expect(prop.clip.endsWith(' Z')).toBe(true)
+    expect(prop.clip.match(/L /g)?.length).toBe(5)
+  }
+})
