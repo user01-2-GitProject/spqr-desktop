@@ -9,10 +9,67 @@ export const STORE_VERSION = 1
 export const MAX_SAVED_SESSIONS = 50
 
 // The fields worth keeping. Runtime-only state (running, the live id) is rebuilt on load.
-const KEPT = ['stored', 'cwd', 'brain', 'model', 'title', 'messages', 'resume', 'started', 'lastActive']
+const KEPT = [
+  'stored', 'cwd', 'brain', 'model', 'title', 'messages', 'resume', 'started', 'lastActive',
+  'kind', 'participants', 'participantState'
+]
 
 function valid(s) {
   return s && typeof s === 'object' && typeof s.stored === 'string' && s.stored && Array.isArray(s.messages)
+}
+
+/**
+ * Group metadata is repaired rather than rejected.
+ *
+ * A transcript is the irreplaceable part of a saved chat; the participant list
+ * is not. So malformed metadata is discarded down to a safe shape and the
+ * conversation is kept, instead of the whole session vanishing because one
+ * field was wrong.
+ */
+function normalizeKind(kind) {
+  return kind === 'group' ? 'group' : 'individual'
+}
+
+function normalizeParticipants(value) {
+  if (!Array.isArray(value)) {return []}
+  const seen = new Set()
+
+  return value.filter(id => {
+    if (typeof id !== 'string' || !id || seen.has(id)) {return false}
+    seen.add(id)
+
+    return true
+  })
+}
+
+/** Per-participant provider state, keyed by participant id. Unknown ids are dropped. */
+function normalizeParticipantState(value, participants) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {return {}}
+  const members = new Set(participants)
+  const out = {}
+
+  for (const [id, state] of Object.entries(value)) {
+    if (!members.has(id) || !state || typeof state !== 'object' || Array.isArray(state)) {continue}
+    out[id] = {
+      model: typeof state.model === 'string' ? state.model : null,
+      resume: typeof state.resume === 'string' ? state.resume : null
+    }
+  }
+
+  return out
+}
+
+/** A saved row in its canonical shape. Chats written before group support read as individual. */
+function normalizeSession(s) {
+  const kind = normalizeKind(s.kind)
+  const participants = kind === 'group' ? normalizeParticipants(s.participants) : []
+
+  return {
+    ...s,
+    kind,
+    participants,
+    participantState: kind === 'group' ? normalizeParticipantState(s.participantState, participants) : {}
+  }
 }
 
 function cleanMessage(m) {
@@ -47,7 +104,7 @@ export function loadSessions(file) {
 
     return data.sessions
       .filter(valid)
-      .map(s => ({ ...s, messages: s.messages.map(cleanMessage).filter(Boolean) }))
+      .map(s => normalizeSession({ ...s, messages: s.messages.map(cleanMessage).filter(Boolean) }))
       .slice(0, MAX_SAVED_SESSIONS)
   } catch {
     try {
@@ -66,6 +123,7 @@ export function saveSessions(file, sessions) {
     .filter(s => valid(s) && s.messages.length > 0)
     .sort((a, b) => (b.lastActive || 0) - (a.lastActive || 0))
     .slice(0, MAX_SAVED_SESSIONS)
+    .map(normalizeSession)
     .map(s => Object.fromEntries(KEPT.map(k => [k, s[k] ?? null])))
 
   const tmp = `${file}.tmp-${process.pid}`

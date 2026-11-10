@@ -67,8 +67,73 @@ function storedId() {
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}_${randomBytes(3).toString('hex')}`
 }
 
+/** Invalid request params, using the code the chat client already understands. */
+function invalidParams(message) {
+  const error = new Error(`invalid params for session.create: ${message}`)
+
+  error.code = 4000
+
+  return error
+}
+
+/**
+ * Validates group metadata and returns the fields to store.
+ *
+ * Refused before anything is persisted: a half-created group whose members do
+ * not exist would fail later, during a turn, where the user cannot act on it.
+ */
+function groupFields(params, brains) {
+  const kind = params.kind ?? 'individual'
+
+  if (kind !== 'individual' && kind !== 'group') {
+    throw invalidParams(`kind must be "individual" or "group", got ${JSON.stringify(params.kind)}`)
+  }
+
+  if (kind === 'individual') {
+    if (params.participants !== undefined && params.participants !== null) {
+      throw invalidParams('participants is only meaningful for a group chat')
+    }
+
+    return { kind, participants: [], participantState: {} }
+  }
+
+  const participants = params.participants
+
+  if (!Array.isArray(participants) || participants.length === 0) {
+    throw invalidParams('a group chat needs a non-empty participants list')
+  }
+
+  const seen = new Set()
+
+  for (const id of participants) {
+    if (typeof id !== 'string' || !id) {
+      throw invalidParams(`each participant must be a brain id, got ${JSON.stringify(id)}`)
+    }
+
+    if (!brains[id]) {
+      throw invalidParams(`unknown participant brain: ${id}`)
+    }
+
+    if (seen.has(id)) {
+      throw invalidParams(`participant listed twice: ${id}`)
+    }
+
+    seen.add(id)
+  }
+
+  const participantState = Object.fromEntries(participants.map(id => [
+    id,
+    { model: brains[id].models()[0] ?? null, resume: null }
+  ]))
+
+  return { kind, participants: [...participants], participantState }
+}
+
 function sessionInfo(s) {
   return {
+    kind: s.kind === 'group' ? 'group' : 'individual',
+    participants: Array.isArray(s.participants) ? s.participants : [],
+    participant_state: s.participantState && typeof s.participantState === 'object' ? s.participantState : {},
     model: s.model,
     provider: brainOf(s).id,
     reasoning_effort: '',
@@ -234,6 +299,8 @@ export function chatRpc({ broadcast, defaultCwd, childEnv = process.env, brains 
       await Promise.allSettled([...activePromises])
     },
     'session.create': params => {
+      // Validate first: a rejected create must leave no session behind.
+      const group = groupFields(params, brains)
       const id = randomBytes(4).toString('hex')
       const s = {
         id,
@@ -246,7 +313,8 @@ export function chatRpc({ broadcast, defaultCwd, childEnv = process.env, brains 
         resume: null,
         running: false,
         started: Date.now() / 1000,
-        lastActive: Date.now() / 1000
+        lastActive: Date.now() / 1000,
+        ...group
       }
 
       sessions.set(id, s)
