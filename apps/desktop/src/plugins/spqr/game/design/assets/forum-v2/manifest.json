@@ -1,0 +1,212 @@
+{
+  "version": 1,
+  "projection": {
+    "logicalTilePx": 12,
+    "isometricTilePx": [24, 12],
+    "screenX": "(x-y)*12",
+    "screenY": "(x+y)*6",
+    "anchorConvention": "bottom-center; transparent padding above only"
+  },
+  "files": [
+    {
+      "file": "travertine-base-24x12-v1.png",
+      "pixelWidth": 24,
+      "pixelHeight": 12,
+      "anchorX": 12,
+      "anchorY": 11,
+      "logicalFootprint": [1, 1],
+      "zoneRampUsed": { "name": "atrium", "colors": ["#514638", "#8c7759", "#bda77e", "#d4c39e", "#efe1bd"] },
+      "drawLayer": 2
+    },
+    {
+      "file": "travertine-slab-variation-1-24x12-v1.png",
+      "pixelWidth": 24,
+      "pixelHeight": 12,
+      "anchorX": 12,
+      "anchorY": 11,
+      "logicalFootprint": [1, 1],
+      "zoneRampUsed": { "name": "atrium", "colors": ["#514638", "#8c7759", "#bda77e", "#d4c39e", "#efe1bd"] },
+      "drawLayer": 2
+    },
+    {
+      "file": "travertine-slab-variation-2-24x12-v1.png",
+      "pixelWidth": 24,
+      "pixelHeight": 12,
+      "anchorX": 12,
+      "anchorY": 11,
+      "logicalFootprint": [1, 1],
+      "zoneRampUsed": { "name": "atrium", "colors": ["#514638", "#8c7759", "#bda77e", "#d4c39e", "#efe1bd"] },
+      "drawLayer": 2
+    },
+    {
+      "file": "travertine-slab-variation-3-24x12-v1.png",
+      "pixelWidth": 24,
+      "pixelHeight": 12,
+      "anchorX": 12,
+      "anchorY": 11,
+      "logicalFootprint": [1, 1],
+      "zoneRampUsed": { "name": "atrium", "colors": ["#514638", "#8c7759", "#bda77e", "#d4c39e", "#efe1bd"] },
+      "drawLayer": 2
+    },
+    {
+      "file": "travertine-worn-cracked-24x12-v1.png",
+      "pixelWidth": 24,
+      "pixelHeight": 12,
+      "anchorX": 12,
+      "anchorY": 11,
+      "logicalFootprint": [1, 1],
+      "zoneRampUsed": { "name": "atrium", "colors": ["#514638", "#8c7759", "#bda77e", "#d4c39e", "#efe1bd"] },
+      "drawLayer": 2
+    },
+    {
+      "file": "garden-paving-24x12-v1.png",
+      "pixelWidth": 24,
+      "pixelHeight": 12,
+      "anchorX": 12,
+      "anchorY": 11,
+      "logicalFootprint": [1, 1],
+      "zoneRampUsed": { "name": "garden", "colors": ["#38382f", "#655e45", "#95896c", "#b6a77a", "#d1c18e"] },
+      "drawLayer": 2
+    },
+    {
+      "file": "corridor-paving-24x12-v1.png",
+      "pixelWidth": 24,
+      "pixelHeight": 12,
+      "anchorX": 12,
+      "anchorY": 11,
+      "logicalFootprint": [1, 1],
+      "zoneRampUsed": { "name": "corridor", "colors": ["#332d25", "#514638", "#82745b", "#a99570", "#c8b68d"] },
+      "drawLayer": 2
+    },
+    {
+      "file": "travertine-chamfer-top-left-24x12-v1.png",
+      "pixelWidth": 24,
+      "pixelHeight": 12,
+      "anchorX": 12,
+      "anchorY": 11,
+      "logicalFootprint": [1, 1],
+      "zoneRampUsed": { "name": "atrium", "colors": ["#514638", "#8c7759", "#bda77e", "#d4c39e", "#efe1bd"] },
+      "drawLayer": 2
+    },
+    {
+      "file": "travertine-chamfer-top-right-24x12-v1.png",
+      "pixelWidth": 24,
+      "pixelHeight": 12,
+      "anchorX": 12,
+      "anchorY": 11,
+      "logicalFootprint": [1, 1],
+      "zoneRampUsed": { "name": "atrium", "colors": ["#514638", "#8c7759", "#bda77e", "#d4c39e", "#efe1bd"] },
+      "drawLayer": 2
+    },
+    {
+      "file": "travertine-chamfer-bottom-left-24x12-v1.png",
+      "pixelWidth": 24,
+      "pixelHeight": 12,
+      "anchorX": 12,
+      "anchorY": 11,
+      "logicalFootprint": [1, 1],
+      "zoneRampUsed": { "name": "atrium", "colors": ["#514638", "#8c7759", "#bda77e", "#d4c39e", "#efe1bd"] },
+      "drawLayer": 2
+    },
+    {
+      "file": "travertine-chamfer-bottom-right-24x12-v1.png",
+      "pixelWidth": 24,
+      "pixelHeight": 12,
+      "anchorX": 12,
+      "anchorY": 11,
+      "logicalFootprint": [1, 1],
+      "zoneRampUsed": { "name": "atrium", "colors": ["#514638", "#8c7759", "#bda77e", "#d4c39e", "#efe1bd"] },
+      "drawLayer": 2
+    },
+    {
+      "file": "wall-northwest-straight-24x42-v1.png",
+      "pixelWidth": 24,
+      "pixelHeight": 42,
+      "anchorX": 12,
+      "anchorY": 41,
+      "logicalFootprint": [1, 1],
+      "zoneRampUsed": { "name": "atrium", "colors": ["#514638", "#8c7759", "#bda77e", "#d4c39e", "#efe1bd"] },
+      "drawLayer": 6
+    },
+    {
+      "file": "wall-northeast-straight-24x42-v1.png",
+      "pixelWidth": 24,
+      "pixelHeight": 42,
+      "anchorX": 12,
+      "anchorY": 41,
+      "logicalFootprint": [1, 1],
+      "zoneRampUsed": { "name": "atrium", "colors": ["#514638", "#8c7759", "#bda77e", "#d4c39e", "#efe1bd"] },
+      "drawLayer": 6
+    },
+    {
+      "file": "wall-northwest-end-cap-24x42-v1.png",
+      "pixelWidth": 24,
+      "pixelHeight": 42,
+      "anchorX": 12,
+      "anchorY": 41,
+      "logicalFootprint": [1, 1],
+      "zoneRampUsed": { "name": "atrium", "colors": ["#514638", "#8c7759", "#bda77e", "#d4c39e", "#efe1bd"] },
+      "drawLayer": 7
+    },
+    {
+      "file": "wall-northeast-end-cap-24x42-v1.png",
+      "pixelWidth": 24,
+      "pixelHeight": 42,
+      "anchorX": 12,
+      "anchorY": 41,
+      "logicalFootprint": [1, 1],
+      "zoneRampUsed": { "name": "atrium", "colors": ["#514638", "#8c7759", "#bda77e", "#d4c39e", "#efe1bd"] },
+      "drawLayer": 7
+    },
+    {
+      "file": "curb-southeast-24x18-v1.png",
+      "pixelWidth": 24,
+      "pixelHeight": 18,
+      "anchorX": 12,
+      "anchorY": 17,
+      "logicalFootprint": [1, 1],
+      "zoneRampUsed": { "name": "atrium", "colors": ["#514638", "#8c7759", "#bda77e", "#d4c39e", "#efe1bd"] },
+      "drawLayer": 8
+    },
+    {
+      "file": "curb-southwest-24x18-v1.png",
+      "pixelWidth": 24,
+      "pixelHeight": 18,
+      "anchorX": 12,
+      "anchorY": 17,
+      "logicalFootprint": [1, 1],
+      "zoneRampUsed": { "name": "atrium", "colors": ["#514638", "#8c7759", "#bda77e", "#d4c39e", "#efe1bd"] },
+      "drawLayer": 8
+    },
+    {
+      "file": "threshold-bronze-marble-24x12-v1.png",
+      "pixelWidth": 24,
+      "pixelHeight": 12,
+      "anchorX": 12,
+      "anchorY": 11,
+      "logicalFootprint": [1, 1],
+      "zoneRampUsed": { "name": "atrium+bronze", "colors": ["#514638", "#8c7759", "#bda77e", "#d4c39e", "#efe1bd", "#35271c", "#62452a", "#957044", "#c29654", "#e2bf72"] },
+      "drawLayer": 4
+    },
+    {
+      "file": "processional-edge-northwest-24x12-v1.png",
+      "pixelWidth": 24,
+      "pixelHeight": 12,
+      "anchorX": 12,
+      "anchorY": 11,
+      "logicalFootprint": [1, 1],
+      "zoneRampUsed": { "name": "atrium+oxblood", "colors": ["#514638", "#8c7759", "#bda77e", "#d4c39e", "#efe1bd", "#3a1718", "#681f22", "#8d302e", "#b64a3e", "#dc7558"] },
+      "drawLayer": 4
+    },
+    {
+      "file": "processional-edge-northeast-24x12-v1.png",
+      "pixelWidth": 24,
+      "pixelHeight": 12,
+      "anchorX": 12,
+      "anchorY": 11,
+      "logicalFootprint": [1, 1],
+      "zoneRampUsed": { "name": "atrium+oxblood", "colors": ["#514638", "#8c7759", "#bda77e", "#d4c39e", "#efe1bd", "#3a1718", "#681f22", "#8d302e", "#b64a3e", "#dc7558"] },
+      "drawLayer": 4
+    }
+  ]
+}

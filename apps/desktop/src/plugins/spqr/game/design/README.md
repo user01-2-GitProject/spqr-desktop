@@ -6,11 +6,15 @@ This is the first level foundation for the game surface. It keeps the StarNet-st
 
 ![Forum level concept](assets/forum-concept-v1.png)
 
-`assets/forum-concept-v1.png` is an original mood and composition concept, not a production tilesheet. It establishes the Forum as a civic command complex: pale travertine and marble, oxblood standards, bronze fittings, olive planting, warm torchlight, and cool readable shadows. Keep the camera top-down and the forms legible at small scale. The existing Colosseum image can inform atmosphere, but this art direction should not reproduce its photographic look.
+`assets/forum-concept-v1.png` is an original mood and composition concept, not a production tilesheet. It establishes the Forum as a civic command complex: pale travertine and marble, oxblood standards, bronze fittings, olive planting, warm torchlight, and cool readable shadows. The existing Colosseum image can inform atmosphere, but this art direction should not reproduce its photographic look.
 
-The production art should be built from repeatable 12-pixel logical tiles. Separate floor, wall, doorway, trim, lighting, and prop layers so material variants do not change pathing. Use small hue-shifted palettes per zone, with shared stone ramps to make the whole complex feel like one place. Avoid text baked into tiles; room names and UI belong to the app layer.
+**Superseded camera direction (2026-11-10).** This file previously said to keep the camera top-down, and `forum-map-v1.svg` / `forum-map-v2.svg` / the concept image are all plan views. The viewpoint is now **2:1 isometric** — the StarCraft 1 / Age of Empires 2 approach, with a fixed camera and art painted to read as three-dimensional. The plan-view maps remain valid as *geometry* references; they are no longer the camera. See [`ISOMETRIC-SPEC.md`](ISOMETRIC-SPEC.md) for the projection contract, the wall and occlusion rule, the item catalog, and the activity readout. Forms must still be legible at small scale.
 
-`assets/forum-travertine-floor-v1.png` is the first in-game material study, generated from the concept's travertine palette and drawn as a low-opacity texture under the logical grid. It is a whole-map preview texture, not a seamless production atlas; replace it with edge-matched 12-pixel floor variants during the art pass.
+The Forum is also **watched rather than played** — observational, like SimCity or The Sims. Items are the vocabulary the world uses to report real agentic activity, so a fixture that means nothing is a defect rather than neutral decoration.
+
+The production art is built from the 12-pixel logical tile, projected to a 24x12 isometric diamond. Separate floor, wall, doorway, trim, lighting, and prop layers so material variants do not change pathing. Use small hue-shifted palettes per zone, with shared stone ramps to make the whole complex feel like one place. Avoid text baked into tiles; room names and UI belong to the app layer.
+
+`assets/forum-travertine-floor-v1.png` was the first in-game material study: a stretched 1274x1234 whole-map texture, **retired** and no longer rendered. The production set lives in `assets/forum-v2/` as edge-matched 24x12 isometric diamonds with a `manifest.json` recording each file's pixel size, anchor, logical footprint, zone ramp and draw layer. Floor, wall, trim and doorway modules have landed; prop sprites are the remaining art work.
 
 ## Playable level: The Forum palace court
 
