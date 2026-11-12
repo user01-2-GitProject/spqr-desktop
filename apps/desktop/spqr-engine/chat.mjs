@@ -67,8 +67,73 @@ function storedId() {
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}_${randomBytes(3).toString('hex')}`
 }
 
+/** Invalid request params, using the code the chat client already understands. */
+function invalidParams(message) {
+  const error = new Error(`invalid params for session.create: ${message}`)
+
+  error.code = 4000
+
+  return error
+}
+
+/**
+ * Validates group metadata and returns the fields to store.
+ *
+ * Refused before anything is persisted: a half-created group whose members do
+ * not exist would fail later, during a turn, where the user cannot act on it.
+ */
+function groupFields(params, brains) {
+  const kind = params.kind ?? 'individual'
+
+  if (kind !== 'individual' && kind !== 'group') {
+    throw invalidParams(`kind must be "individual" or "group", got ${JSON.stringify(params.kind)}`)
+  }
+
+  if (kind === 'individual') {
+    if (params.participants !== undefined && params.participants !== null) {
+      throw invalidParams('participants is only meaningful for a group chat')
+    }
+
+    return { kind, participants: [], participantState: {} }
+  }
+
+  const participants = params.participants
+
+  if (!Array.isArray(participants) || participants.length === 0) {
+    throw invalidParams('a group chat needs a non-empty participants list')
+  }
+
+  const seen = new Set()
+
+  for (const id of participants) {
+    if (typeof id !== 'string' || !id) {
+      throw invalidParams(`each participant must be a brain id, got ${JSON.stringify(id)}`)
+    }
+
+    if (!brains[id]) {
+      throw invalidParams(`unknown participant brain: ${id}`)
+    }
+
+    if (seen.has(id)) {
+      throw invalidParams(`participant listed twice: ${id}`)
+    }
+
+    seen.add(id)
+  }
+
+  const participantState = Object.fromEntries(participants.map(id => [
+    id,
+    { model: brains[id].models()[0] ?? null, resume: null }
+  ]))
+
+  return { kind, participants: [...participants], participantState }
+}
+
 function sessionInfo(s) {
   return {
+    kind: s.kind === 'group' ? 'group' : 'individual',
+    participants: Array.isArray(s.participants) ? s.participants : [],
+    participant_state: s.participantState && typeof s.participantState === 'object' ? s.participantState : {},
     model: s.model,
     provider: brainOf(s).id,
     reasoning_effort: '',
@@ -146,6 +211,129 @@ export function chatRpc({ broadcast, defaultCwd, childEnv = process.env, brains 
   const brainFor = s => brains[s?.brain] || brains[currentBrain]
   const event = (type, sessionId, payload = {}) =>
     broadcast({ jsonrpc: '2.0', method: 'event', params: { type, session_id: sessionId, payload, seq: ++seq } })
+
+  /** How a participant is named in a saved round. Kept simple so it stays readable as plain text. */
+  function participantHeading(id) {
+    return `**${id}**`
+  }
+
+  /**
+   * What one participant is asked.
+   *
+   * Everyone answers the same user turn, but a participant that goes later is
+   * also shown what has already been said this round, so a round reads as one
+   * conversation rather than several people talking past each other.
+   */
+  function groupPrompt(text, answers) {
+    if (!answers.length) {return text}
+
+    const said = answers
+      .map(answer => `${participantHeading(answer.id)}\n${answer.text}`)
+      .join('\n\n')
+
+    return `${text}\n\n--- already said in this round ---\n${said}`
+  }
+
+  function formatRound(answers) {
+    return answers
+      .map(answer => `${participantHeading(answer.id)}\n${answer.text}`)
+      .join('\n\n')
+  }
+
+  /**
+   * One round over the group's participants, in order.
+   *
+   * Sequential on purpose: each participant is shown the answers already given,
+   * which cannot work if they run at once. A participant that fails is recorded
+   * as a failure and the round continues, because discarding answers that did
+   * succeed would waste real provider calls the user already paid for.
+   */
+  async function runGroupTurn(s, text, userRow) {
+    const controller = new AbortController()
+
+    activeTurns.set(s.id, controller)
+    s.running = true
+    s.lastActive = Date.now() / 1000
+    event('message.start', s.id)
+
+    const answers = []
+
+    try {
+      for (const id of s.participants) {
+        if (controller.signal.aborted) {break}
+
+        const brain = brains[id]
+
+        if (!brain) {
+          answers.push({ id, ok: false, text: `${id} is not available in this engine` })
+          continue
+        }
+
+        const state = s.participantState?.[id] ?? { model: brain.models()[0] ?? null, resume: null }
+
+        event('message.delta', s.id, { text: `\n${participantHeading(id)}\n` })
+
+        try {
+          const result = await brain.run({
+            text: groupPrompt(text, answers),
+            cwd: s.cwd,
+            model: state.model,
+            resume: state.resume,
+            signal: controller.signal,
+            env: childEnv,
+            onText: piece => event('message.delta', s.id, { text: piece })
+          })
+
+          s.participantState = {
+            ...s.participantState,
+            [id]: { model: state.model, resume: result.resume ?? null }
+          }
+          answers.push({ id, ok: true, text: result.text })
+        } catch (error) {
+          answers.push({ id, ok: false, text: `${brain.label || id} could not answer: ${error?.message || error}` })
+        }
+      }
+
+      const content = answers.length ? formatRound(answers) : 'No participant answered.'
+      const answerRow = ++rowCounter
+
+      s.messages.push({ role: 'assistant', content, row: answerRow, at: Date.now() / 1000 })
+
+      if (answers.some(answer => !answer.ok)) {
+        event('error', s.id, { message: answers.filter(a => !a.ok).map(a => a.text).join('; ') })
+      }
+
+      event('message.complete', s.id, {
+        text: content,
+        usage: {
+          model: s.model,
+          input: 0,
+          output: 0,
+          reasoning: 0,
+          prompt: 0,
+          completion: 0,
+          total: 0,
+          calls: answers.length,
+          compressions: 0,
+          active_subagents: 0
+        },
+        status: answers.every(answer => answer.ok) ? 'complete' : 'error',
+        persisted_turn: {
+          row_ids: [userRow, answerRow],
+          complete: true,
+          user_row_id: userRow,
+          user_row_ids: [userRow],
+          final_assistant_row_id: answerRow
+        }
+      })
+    } finally {
+      activeTurns.delete(s.id)
+      s.running = false
+      s.lastActive = Date.now() / 1000
+      persist()
+      event('sessions.changed', '')
+    }
+  }
 
   async function runTurn(s, text, userRow) {
     const controller = new AbortController()
@@ -234,19 +422,30 @@ export function chatRpc({ broadcast, defaultCwd, childEnv = process.env, brains 
       await Promise.allSettled([...activePromises])
     },
     'session.create': params => {
+      // Validate first: a rejected create must leave no session behind.
+      const group = groupFields(params, brains)
+      // The configured brain may not exist in this engine (an unset build, a
+      // stale SPQR_BRAIN). Falling back beats crashing session creation.
+      const startingBrain = brains[currentBrain] ? currentBrain : Object.keys(brains)[0]
+
+      if (!startingBrain) {
+        throw invalidParams('this engine has no brains available')
+      }
+
       const id = randomBytes(4).toString('hex')
       const s = {
         id,
         stored: storedId(),
         cwd: params.cwd || defaultCwd,
-        brain: currentBrain,
-        model: brains[currentBrain].models()[0],
+        brain: startingBrain,
+        model: brains[startingBrain].models()[0],
         title: '',
         messages: [],
         resume: null,
         running: false,
         started: Date.now() / 1000,
-        lastActive: Date.now() / 1000
+        lastActive: Date.now() / 1000,
+        ...group
       }
 
       sessions.set(id, s)
@@ -300,7 +499,7 @@ export function chatRpc({ broadcast, defaultCwd, childEnv = process.env, brains 
       const timer = setTimeout(() => {
         scheduledTurns.delete(timer)
         if (closing) return
-        const turn = runTurn(s, text, userRow)
+        const turn = s.kind === 'group' ? runGroupTurn(s, text, userRow) : runTurn(s, text, userRow)
         activePromises.add(turn)
         void turn.finally(() => activePromises.delete(turn))
       }, 20)
