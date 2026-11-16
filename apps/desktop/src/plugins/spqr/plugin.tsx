@@ -17,7 +17,7 @@ import {
   DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu'
 import { raiseSpqrWindow } from '@/components/pane-shell/tree/spqr-floating-state'
-import { setTreePaneHidden } from '@/components/pane-shell/tree/store'
+import { setSpqrWindowHidden, setTreePaneHidden } from '@/components/pane-shell/tree/store'
 import { SettingsView } from '@/app/settings'
 import { runtimeTranslations } from '@/i18n'
 import { isSpqrProduct } from '@/store/spqr-launch-splash'
@@ -68,7 +68,8 @@ function WindowMenu({ label, paneId }: { label: string; paneId: string }) {
   const toggle = (event: Event) => {
     event.preventDefault()
     if (shown) {
-      setTreePaneHidden(paneId, true)
+      // Remembered across launches, like the window's own Hide button.
+      setSpqrWindowHidden(paneId, true)
     } else {
       host.revealPane(paneId)
       setTreePaneHidden(paneId, false)
@@ -140,6 +141,23 @@ const plugin: HermesPlugin = {
     })
     // No boot-time un-close: SPQR starts with the windows the user left. The
     // titlebar Workflow button (host.revealPane) brings a closed Workflow back.
+
+    // Every SPQR window has its own door in the header, so a hidden window is
+    // never lost: these are the ones the named buttons below do not cover.
+    for (const door of [
+      { id: 'home-button', label: 'Home', paneId: 'workspace', order: 18.5 },
+      { id: 'rooms-button', label: 'Rooms', paneId: 'sessions', order: 18.7 },
+      { id: 'party-button', label: 'Party', paneId: 'spqr:command', order: 18.9 },
+      { id: 'graph-button', label: 'Graph', paneId: 'spqr:spqr:graph', order: 20.75 },
+      { id: 'bots-button', label: 'Bots', paneId: 'hermes-bots:pane', order: 20.77 }
+    ]) {
+      ctx.register({
+        id: door.id,
+        area: TITLEBAR_AREAS.left,
+        order: door.order,
+        render: () => <WindowMenu label={door.label} paneId={door.paneId} />
+      })
+    }
 
     ctx.register({
       id: 'forum-button',

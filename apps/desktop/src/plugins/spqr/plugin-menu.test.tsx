@@ -140,6 +140,14 @@ describe('SPQR functional navigation', () => {
     }
   })
 
+  it('gives every SPQR window its own header door, so a hidden window is never lost', () => {
+    const ids = registerPlugin().map(item => item.id)
+
+    for (const id of ['home-button', 'rooms-button', 'party-button', 'forum-button', 'bridge-button', 'workflow-button', 'chat-button', 'library-button', 'feynman-button', 'graph-button', 'bots-button', 'settings-button']) {
+      expect(ids).toContain(id)
+    }
+  })
+
   it('does not register a Windows dropdown menu (all tiles are individual buttons)', () => {
     expect(registerPlugin().find(item => item.id === 'windows-menu')).toBeUndefined()
   })
@@ -148,6 +156,11 @@ describe('SPQR functional navigation', () => {
     const contributions = registerPlugin()
     const buttons = contributions.filter(item => item.id.endsWith('-button')).map(item => item.id)
     expect(buttons).toEqual([
+      'home-button',
+      'rooms-button',
+      'party-button',
+      'graph-button',
+      'bots-button',
       'forum-button',
       'bridge-button',
       'workflow-button',

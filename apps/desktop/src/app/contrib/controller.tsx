@@ -199,7 +199,7 @@ registry.registerMany([
     area: 'panes',
     // String fallback only (menus, drag ghosts); the tab itself renders
     // `tabTitle` below so the strip follows `display.language` once it loads.
-    title: SPQR_DESKTOP ? 'COLOSSEUM' : translateNow('sidebar.sessions'),
+    title: SPQR_DESKTOP ? 'ROOMS' : translateNow('sidebar.sessions'),
     // Collapsible: leaves the grid on narrow viewports (edge overlay instead).
     // dock: where a RE-ADOPTED pane lands (healed from a stale dismissal) —
     // its default-ish spot beside main, not a random same-placement stack.
@@ -211,8 +211,8 @@ registry.registerMany([
       // Standing chrome: no close gestures at all — the tab is shown/hidden
       // (zone menu Show/Hide rows + the auto-registered ⌘K toggle below).
       hideOnly: true,
-      tabTitle: () => SPQR_DESKTOP ? 'COLOSSEUM' : <LocalizedTabTitle select={t => t.sidebar.sessions} />,
-      tabTitleText: () => SPQR_DESKTOP ? 'COLOSSEUM' : translateNow('sidebar.sessions'),
+      tabTitle: () => SPQR_DESKTOP ? 'ROOMS' : <LocalizedTabTitle select={t => t.sidebar.sessions} />,
+      tabTitleText: () => SPQR_DESKTOP ? 'ROOMS' : translateNow('sidebar.sessions'),
       width: `${SIDEBAR_DEFAULT_WIDTH}px`,
       minWidth: `${SIDEBAR_DEFAULT_WIDTH}px`,
       maxWidth: `${SIDEBAR_MAX_WIDTH}px`

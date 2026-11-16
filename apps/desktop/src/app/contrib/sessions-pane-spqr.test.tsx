@@ -19,8 +19,8 @@ it('uses the Sessions slot for the SPQR Colosseum menu', () => {
   const forum = registry.getArea('panes').find(contribution => contribution.id === 'sessions')!
   const data = forum.data as { tabTitle: () => ReactNode; tabTitleText: () => string }
 
-  expect(forum.title).toBe('COLOSSEUM')
-  expect(data.tabTitleText()).toBe('COLOSSEUM')
-  expect(renderToStaticMarkup(data.tabTitle())).toContain('COLOSSEUM')
+  expect(forum.title).toBe('ROOMS')
+  expect(data.tabTitleText()).toBe('ROOMS')
+  expect(renderToStaticMarkup(data.tabTitle())).toContain('ROOMS')
   expect(renderToStaticMarkup(forum.render!())).toContain('spqr_forum_menu')
 })
