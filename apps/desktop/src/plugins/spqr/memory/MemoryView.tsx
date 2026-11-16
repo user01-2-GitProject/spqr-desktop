@@ -27,7 +27,7 @@ function restoredDraft(): Draft {
 }
 
 /** Standalone page: the authority is the shared store, never a selected profile. */
-export function MemoryView({ api = window.hermesDesktop?.sharedMemory }: { api?: MemoryApi } = {}) {
+export function MemoryView({ api = window.spqrDesktop?.memory }: { api?: MemoryApi } = {}) {
   const t = useMemoryText()
   const [library, setLibrary] = useState<MemoryLibrary | null>(null)
   const [draft, setDraft] = useState<Draft>(restoredDraft)

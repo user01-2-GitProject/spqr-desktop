@@ -87,6 +87,8 @@ export function parseLinks(content: string): string[] {
   return result
 }
 
+const ATTACHMENT = /\.(png|jpe?g|gif|svg|webp|bmp|pdf|canvas|base|py|js|ts|json|csv|mp3|mp4|mov|webm|wav|zip)$/i
+
 export function resolveLinks(notes: MemoryNote[]): MemoryGraphModel {
   const nodes: MemoryGraphNode[] = notes.map(({ id, title }) => ({ id, title }))
   const byTitle = new Map<string, MemoryNote[]>()
@@ -94,6 +96,28 @@ export function resolveLinks(notes: MemoryNote[]): MemoryGraphModel {
   for (const note of notes) {
     const key = note.title.trim().toLocaleLowerCase()
     byTitle.set(key, [...(byTitle.get(key) ?? []), note])
+  }
+
+  // Obsidian also links by path inside the vault (`[[meetings/Senate]]`).
+  // Library-folder notes use their relative path as id; built-in notes use
+  // UUIDs, which never look like a path, so this only adds matches.
+  const byPath = new Map<string, MemoryNote>()
+
+  for (const note of notes) {
+    byPath.set(note.id.toLocaleLowerCase().replace(/\.md$/, ''), note)
+  }
+
+  // Exact path, else Obsidian's shortest-path form: the ONE note whose path
+  // ends with the link (`[[Noodles/toc]]` → `Agents/Noodles/toc.md`).
+  // Two candidates stay unresolved rather than guessing.
+  const pathMatch = (linkPath: string): MemoryNote | undefined => {
+    const exact = byPath.get(linkPath)
+
+    if (exact) {return exact}
+
+    const candidates = [...byPath.entries()].filter(([path]) => path.endsWith(`/${linkPath}`))
+
+    return candidates.length === 1 ? candidates[0][1] : undefined
   }
 
   const usedIds = new Set(notes.map(note => note.id))
@@ -106,7 +130,12 @@ export function resolveLinks(notes: MemoryNote[]): MemoryGraphModel {
     for (const title of parseLinks(note.content)) {
       const key = title.toLocaleLowerCase()
       const matches = byTitle.get(key)
-      let target = matches?.length === 1 ? matches[0].id : missing.get(key)
+      const byPathMatch = key.includes('/') ? pathMatch(key.replace(/\.md$/, '')) : undefined
+      let target = byPathMatch?.id ?? (matches?.length === 1 ? matches[0].id : missing.get(key))
+
+      // Like Obsidian's graph, an unresolved link to an attachment (image,
+      // canvas, base, script…) is not drawn as a missing note.
+      if (!target && ATTACHMENT.test(title)) {continue}
 
       if (!target) {
         target = `missing:${key}`

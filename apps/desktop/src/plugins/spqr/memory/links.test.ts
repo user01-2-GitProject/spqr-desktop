@@ -50,4 +50,37 @@ describe('shared memory wiki links', () => {
     expect(graph.nodes.find(node => node.missing)?.id).not.toBe('missing:absent')
     expect(resolveLinks([])).toEqual({ nodes: [], edges: [] })
   })
+  it('resolves Obsidian path links to the note at that path in the Library folder', () => {
+    const graph = resolveLinks([
+      note('Bridge.md', 'Bridge', '[[meetings/Senate]] [[archive/Senate.md]]'),
+      note('meetings/Senate.md', 'Senate', ''),
+      note('archive/Senate.md', 'Senate', '')
+    ])
+
+    expect(graph.nodes.some(node => node.missing)).toBe(false)
+    expect(graph.edges).toEqual([
+      { source: 'Bridge.md', target: 'meetings/Senate.md' },
+      { source: 'Bridge.md', target: 'archive/Senate.md' }
+    ])
+  })
+  it('resolves a partial path to the one note whose path ends with it, and never guesses between two', () => {
+    const graph = resolveLinks([
+      note('index.md', 'index', '[[Noodles/toc]] [[Shared/toc]]'),
+      note('Agents/Noodles/toc.md', 'toc', ''),
+      note('A/Shared/toc.md', 'toc', ''),
+      note('B/Shared/toc.md', 'toc', '')
+    ])
+
+    expect(graph.edges[0]).toEqual({ source: 'index.md', target: 'Agents/Noodles/toc.md' })
+    expect(graph.nodes.find(node => node.id === graph.edges[1].target)?.missing).toBe(true)
+  })
+  it('does not draw unresolved attachment links as missing notes, but a real note always wins', () => {
+    const graph = resolveLinks([
+      note('a.md', 'a', '[[Estate Map.canvas]] [[photo.png]] [[Node.js]]'),
+      note('Node.js.md', 'Node.js', '')
+    ])
+
+    expect(graph.nodes.some(node => node.missing)).toBe(false)
+    expect(graph.edges).toEqual([{ source: 'a.md', target: 'Node.js.md' }])
+  })
 })

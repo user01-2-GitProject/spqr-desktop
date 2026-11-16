@@ -71,8 +71,10 @@ function installBridge() {
   })
 
   ;(window as unknown as { hermesDesktop: unknown }).hermesDesktop = {
-    sharedMemory: { list: vi.fn(async () => ({ notes: [] })) },
     terminal: bridge.terminal
+  }
+  ;(window as unknown as { spqrDesktop: unknown }).spqrDesktop = {
+    memory: { list: vi.fn(async () => ({ notes: [] })) }
   }
 
   return bridge
@@ -84,6 +86,7 @@ const typedFeynman = (writes: Array<{ data: string }>) => writes.filter(w => w.d
 afterEach(() => {
   cleanup()
   delete (window as unknown as { hermesDesktop?: unknown }).hermesDesktop
+  delete (window as unknown as { spqrDesktop?: unknown }).spqrDesktop
   vi.unstubAllGlobals()
   vi.clearAllMocks()
 })
