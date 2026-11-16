@@ -2,10 +2,11 @@ import { expect, test } from 'vitest'
 
 import { createForumWorld } from './model/forum'
 
-test('projects the Forum palace layout with reachable marked approaches', () => {
+test('projects the Colosseum layout with reachable marked approaches', () => {
   const world = createForumWorld(1)
 
-  expect(world.design.version).toBe(2)
+  expect(world.design.version).toBe(3)
+  expect(world.design.name).toBe('The Colosseum')
   expect(world.projection.cols).toBeGreaterThan(world.projection.rows)
 
   for (const route of world.design.navigation.approachRoutes) {
@@ -29,7 +30,7 @@ test('projects the Forum palace layout with reachable marked approaches', () => 
 test('rejects level geometry with undeclared room connections', () => {
   const world = createForumWorld(1)
   const level = structuredClone(world.design)
-  level.connections = level.connections.filter(([from, to]) => !(from === 'north-gate' && to === 'curia'))
+  level.connections = level.connections.filter(([from, to]) => !(from === 'basilica' && to === 'north-gate'))
 
   expect(() => createForumWorld(1, level)).toThrow(/undeclared connection/)
 })
@@ -75,8 +76,8 @@ test('projects authored prop footprints into blocked movement tiles', () => {
 
 test('blocks room chamfers while keeping corridor chamfers walkable', () => {
   const world = createForumWorld(1)
-  const roomChamfer = world.projection.chamfers.find(chamfer => chamfer.zoneId === world.zoneIdByDesignId.curia)
-  const corridorChamfer = world.projection.chamfers.find(chamfer => chamfer.zoneId === world.zoneIdByDesignId['processional-entry'])
+  const roomChamfer = world.projection.chamfers.find(chamfer => chamfer.zoneId === world.zoneIdByDesignId.basilica)
+  const corridorChamfer = world.projection.chamfers.find(chamfer => chamfer.zoneId === world.zoneIdByDesignId['south-cavea-cap'])
 
   expect(roomChamfer).toBeTruthy()
   expect(corridorChamfer).toBeTruthy()
@@ -95,7 +96,7 @@ test('keeps nonblocking props walkable and rejects props outside one floor zone'
   if (prop) {prop.blocksMovement = false}
 
   const decorativeWorld = createForumWorld(1, decorativeProp)
-  const local = decorativeWorld.projection.worldToLocal({ x: -24, y: -5 })
+  const local = decorativeWorld.projection.worldToLocal({ x: -44, y: -12 })
 
   expect(decorativeWorld.projection.props.find(item => item.id === 'west-fountain')?.blocksMovement).toBe(false)
   expect(decorativeWorld.projection.isWalkable(local)).toBe(true)

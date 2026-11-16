@@ -11,8 +11,9 @@ import { ForumLevelView } from './ForumLevelView'
 import { RoomTaskPanel } from './RoomTaskPanel'
 import { $forumRoomTeams, resetForumRoomTeams, setForumRoomTeamMember } from './room-policy'
 import { loadEmperor, saveEmperor } from '../bridge/emperors'
+import { SPQR_SLOT_KEY } from '../bridge/roster'
 
-type BridgeApi = NonNullable<Window['hermesDesktop']['spqrBridge']>
+type BridgeApi = NonNullable<Window['spqrDesktop']>['bridge']
 type StartInput = Parameters<BridgeApi['start']>[0]
 type TaskView = Awaited<ReturnType<BridgeApi['get']>>
 
@@ -74,7 +75,8 @@ test('Home dispatches only after explicit submit and keeps room tasks read-only'
     agent_id: 'codex',
     task: 'Inspect the room wiring.',
     workspace: '/spqr/workspaces/forum-task-01',
-    context: [`SPQR game unit: caesar/codex; location: Emperor's Court`, loadEmperor().voice].join('\n\n'),
+    // codex is not the Imperator here, so the emperor's voice is not attached.
+    context: 'SPQR game unit: caesar/codex; location: Harena',
     access: 'read_only'
   }))
   expect(screen.getByLabelText('Agent result').textContent).toBe('Room reviewed.')
@@ -113,7 +115,7 @@ test('a room selected in navigation becomes the task dock context', async () => 
 
   const taskDock = screen.getByRole('region', { name: 'Room task dock' })
 
-  expect(await within(taskDock).findByText('Basilica')).toBeTruthy()
+  expect(await within(taskDock).findByText('Pulvinar')).toBeTruthy()
 })
 
 test('the task dock stays disabled when the bridge is offline', async () => {
@@ -124,45 +126,45 @@ test('the task dock stays disabled when the bridge is offline', async () => {
   expect((screen.getByRole('button', { name: 'Send read-only task' }) as HTMLButtonElement).disabled).toBe(true)
 })
 
-test('one unavailable slot does not hide agents from healthy Forum slots', async () => {
+test('loads each Colosseum unit once through the selected SPQR slot', async () => {
+  localStorage.setItem(SPQR_SLOT_KEY, 'spqr-desktop')
+  const ids = ['claude', 'codex', 'gemini', 'iggy', 'omp']
   const api = fakeApi({
-    status: vi.fn(async () => ({ configDir: '/config', repo: '/spqr', daemonRunning: true, scriptFound: true, slots: ['caesar', 'omp'], defaultWorkspace: '/spqr/workspaces' })),
-    agents: vi.fn(async slot => {
-      if (slot === 'omp') throw new Error('slot unavailable')
-      return { agents: [{ id: 'codex', adapter: 'codex', enabled: true, access_modes: ['read_only'], write_possible_with_grant: false, description: '', limitations: [] }], max_timeout_seconds: 60 }
-    })
+    status: vi.fn(async () => ({ configDir: '/config', repo: '/spqr', daemonRunning: true, scriptFound: true, slots: ['spqr-desktop', 'caesar', 'omp'], defaultWorkspace: '/spqr/workspaces' })),
+    agents: vi.fn(async () => ({ agents: ids.map(id => ({ id, adapter: id, enabled: true, access_modes: ['read_only'], write_possible_with_grant: false, description: '', limitations: [] })), max_timeout_seconds: 60 }))
   })
   render(<RoomTaskPanel api={api} />)
 
-  await waitFor(() => expect(screen.getByRole('checkbox', { name: "Add to Emperor's Court team: caesar · codex" })).toBeTruthy())
-  expect(screen.getByRole('alert').textContent).toContain('Could not load agents from omp.')
+  await waitFor(() => expect(screen.getAllByRole('checkbox')).toHaveLength(5))
+  expect(screen.getByRole('checkbox', { name: 'Add to Harena team: spqr-desktop · codex' })).toBeTruthy()
+  expect(api.agents).toHaveBeenCalledTimes(1)
+  expect(api.agents).toHaveBeenCalledWith('spqr-desktop')
   expect(api.jobs).toHaveBeenCalled()
 })
 
-test('a failed provider start leaves other room-team units available', async () => {
+test('a failed start leaves the other agents in the selected roster available', async () => {
   setForumRoomTeamMember('atrium', { slot: 'caesar', agentId: 'codex' }, true)
-  setForumRoomTeamMember('atrium', { slot: 'omp', agentId: 'omp-fast' }, true)
+  setForumRoomTeamMember('atrium', { slot: 'caesar', agentId: 'omp-fast' }, true)
   const api = fakeApi({
     status: vi.fn(async () => ({ configDir: '/config', repo: '/spqr', daemonRunning: true, scriptFound: true, slots: ['caesar', 'omp'], defaultWorkspace: '/spqr/workspaces' })),
-    agents: vi.fn(async slot => ({
-      agents: [{ id: slot === 'omp' ? 'omp-fast' : 'codex', adapter: slot === 'omp' ? 'omp' : 'codex', enabled: true, access_modes: ['read_only'], write_possible_with_grant: false, description: '', limitations: [] }],
+    agents: vi.fn(async () => ({
+      agents: ['codex', 'omp-fast'].map(id => ({ id, adapter: id, enabled: true, access_modes: ['read_only'], write_possible_with_grant: false, description: '', limitations: [] })),
       max_timeout_seconds: 60
     })),
     startForumTask: vi.fn(async () => { throw new Error('selected provider unavailable') })
   })
   render(<RoomTaskPanel api={api} />)
 
-  const healthyUnit = await screen.findByRole('checkbox', { name: 'Remove from Emperor\'s Court team: caesar · codex' }) as HTMLInputElement
-  await screen.findByRole('checkbox', { name: 'Remove from Emperor\'s Court team: omp · omp-fast' })
-  fireEvent.change(screen.getByRole('combobox', { name: 'Slot' }), { target: { value: 'omp' } })
-  await waitFor(() => expect(screen.getByRole('option', { name: 'omp · omp-fast' })).toBeTruthy())
+  const healthyUnit = await screen.findByRole('checkbox', { name: 'Remove from Harena team: caesar · codex' }) as HTMLInputElement
+  await screen.findByRole('checkbox', { name: 'Remove from Harena team: caesar · omp-fast' })
+  await waitFor(() => expect(screen.getByRole('option', { name: 'caesar · omp-fast' })).toBeTruthy())
   fireEvent.change(screen.getByRole('combobox', { name: 'Agent' }), { target: { value: 'omp-fast' } })
   fireEvent.change(screen.getByRole('textbox', { name: 'Task for this room' }), { target: { value: 'Check the selected provider.' } })
   fireEvent.click(screen.getByRole('button', { name: 'Send read-only task' }))
 
   expect((await screen.findByRole('alert')).textContent).toContain('selected provider unavailable')
   expect(healthyUnit.checked).toBe(true)
-  expect(screen.getByRole('checkbox', { name: 'Remove from Emperor\'s Court team: omp · omp-fast' })).toBeTruthy()
+  expect(screen.getByRole('checkbox', { name: 'Remove from Harena team: caesar · omp-fast' })).toBeTruthy()
 })
 
 test('room tasks are denied until the selected identity is explicitly added to the room team', async () => {
@@ -176,10 +178,10 @@ test('room tasks are denied until the selected identity is explicitly added to t
   expect(submit.disabled).toBe(true)
   expect(api.start).not.toHaveBeenCalled()
 
-  fireEvent.click(await screen.findByRole('checkbox', { name: 'Add to Emperor\'s Court team: caesar · codex' }))
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'Add to Harena team: caesar · codex' }))
   await waitFor(() => expect(screen.getByRole('option', { name: 'caesar · codex' })).toBeTruthy())
   await waitFor(() => expect(submit.disabled).toBe(false))
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Remove from Emperor\'s Court team: caesar · codex' }))
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Remove from Harena team: caesar · codex' }))
   await waitFor(() => expect(submit.disabled).toBe(true))
   expect(api.start).not.toHaveBeenCalled()
 })
@@ -234,8 +236,8 @@ test('the layout editor saves a prop move and exposes undo', () => {
 
   if (!before) {return}
   render(<ForumLevelView />)
-  fireEvent.click(screen.getByText('Edit Forum layout'))
-  fireEvent.change(screen.getByLabelText('Select Forum prop'), { target: { value: before.id } })
+  fireEvent.click(screen.getByText('Edit Colosseum layout'))
+  fireEvent.change(screen.getByLabelText('Select Colosseum prop'), { target: { value: before.id } })
   fireEvent.click(screen.getByRole('button', { name: 'Move prop left' }))
 
   expect($forumStation.get().props.find(prop => prop.id === before.id)?.x).toBe(before.x - 1)
@@ -250,7 +252,7 @@ test('the layout editor saves a prop move and exposes undo', () => {
 
 test('the layout editor adds, resizes, removes, and restores room topology', () => {
   render(<ForumLevelView />)
-  fireEvent.click(screen.getByText('Edit Forum layout'))
+  fireEvent.click(screen.getByText('Edit Colosseum layout'))
   fireEvent.click(screen.getByRole('button', { name: 'Add room' }))
   const addedId = $forumStation.get().order.at(-1)
   expect(addedId).toBeTruthy()
@@ -272,7 +274,7 @@ test('the layout editor adds, resizes, removes, and restores room topology', () 
 
 test('the layout editor adds a corridor that preserves minimum clear width', () => {
   render(<ForumLevelView />)
-  fireEvent.click(screen.getByText('Edit Forum layout'))
+  fireEvent.click(screen.getByText('Edit Colosseum layout'))
   fireEvent.click(screen.getByRole('button', { name: 'Add corridor' }))
   const id = $forumStation.get().order.at(-1)
   const rect = id ? $forumStation.get().rooms[id]?.rects[0] : undefined
@@ -284,7 +286,7 @@ test('the layout editor adds a corridor that preserves minimum clear width', () 
 
 test('the layout editor creates, configures, removes, and restores props', () => {
   render(<ForumLevelView />)
-  fireEvent.click(screen.getByText('Edit Forum layout'))
+  fireEvent.click(screen.getByText('Edit Colosseum layout'))
   fireEvent.click(screen.getByRole('button', { name: 'Add prop' }))
 
   const added = $forumStation.get().props.find(prop => prop.id === 'forum-prop-1')

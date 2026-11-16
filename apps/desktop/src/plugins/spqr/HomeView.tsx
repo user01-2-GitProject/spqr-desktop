@@ -8,7 +8,7 @@ import { RoomTaskPanel } from './game/RoomTaskPanel'
 
 const SECOND_VIEWERS = [
   { id: 'off', label: 'Off' },
-  { id: 'forum-overview', label: 'Forum overview' }
+  { id: 'forum-overview', label: 'Colosseum overview' }
 ]
 
 /** The SPQR landing view: a stable mount point for the ported game renderer. */

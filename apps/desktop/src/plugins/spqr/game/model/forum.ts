@@ -1,4 +1,4 @@
-import rawLevel from '../design/forum-level-v2.json'
+import rawLevel from '../design/colosseum-level-v3.json'
 import type { StationDocument, StationRoom, TilePoint } from './station'
 import { projectStation } from './station'
 
@@ -97,14 +97,14 @@ function assertAuthoredRoutes(level: ForumDesign): void {
   const { minimumClearCorridorTiles, minimumClearDoorLandingTiles } = level.navigation
 
   if (![minimumClearCorridorTiles, minimumClearDoorLandingTiles].every(value => Number.isInteger(value) && value > 0)) {
-    throw new Error('Forum navigation clearances must be positive whole tiles')
+    throw new Error('Colosseum navigation clearances must be positive whole tiles')
   }
 
   for (const corridor of level.corridors) {
     const [, , width, height] = corridor.rect
 
     if (Math.min(width, height) < minimumClearCorridorTiles) {
-      throw new Error(`Forum corridor is narrower than ${minimumClearCorridorTiles} tiles: ${corridor.id}`)
+      throw new Error(`Colosseum corridor is narrower than ${minimumClearCorridorTiles} tiles: ${corridor.id}`)
     }
   }
 
@@ -113,26 +113,26 @@ function assertAuthoredRoutes(level: ForumDesign): void {
 
   for (const [from, to] of level.connections) {
     if (!from || !to || !knownIds.has(from) || !knownIds.has(to)) {
-      throw new Error(`Forum connection references unknown zone: ${from} -> ${to}`)
+      throw new Error(`Colosseum connection references unknown zone: ${from} -> ${to}`)
     }
   }
 
   for (const route of level.navigation.approachRoutes) {
     if (!route.length || route[route.length - 1] !== level.navigation.spawnRoom) {
-      throw new Error('Forum approach routes must end at the spawn room')
+      throw new Error('Colosseum approach routes must end at the spawn room')
     }
 
     for (let index = 0; index < route.length; index++) {
       const id = route[index]
 
       if (!id || !knownIds.has(id)) {
-        throw new Error(`Forum approach route references unknown zone: ${id ?? ''}`)
+        throw new Error(`Colosseum approach route references unknown zone: ${id ?? ''}`)
       }
 
       const next = route[index + 1]
 
       if (next && !declared.has(connectionKey(id, next))) {
-        throw new Error(`Forum approach route uses an undeclared connection: ${id} -> ${next}`)
+        throw new Error(`Colosseum approach route uses an undeclared connection: ${id} -> ${next}`)
       }
     }
   }
@@ -144,12 +144,12 @@ export function createForumWorld(createdAt: number, level: ForumDesign = design,
     throw new Error('createdAt must be a non-negative number')
   }
 
-  if (level.version !== 2) {
-    throw new Error('Forum design version must be 2')
+  if (level.version !== 3) {
+    throw new Error('Colosseum design version must be 3')
   }
 
   if (level.tileSizePx !== 12) {
-    throw new Error('Forum design tile size must match the 12px station tile contract')
+    throw new Error('Colosseum design tile size must match the 12px station tile contract')
   }
 
   assertAuthoredRoutes(level)
@@ -228,20 +228,20 @@ export function createForumWorld(createdAt: number, level: ForumDesign = design,
     || station.order.length !== Object.keys(station.rooms).length
     || new Set(station.order).size !== station.order.length
     || station.order.some(id => !station.rooms[id] || station.rooms[id]?.id !== id)) {
-    throw new Error('Saved Forum station does not match the current level schema')
+    throw new Error('Saved Colosseum station does not match the current level schema')
   }
 
   const liveZoneIds = new Set(station.order)
 
   if (!station.meta.spawnRoomId || !liveZoneIds.has(station.meta.spawnRoomId)) {
-    throw new Error('Forum spawn room must exist in the station')
+    throw new Error('Colosseum spawn room must exist in the station')
   }
 
   for (const id of station.order) {
     const room = station.rooms[id]
 
     if (room?.kind === 'corridor' && room.rects.some(rect => Math.min(rect.x2 - rect.x1 + 1, rect.y2 - rect.y1 + 1) < level.navigation.minimumClearCorridorTiles)) {
-      throw new Error(`Forum corridor is narrower than ${level.navigation.minimumClearCorridorTiles} tiles: ${id}`)
+      throw new Error(`Colosseum corridor is narrower than ${level.navigation.minimumClearCorridorTiles} tiles: ${id}`)
     }
   }
 
@@ -269,7 +269,7 @@ export function createForumWorld(createdAt: number, level: ForumDesign = design,
     const room = station.rooms[zoneId]
     const presentation = presentationByZone[zoneId]
 
-    if (!room || !presentation || !room.rects[0]) {throw new Error(`Saved Forum station is missing room geometry: ${designId}`)}
+    if (!room || !presentation || !room.rects[0]) {throw new Error(`Saved Colosseum station is missing room geometry: ${designId}`)}
     presentation.name = room.name
     presentation.kind = room.kind
     presentation.rect = [room.rects[0].x1, room.rects[0].y1, room.rects[0].x2 - room.rects[0].x1 + 1, room.rects[0].y2 - room.rects[0].y1 + 1]
@@ -280,7 +280,7 @@ export function createForumWorld(createdAt: number, level: ForumDesign = design,
   for (const [a, b] of projection.doorSeams) {
     const aZone = projection.zoneAt(a)
     const bZone = projection.zoneAt(b)
-    if (!aZone || !bZone) {throw new Error('Forum doorway seam references an unknown zone')}
+    if (!aZone || !bZone) {throw new Error('Colosseum doorway seam references an unknown zone')}
     const key = connectionKey(aZone, bZone)
     doorCounts.set(key, (doorCounts.get(key) ?? 0) + 1)
   }
@@ -293,20 +293,20 @@ export function createForumWorld(createdAt: number, level: ForumDesign = design,
       const aId = aZone ? designIdByZone[aZone] : undefined
       const bId = bZone ? designIdByZone[bZone] : undefined
       if (!aId || !bId || !declared.has(connectionKey(aId, bId))) {
-        throw new Error(`Forum geometry contains undeclared connections: ${aId ?? aZone} -> ${bId ?? bZone}`)
+        throw new Error(`Colosseum geometry contains undeclared connections: ${aId ?? aZone} -> ${bId ?? bZone}`)
       }
     }
     for (const [from, to] of level.connections) {
       const fromId = zoneIdByDesignId[from]
       const toId = zoneIdByDesignId[to]
       if ((doorCounts.get(connectionKey(fromId ?? '', toId ?? '')) ?? 0) < level.navigation.minimumClearDoorLandingTiles) {
-        throw new Error(`Forum doorway landing is narrower than ${level.navigation.minimumClearDoorLandingTiles} tiles: ${from} -> ${to}`)
+        throw new Error(`Colosseum doorway landing is narrower than ${level.navigation.minimumClearDoorLandingTiles} tiles: ${from} -> ${to}`)
       }
     }
   } else {
     for (const [key, count] of doorCounts) {
       if (count < level.navigation.minimumClearDoorLandingTiles) {
-        throw new Error(`Forum doorway landing is narrower than ${level.navigation.minimumClearDoorLandingTiles} tiles: ${key.replace('::', ' -> ')}`)
+        throw new Error(`Colosseum doorway landing is narrower than ${level.navigation.minimumClearDoorLandingTiles} tiles: ${key.replace('::', ' -> ')}`)
       }
     }
   }

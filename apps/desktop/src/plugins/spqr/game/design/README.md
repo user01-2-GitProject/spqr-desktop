@@ -1,28 +1,32 @@
 # SPQR game art and level direction
 
-This is the first level foundation for the game surface. It keeps the StarNet-style separation between a logical tile map and the renderer, while replacing its station fiction and art with SPQR's Roman civic world. Home displays an interactive, geometry-first Forum navigation slice. The concept image remains an art-direction reference; its detailed art is deferred until the level and runtime contracts are established. The Forum model and station adapter live in `game/model/forum.ts`; reusable tile projection lives in `game/model/station.ts`.
+This is the level foundation for the Colosseum, SPQR's primary agent activity map. It keeps the StarNet-style separation between a logical tile map and the renderer while presenting a watched, historically grounded Roman amphitheatre. The internal Forum model and station names remain stable for persistence; reusable tile projection lives in `game/model/station.ts`.
 
 ## Art target
 
 ![Forum level concept](assets/forum-concept-v1.png)
 
-`assets/forum-concept-v1.png` is an original mood and composition concept, not a production tilesheet. It establishes the Forum as a civic command complex: pale travertine and marble, oxblood standards, bronze fittings, olive planting, warm torchlight, and cool readable shadows. Keep the camera top-down and the forms legible at small scale. The existing Colosseum image can inform atmosphere, but this art direction should not reproduce its photographic look.
+`assets/forum-concept-v1.png` is an original mood and composition concept, not a production tilesheet. It establishes the Forum as a civic command complex: pale travertine and marble, oxblood standards, bronze fittings, olive planting, warm torchlight, and cool readable shadows. The existing Colosseum image can inform atmosphere, but this art direction should not reproduce its photographic look.
 
-The production art should be built from repeatable 12-pixel logical tiles. Separate floor, wall, doorway, trim, lighting, and prop layers so material variants do not change pathing. Use small hue-shifted palettes per zone, with shared stone ramps to make the whole complex feel like one place. Avoid text baked into tiles; room names and UI belong to the app layer.
+**Superseded camera direction (2026-11-10).** This file previously said to keep the camera top-down, and `forum-map-v1.svg` / `forum-map-v2.svg` / the concept image are all plan views. The viewpoint is now **2:1 isometric** — the StarCraft 1 / Age of Empires 2 approach, with a fixed camera and art painted to read as three-dimensional. The plan-view maps remain valid as *geometry* references; they are no longer the camera. See [`ISOMETRIC-SPEC.md`](ISOMETRIC-SPEC.md) for the projection contract, the wall and occlusion rule, the item catalog, and the activity readout. Forms must still be legible at small scale.
 
-`assets/forum-travertine-floor-v1.png` is the first in-game material study, generated from the concept's travertine palette and drawn as a low-opacity texture under the logical grid. It is a whole-map preview texture, not a seamless production atlas; replace it with edge-matched 12-pixel floor variants during the art pass.
+The Colosseum is **watched rather than played** — observational, like SimCity or The Sims. Items are the vocabulary the world uses to report real agentic activity, so a fixture that means nothing is a defect rather than neutral decoration.
 
-## Playable level: The Forum palace court
+The production art is built from the 12-pixel logical tile, projected to a 24x12 isometric diamond. Separate floor, wall, doorway, trim, lighting, and prop layers so material variants do not change pathing. Use small hue-shifted palettes per zone, with shared stone ramps to make the whole complex feel like one place. Avoid text baked into tiles; room names and UI belong to the app layer.
 
-See the [current level map](forum-map-v2.svg) and [`forum-level-v2.json`](forum-level-v2.json) for the layout. It follows the supplied palace composition: a broad emperor's court, mirrored gardens, four palace wings, a north processional entry, and a south gallery. The marked north, west, and east approaches converge on the central court. The authored solid props occupy logical movement footprints; statues, columns, furniture, hedges, and fountains still need renderer sprites, while characters remain separate entities.
+The active floor set lives in `assets/colosseum-v3/` as original 24x12 isometric diamonds for arena sand, podium marble, outer-arcade travertine, and Hypogeum grating. Its `manifest.json` records size, anchor, footprint, palette, and draw layer. Existing signal-bound prop sprites remain in `assets/forum-v2/props/` until Colosseum-specific replacements are drawn.
 
-The earlier compact hub is retained as [`forum-level-v1.json`](forum-level-v1.json) and [its map](forum-map-v1.svg) as the first geometry prototype.
+## Current level: The Colosseum
+
+[`colosseum-level-v3.json`](colosseum-level-v3.json) supersedes the Forum palace layout. Its stepped rectangle composition reads as an amphitheatre: the central Harena is ringed by the Pulvinar, Podium, Armamentarium, Hypogeum, and west/east Ambulacra, with major-axis gates and north/south vomitoria. Stable room IDs preserve Bridge and policy contracts while visible names, roles, geometry, materials, and fixtures express the new building.
+
+The v1 and v2 Forum files remain as historical geometry prototypes and are not loaded.
 
 The rectangle coordinates are signed logical tile coordinates. Rooms and corridors are separate geometry records; the renderer adds the hull margin and projects them into its non-negative bake frame. Every room exceeds StarNet's 3-tile minimum, each connector exceeds its 2-tile minimum, and the complete plan is far inside the 240-tile per-axis span. The corridors touch adjoining room edges, keeping every palace wing and approach connected.
 
 The JSON is SPQR's design format, not a StarNet save document or `StationBake` input. The adapter translates `[x, y, width, height]` into the model's inclusive rectangle endpoints (`x1=x`, `y1=y`, `x2=x+width-1`, `y2=y+height-1`), adds stable room IDs/order, then projects signed coordinates into a margin-padded local grid. The `connections` list documents the walkable graph; the world model derives doors from adjacent room/corridor boundaries. The adapter checks both directions of that contract: every declared edge has a doorway at least the minimum landing width, and every geometric doorway is declared. It also validates route links, corridor clearance, and room reachability. Do not pass the design file straight to the bake or shift its signed coordinates a second time.
 
-The in-game layout editor supports persistent room and corridor creation, naming, movement, resizing, and removal, plus prop placement, removal, resizing, movement, and walkability toggles. Door seams derive from adjacent geometry. Every edit is validated for room and prop overlap, spawn clearance, connectivity, and the Forum's four-tile minimum corridor clearance. Saves use a versioned local station envelope with a 30-step undo/redo history; legacy raw v2 station documents are migrated on load. The authored JSON seeds the first station and remains the reset baseline, while the live station can be edited independently.
+The in-game layout editor supports persistent room and corridor creation, naming, movement, resizing, and removal, plus prop placement, removal, resizing, movement, and walkability toggles. Door seams derive from adjacent geometry. Every edit is validated for room and prop overlap, spawn clearance, connectivity, and the Colosseum's four-tile minimum corridor clearance. Colosseum edits use `spqr.station.forum.v3`; older Forum keys remain untouched and are never loaded onto the incompatible geometry. The authored JSON seeds the first station and remains the reset baseline.
 
 This is a small SPQR-owned geometry slice that follows the relevant rules in StarNet's [world model](https://github.com/androoAGI/starnet/blob/feat/harness-backend/frontend/app/worldmodel.js) and [station bake](https://github.com/androoAGI/starnet/blob/feat/harness-backend/frontend/app/stationbake.js); it is not a port of the complete editor or renderer. The upstream model uses a 12px tile, inclusive rectangles, a 3-tile projection margin, automatic open seams between adjacent zones, and cardinal path search. This first implementation covers those level-geometry needs only.
 
@@ -37,7 +41,7 @@ This is a small SPQR-owned geometry slice that follows the relevant rules in Sta
 - `ForumEntityOverlay.tsx` is the art attachment point. It receives stable entity identity, map position, route, destination, selection, and task state through the game model; the current circles and route lines are temporary symbols. Replace that overlay with sprites without changing the authored level or movement rules.
 - The current projection handles room/corridor geometry, static doorway seams, dynamic room sealing, cardinal pathfinding, room-corner chamfer blocking, and authored prop footprints. Corridor chamfers remain traversable to preserve narrow connectors. Prop sprites, wall art, and the full renderer bake remain art work. Agent units are explicitly moved by the player; bridge tasks receive their destination context but do not autonomously control game movement.
 
-## Forum capability contract before art
+## Colosseum capability contract
 
 ### Delegator seat and emperor personas
 

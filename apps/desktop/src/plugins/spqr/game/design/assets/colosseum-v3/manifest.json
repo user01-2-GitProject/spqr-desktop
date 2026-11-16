@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "projection": {
+    "logicalTilePx": 12,
+    "isometricTilePx": [24, 12],
+    "screenX": "(x-y)*12",
+    "screenY": "(x+y)*6",
+    "anchorConvention": "southern-footprint-corner"
+  },
+  "files": [
+    { "file": "arena-sand-24x12-v1.png", "pixelWidth": 24, "pixelHeight": 12, "anchorX": 12, "anchorY": 11, "logicalFootprint": [1, 1], "zoneRampUsed": { "name": "Harena", "colors": ["#745338", "#c99d62", "#e3c48d"] }, "drawLayer": 2 },
+    { "file": "podium-marble-24x12-v1.png", "pixelWidth": 24, "pixelHeight": 12, "anchorX": 12, "anchorY": 11, "logicalFootprint": [1, 1], "zoneRampUsed": { "name": "Podium and Pulvinar", "colors": ["#766b5d", "#d7c8aa", "#f0e4ca"] }, "drawLayer": 2 },
+    { "file": "travertine-arcade-24x12-v1.png", "pixelWidth": 24, "pixelHeight": 12, "anchorX": 12, "anchorY": 11, "logicalFootprint": [1, 1], "zoneRampUsed": { "name": "Ambulacra and Armamentarium", "colors": ["#59493a", "#b69a73", "#d7bd93"] }, "drawLayer": 2 },
+    { "file": "hypogeum-grating-24x12-v1.png", "pixelWidth": 24, "pixelHeight": 12, "anchorX": 12, "anchorY": 11, "logicalFootprint": [1, 1], "zoneRampUsed": { "name": "Hypogeum", "colors": ["#241f1c", "#4d4540", "#96806d", "#c19758"] }, "drawLayer": 2 }
+  ]
+}

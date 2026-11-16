@@ -1,0 +1,152 @@
+{
+  "id": "spqr-colosseum-v3",
+  "name": "The Colosseum",
+  "version": 3,
+  "tileSizePx": 12,
+  "coordinateSystem": "signed logical tile coordinates; rectangles are [x, y, width, height]",
+  "rooms": [
+    {
+      "id": "atrium",
+      "name": "Harena",
+      "rect": [-16, -8, 32, 16],
+      "role": "central sanded arena, spawn, gathering hub, and primary landmark",
+      "floorPalette": ["#b88a55", "#d2ad74", "#79583b"],
+      "wallPalette": ["#9b8062", "#c3a27b", "#4b3c30"],
+      "landmarks": ["sanded arena floor", "clear central gathering space", "major-axis gates"]
+    },
+    {
+      "id": "curia",
+      "name": "Podium",
+      "rect": [-16, 8, 32, 8],
+      "role": "south senatorial terrace for council and deliberation",
+      "floorPalette": ["#b9a98f", "#d7c8aa", "#766b5d"],
+      "wallPalette": ["#927f68", "#c7b397", "#443c34"],
+      "landmarks": ["senatorial marble seats", "oxblood cushions", "south terrace"]
+    },
+    {
+      "id": "basilica",
+      "name": "Pulvinar",
+      "rect": [-16, -32, 32, 8],
+      "role": "north imperial box for hearing and judgment on finished work",
+      "floorPalette": ["#c3ae88", "#e0cba4", "#7e694f"],
+      "wallPalette": ["#a18763", "#d0b184", "#4b3b2c"],
+      "landmarks": ["imperial seat", "marble balustrade", "north tribunal"]
+    },
+    {
+      "id": "tabularium",
+      "name": "Armamentarium",
+      "rect": [16, 4, 32, 12],
+      "role": "east-ring equipment inventory and audit store beside Porta Libitinensis",
+      "floorPalette": ["#8b7861", "#ad9879", "#574a3d"],
+      "wallPalette": ["#74614b", "#9e8666", "#352e28"],
+      "landmarks": ["equipment racks", "sealed inventory chests", "east gate service room"]
+    },
+    {
+      "id": "praetorium",
+      "name": "Hypogeum",
+      "rect": [-16, -16, 32, 8],
+      "role": "dark-grated inner lift band for command and agent dispatch",
+      "floorPalette": ["#706358", "#928071", "#443a34"],
+      "wallPalette": ["#615246", "#857163", "#2e2926"],
+      "landmarks": ["timber lift frames", "iron grating", "arena-edge trapdoors"]
+    },
+    {
+      "id": "west-garden",
+      "name": "Ambulacrum Occidentale",
+      "rect": [-48, -16, 32, 12],
+      "role": "shaded western outer arcade for rest and circulation",
+      "floorPalette": ["#9c8a6d", "#beaa87", "#625747"],
+      "wallPalette": ["#796951", "#aa9472", "#39332c"],
+      "landmarks": ["travertine arcade", "drinking fountain", "Porta Triumphalis approach"]
+    },
+    {
+      "id": "east-garden",
+      "name": "Ambulacrum Orientale",
+      "rect": [16, -16, 32, 12],
+      "role": "shaded eastern outer arcade for rest and circulation",
+      "floorPalette": ["#9c8a6d", "#beaa87", "#625747"],
+      "wallPalette": ["#796951", "#aa9472", "#39332c"],
+      "landmarks": ["travertine arcade", "drinking fountain", "Porta Libitinensis approach"]
+    }
+  ],
+  "corridors": [
+    { "id": "north-gate", "rect": [-16, -24, 32, 8], "connects": ["basilica", "praetorium"] },
+    { "id": "south-gallery", "rect": [-16, 16, 32, 8], "connects": ["curia", "south-cavea-cap"] },
+    { "id": "processional-entry", "rect": [-36, -24, 20, 8], "connects": ["north-gate", "west-garden"] },
+    { "id": "west-approach", "rect": [-48, -4, 24, 8], "connects": ["west-garden", "west-ambulacrum-lower", "atrium"] },
+    { "id": "east-approach", "rect": [24, -4, 24, 8], "connects": ["east-garden", "tabularium", "atrium"] },
+    { "id": "harena-west", "rect": [-24, -4, 8, 8], "connects": ["west-approach", "atrium"] },
+    { "id": "harena-east", "rect": [16, -4, 8, 8], "connects": ["atrium", "east-approach"] },
+    { "id": "south-entry", "rect": [-36, 16, 20, 8], "connects": ["south-gallery", "west-ambulacrum-lower"] },
+    { "id": "north-cavea-east", "rect": [16, -24, 20, 8], "connects": ["north-gate", "east-garden"] },
+    { "id": "west-ambulacrum-lower", "rect": [-48, 4, 32, 12], "connects": ["west-approach", "atrium", "curia", "south-entry"] },
+    { "id": "south-cavea-east", "rect": [16, 16, 20, 8], "connects": ["south-gallery", "tabularium"] },
+    { "id": "south-cavea-cap", "rect": [-16, 24, 32, 8], "connects": ["south-entry", "south-gallery", "south-cavea-east"] }
+  ],
+  "props": [
+    { "id": "court-plinth", "type": "statue-plinth", "rect": [-14, -6, 3, 3], "blocksMovement": true },
+    { "id": "curia-table", "type": "council-table", "rect": [-8, 12, 8, 2], "blocksMovement": true },
+    { "id": "basilica-table", "type": "assembly-table", "rect": [-12, -30, 8, 2], "blocksMovement": true },
+    { "id": "archive-shelves", "type": "scroll-shelves", "rect": [20, 10, 6, 2], "blocksMovement": true },
+    { "id": "praetorium-table", "type": "command-table", "rect": [-14, -14, 8, 2], "blocksMovement": true },
+    { "id": "clepsydra", "type": "clepsydra", "rect": [12, -14, 1, 1], "blocksMovement": true },
+    { "id": "west-fountain", "type": "fountain", "rect": [-44, -12, 2, 2], "blocksMovement": true },
+    { "id": "east-fountain", "type": "fountain", "rect": [40, -12, 2, 2], "blocksMovement": true },
+    { "id": "vesta-hearth", "type": "vesta-hearth", "rect": [10, 3, 3, 3], "blocksMovement": true },
+    { "id": "rostra", "type": "rostra", "rect": [8, -30, 3, 2], "blocksMovement": true },
+    { "id": "signa", "type": "signa", "rect": [8, -12, 3, 3], "blocksMovement": true },
+    { "id": "album", "type": "album", "rect": [-14, -11, 2, 2], "blocksMovement": true },
+    { "id": "miliarium-aureum", "type": "miliarium-aureum", "rect": [-14, 4, 2, 2], "blocksMovement": true },
+    { "id": "signaculum", "type": "signaculum", "rect": [-4, -11, 2, 1], "blocksMovement": true },
+    { "id": "capsae", "type": "capsae", "rect": [42, 10, 2, 2], "blocksMovement": true },
+    { "id": "urna", "type": "urna", "rect": [-14, 12, 2, 2], "blocksMovement": true },
+    { "id": "acta-diurna", "type": "acta-diurna", "rect": [-40, -12, 2, 2], "blocksMovement": true }
+  ],
+  "connections": [
+    ["basilica", "north-gate"],
+    ["processional-entry", "north-gate"],
+    ["north-gate", "north-cavea-east"],
+    ["processional-entry", "west-garden"],
+    ["north-gate", "praetorium"],
+    ["north-cavea-east", "east-garden"],
+    ["west-garden", "praetorium"],
+    ["praetorium", "east-garden"],
+    ["west-garden", "atrium"],
+    ["praetorium", "atrium"],
+    ["east-garden", "atrium"],
+    ["west-garden", "west-approach"],
+    ["west-approach", "harena-west"],
+    ["harena-west", "atrium"],
+    ["atrium", "harena-east"],
+    ["harena-east", "east-approach"],
+    ["east-approach", "east-garden"],
+    ["west-approach", "west-ambulacrum-lower"],
+    ["west-garden", "harena-west"],
+    ["harena-west", "west-ambulacrum-lower"],
+    ["west-ambulacrum-lower", "atrium"],
+    ["atrium", "tabularium"],
+    ["east-garden", "harena-east"],
+    ["harena-east", "tabularium"],
+    ["tabularium", "east-approach"],
+    ["west-ambulacrum-lower", "curia"],
+    ["atrium", "curia"],
+    ["curia", "tabularium"],
+    ["west-ambulacrum-lower", "south-entry"],
+    ["curia", "south-gallery"],
+    ["tabularium", "south-cavea-east"],
+    ["south-entry", "south-gallery"],
+    ["south-gallery", "south-cavea-east"],
+    ["south-gallery", "south-cavea-cap"]
+  ],
+  "navigation": {
+    "spawnRoom": "atrium",
+    "primaryLandmark": "sanded arena floor",
+    "approachRoutes": [
+      ["west-approach", "harena-west", "atrium"],
+      ["east-approach", "harena-east", "atrium"]
+    ],
+    "minimumClearCorridorTiles": 4,
+    "minimumClearDoorLandingTiles": 4,
+    "decorationsBlockMovement": false
+  }
+}
