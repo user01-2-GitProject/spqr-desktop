@@ -1,0 +1,12 @@
+.spqr-everyone-chat { display: grid; grid-template-rows: auto 1fr auto; height: 100%; min-height: 0; padding: .625rem; gap: .5rem; }
+.spqr-everyone-chat header { display: flex; justify-content: space-between; color: var(--ui-text-secondary); }
+.spqr-everyone-chat header strong { color: var(--dt-midground, var(--dt-ring)); font-family: var(--spqr-display); text-transform: uppercase; letter-spacing: .12em; }
+.spqr-everyone-log { display: flex; min-height: 0; overflow-y: auto; gap: .5rem; }
+.spqr-everyone-log > p { margin: auto; color: var(--ui-text-tertiary); }
+.spqr-everyone-log article { display: flex; flex: 1 0 12rem; min-width: 0; flex-direction: column; overflow-y: auto; border: 1px solid var(--dt-border); border-radius: .5rem; padding: .5rem; background: color-mix(in srgb, var(--dt-card) 72%, transparent); }
+.spqr-everyone-log article b { color: var(--dt-midground, var(--dt-ring)); }
+.spqr-everyone-log article span { white-space: pre-wrap; }
+.spqr-everyone-chat form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .5rem; }
+.spqr-everyone-chat textarea { resize: none; border: 1px solid var(--dt-border); border-radius: .5rem; padding: .5rem; background: var(--ui-bg-editor); color: var(--ui-text-primary); }
+.spqr-everyone-chat button { border-radius: .5rem; padding: 0 1rem; background: var(--dt-primary); color: var(--ui-text-primary); }
+.spqr-everyone-chat button:disabled { opacity: .5; }

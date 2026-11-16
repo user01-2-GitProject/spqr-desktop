@@ -31,7 +31,14 @@ export interface BridgeTask {
   terminal: boolean
   access?: string
   workspace?: string
+  /** Unix seconds, set when the daemon starts running the task. `null` while queued. */
+  started_at?: number | null
+  /** Unix seconds, set once the task finishes. `null` while queued or running. */
+  finished_at?: number | null
+  /** Seconds; the bridge fills it only after `finished_at`, so it is null while running. */
   duration_seconds?: number | null
+  /** The task's own deadline in seconds; present on the daemon's view. */
+  timeout_seconds?: number | null
   result_text?: string | null
   error?: string | null
   stderr_tail?: string | null

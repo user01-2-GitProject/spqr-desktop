@@ -1,34 +1,50 @@
 import './workflow.css'
 
-import { Button } from '@hermes/plugin-sdk'
 import { useStore } from '@nanostores/react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
-import type { RosterRow } from '../../hermes-bots/types'
 import type { BridgeApi } from '../bridge/types'
+import { BRIDGE_BOTS_EVENT, loadBridgeBots, type BridgeBot } from '../bridge/bots'
+import { roman } from '../bridge/roman'
 import {
+  addWorkflowPosition,
   assignWorkflowOccupant,
-  plugWorkflowVine,
+  createWorkflowVineId,
+  replaceWorkflowVine,
+  removeWorkflowPosition,
   type WorkflowOccupant,
   unplugWorkflowVine
 } from './layout'
-import { WorkflowBotCreator } from './WorkflowBotCreator'
 import { useWorkflowDiscovery } from './discovery'
 import { $workflowLayout, updateWorkflowLayout } from './store'
 
-const keyOf = (occupant: WorkflowOccupant) => `${occupant.slot}\0${occupant.agentId}`
+const keyOf = (occupant: WorkflowOccupant) => occupant.botId ? `bot\0${occupant.botId}` : `agent\0${occupant.slot}\0${occupant.agentId}`
+const roleOf = (positionId: string) => positionId === 'delegator' ? 'Legatus' : 'Adiutor'
 const parseKey = (value: string): WorkflowOccupant | null => {
-  const [slot, agentId] = value.split('\0')
+  const [kind, first, second] = value.split('\0')
 
-  return slot && agentId ? { slot, agentId } : null
+  if (kind === 'bot' && first) {
+    const bot = loadBridgeBots().find(item => item.id === first)
+    return bot ? { slot: bot.slot, agentId: bot.agentId, botId: bot.id } : null
+  }
+  return kind === 'agent' && first && second ? { slot: first, agentId: second } : null
 }
 
-export function WorkflowPane({ api = window.hermesDesktop?.spqrBridge }: { api?: BridgeApi } = {}) {
+export function WorkflowPane({ api = window.spqrDesktop?.bridge }: { api?: BridgeApi } = {}) {
   const layout = useStore($workflowLayout)
-  const [createOpen, setCreateOpen] = useState(false)
-  const [created, setCreated] = useState('')
   const discovery = useWorkflowDiscovery(api)
   const available = discovery.data?.occupants ?? []
+  const [bots, setBots] = useState<BridgeBot[]>(loadBridgeBots)
+
+  useEffect(() => {
+    const refresh = (event?: Event) => setBots((event as CustomEvent<BridgeBot[]> | undefined)?.detail ?? loadBridgeBots())
+    window.addEventListener(BRIDGE_BOTS_EVENT, refresh)
+    window.addEventListener('storage', refresh)
+    return () => {
+      window.removeEventListener(BRIDGE_BOTS_EVENT, refresh)
+      window.removeEventListener('storage', refresh)
+    }
+  }, [])
 
   const incoming = useMemo(() => {
     const byTarget = new Map<string, { id: string; source: string }>()
@@ -43,43 +59,61 @@ export function WorkflowPane({ api = window.hermesDesktop?.spqrBridge }: { api?:
 
     if (!source) {return existing ? unplugWorkflowVine(current, existing.id) : current}
 
-    return plugWorkflowVine(current, existing?.id ?? `vine-${target}`, source, target)
+    return replaceWorkflowVine(current, existing?.id ?? createWorkflowVineId(), source, target)
   })
-  const handleCreated = (bot: RosterRow) => {
-    setCreated(`${bot.title || bot.name} created; waiting for Bridge registration.`)
-    void discovery.refetch()
-  }
-
   return (
     <section aria-label="Workflow positions" className="spqr-workflow-pane" data-slot="spqr_workflow_pane">
       <header>
         <div><span>Workflow</span><strong>Positions &amp; grapevines</strong></div>
-        <Button onClick={() => setCreateOpen(true)} size="sm" variant="outline">Create custom bot</Button>
+        <button
+          aria-label="Add Adiutor"
+          className="spqr-workflow-add"
+          onClick={() => updateWorkflowLayout(addWorkflowPosition)}
+          title="Add Adiutor"
+          type="button"
+        >+</button>
       </header>
-      <p>Positions stay fixed. Agents and vines can be plugged, moved, or removed independently.</p>
+      <p>Move tiles in Bridge. Agents and vines can be plugged, moved, or removed here.</p>
       <div className="spqr-workflow-positions">
         {layout.positionOrder.map((positionId, index) => {
           const position = layout.positions[positionId]!
           const current = position.occupant ? keyOf(position.occupant) : ''
-          const known = position.occupant && !available.some(item => keyOf(item) === current)
+          const known = position.occupant && !available.some(item => keyOf(item) === current) && !bots.some(bot => bot.id === position.occupant?.botId)
           const vine = incoming.get(positionId)
+          const role = roleOf(positionId)
+          const accessibleRole = positionId === 'delegator' ? role : `${role} ${roman(index + 1)}`
 
           return (
             <article data-position-id={positionId} key={positionId}>
-              <div className="spqr-workflow-position-heading"><b>{index + 1}</b><strong>{position.label}</strong></div>
+              <div className="spqr-workflow-position-heading">
+                <b>{index + 1}</b>
+                <strong>{role}</strong>
+                {positionId !== 'delegator' && (
+                  <button
+                    aria-label={`Remove ${accessibleRole}`}
+                    className="spqr-workflow-remove"
+                    onClick={() => updateWorkflowLayout(currentLayout => removeWorkflowPosition(currentLayout, positionId))}
+                    title={`Remove ${accessibleRole}`}
+                    type="button"
+                  >×</button>
+                )}
+              </div>
               <label>
                 Occupant
-                <select aria-label={`${position.label} occupant`} onChange={event => assign(positionId, event.target.value)} value={current}>
+                <select aria-label={`${accessibleRole} occupant`} onChange={event => assign(positionId, event.target.value)} value={current}>
                   <option value="">Unassigned</option>
                   {known && <option value={current}>{position.occupant!.slot} · {position.occupant!.agentId} · offline</option>}
                   {available.map(item => <option key={keyOf(item)} value={keyOf(item)}>{item.slot} · {item.agentId}{item.enabled ? '' : ' · unavailable'}</option>)}
+                  {bots.map(bot => <option key={bot.id} value={keyOf({ slot: bot.slot, agentId: bot.agentId, botId: bot.id })}>{bot.name} · {bot.slot}/{bot.agentId} · SPQR bot</option>)}
                 </select>
               </label>
               <label>
                 Grapevine from
-                <select aria-label={`${position.label} grapevine source`} onChange={event => connect(positionId, event.target.value)} value={vine?.source ?? ''}>
+                <select aria-label={`${accessibleRole} grapevine source`} onChange={event => connect(positionId, event.target.value)} value={vine?.source ?? ''}>
                   <option value="">No vine</option>
-                  {layout.positionOrder.filter(id => id !== positionId).map(id => <option key={id} value={id}>{layout.positions[id]!.label}</option>)}
+                  {layout.positionOrder.filter(id => id !== positionId).map(id => <option key={id} value={id}>
+                    {id === 'delegator' ? roleOf(id) : `${roleOf(id)} ${roman(layout.positionOrder.indexOf(id) + 1)}`}
+                  </option>)}
                 </select>
               </label>
             </article>
@@ -90,8 +124,6 @@ export function WorkflowPane({ api = window.hermesDesktop?.spqrBridge }: { api?:
         <p className="spqr-workflow-created" role="status">Some providers are offline; healthy positions remain available.</p>
       )}
       {discovery.error && <p className="spqr-workflow-created" role="status">Bridge unavailable; saved positions remain intact.</p>}
-      {created && <p aria-live="polite" className="spqr-workflow-created">{created}</p>}
-      {createOpen && <WorkflowBotCreator onClose={() => setCreateOpen(false)} onCreated={handleCreated} />}
     </section>
   )
 }

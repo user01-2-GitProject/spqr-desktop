@@ -171,6 +171,44 @@
   font-size: 0.8rem;
   margin-bottom: 0.6rem;
 }
+.bridge-position-editor > header,
+.bridge-bots > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.bridge-position-editor > header p { margin: 0; }
+.bridge-signatures > div { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+.bridge-signatures article { display: flex; max-width: 24rem; flex-direction: column; align-items: flex-start; gap: 0.3rem; }
+.bridge-signatures article p,
+.bridge-emperor-line { margin: 0; color: var(--ui-text-tertiary); font-size: 0.78rem; }
+.bridge-dispatch-targets { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; margin: 0 0 0.75rem; padding: 0.6rem; border: 1px solid var(--ui-stroke-secondary); }
+.bridge-dispatch-targets label { display: flex; flex-direction: row; align-items: center; gap: 0.35rem; margin: 0; }
+.bridge-jobs[data-emperor-focus] { outline: 2px solid var(--ui-text-primary); outline-offset: 2px; }
+.bridge-jobs li[data-emperor-focus] { background: color-mix(in srgb, var(--ui-text-primary) 9%, transparent); }
+.bridge-position-editor article,
+.bridge-bots article {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--ui-stroke-secondary);
+}
+.bridge-position-editor article label { flex: 1; min-width: 0; margin: 0; }
+.bridge-position-editor article select,
+.bridge-bot-form select {
+  max-width: 100%;
+  color: inherit;
+  background: var(--ui-bg-editor);
+}
+.bridge-bot-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 0.5rem 0.75rem;
+  padding-top: 0.75rem;
+}
+.bridge-bot-form label { margin: 0; }
 .bridge-panel select {
   height: 2rem;
   border: 1px solid var(--ui-stroke-secondary);
@@ -240,20 +278,40 @@
 
 /* ── Caesar's square: the emperor's throne and the vineyard beneath ── */
 .throne {
+  flex: none;
   display: flex;
-  justify-content: center;
+  min-width: 0;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.throne-toolbar {
+  position: sticky;
+  left: 0;
+  z-index: 5;
+  padding-bottom: 0.5rem;
+}
+
+.throne-toolbar button {
+  border: 1px solid var(--dt-border);
+  border-radius: 6px;
+  padding: 0.25rem 0.6rem;
 }
 
 .throne-stage {
   position: relative;
-  display: flex;
-  width: 100%;
-  max-width: 56rem;
-  flex-direction: column;
-  align-items: center;
-  gap: 4.5rem;
-  padding: 0.5rem 0 1rem;
+  flex: 0 0 auto;
+  transform-origin: center;
   touch-action: none;
+}
+
+.throne-viewport {
+  display: grid;
+  width: 100%;
+  height: min(70vh, 44rem);
+  min-height: 20rem;
+  place-items: center;
+  overflow: hidden;
 }
 
 .throne-vines {
@@ -282,7 +340,26 @@
 }
 
 .throne-vine-hit:hover + .throne-vine-stem {
-  stroke: var(--dt-destructive);
+  stroke: #8a6a39;
+}
+
+.throne-vine[data-selected] .throne-vine-stem {
+  stroke: #e7cb72;
+  stroke-width: 5;
+}
+
+.throne-vine-cut {
+  cursor: pointer;
+  pointer-events: all;
+}
+
+.throne-vine-cut circle {
+  fill: var(--dt-destructive);
+}
+
+.throne-vine-cut text {
+  fill: white;
+  font: 700 14px sans-serif;
 }
 
 .throne-vine-leaf {
@@ -304,7 +381,9 @@
 
 /* The square itself: marble, a double gold frame, Tyrian purple and laurel. */
 .throne-square {
-  position: relative;
+  position: absolute;
+  top: 8px;
+  left: 270px;
   z-index: 2;
   display: flex;
   width: min(100%, 22rem);
@@ -398,6 +477,24 @@
   text-transform: none;
 }
 
+.throne-delegator {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  width: 10rem;
+  height: 6rem;
+  box-sizing: border-box;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.15rem;
+  padding: 0.4rem 0.75rem;
+  border: 1px solid color-mix(in srgb, #c9a23a 50%, transparent);
+  border-radius: 8px;
+  color: #f4eee4;
+  font-size: 0.75rem;
+}
+.throne-delegator > span:not(.throne-socket):not(.throne-output-port) { color: #e7cb72; }
+
 /* The throne's port: grab here and drag a vine down to a square. */
 .throne-port,
 .throne-socket {
@@ -405,6 +502,7 @@
   left: 50%;
   width: 1rem;
   height: 1rem;
+  box-sizing: border-box;
   border: 2px solid #e7cb72;
   border-radius: 999px;
   background: #4f8a33;
@@ -413,6 +511,23 @@
   transform: translateX(-50%);
   touch-action: none;
 }
+.throne-output-port {
+  position: absolute;
+  z-index: 3;
+  bottom: -0.5rem;
+  left: 50%;
+  width: 1rem;
+  height: 1rem;
+  box-sizing: border-box;
+  padding: 0;
+  border: 2px solid #e7cb72;
+  border-radius: 999px;
+  background: #4f8a33;
+  cursor: grab;
+  transform: translateX(-50%);
+  touch-action: none;
+}
+.throne-output-port:active { cursor: grabbing; }
 
 .throne-port {
   bottom: -0.55rem;
@@ -424,26 +539,41 @@
 }
 
 .throne-squares {
-  position: relative;
-  z-index: 2;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 1rem;
+  position: absolute;
+  inset: 0;
+  /* Above the emperor's card (z 2), so a tile dragged over it stays visible. */
+  z-index: 3;
+  pointer-events: none;
 }
 
 .throne-plot {
-  position: relative;
+  position: absolute;
+  pointer-events: auto;
   display: flex;
-  width: 8.5rem;
+  width: 10rem;
+  height: 6rem;
+  box-sizing: border-box;
   flex-direction: column;
   align-items: center;
   gap: 0.3rem;
   padding: 1rem 0.625rem 0.75rem;
-  border: 1px dashed var(--ui-stroke-secondary, var(--dt-border));
+  border: 1px solid var(--ui-stroke-secondary, var(--dt-border));
   border-radius: 10px;
   background: color-mix(in srgb, var(--dt-card) 80%, transparent);
   font-size: 0.8125rem;
+}
+
+.throne-plot[data-dragging],
+.throne-delegator[data-dragging] { z-index: 4; }
+
+.throne-delegator {
+  pointer-events: auto;
+}
+
+.throne-plot:focus-visible,
+.throne-delegator:focus-visible {
+  outline: 2px solid var(--dt-primary);
+  outline-offset: 2px;
 }
 
 .throne-plot[data-linked] {
@@ -456,7 +586,7 @@
 }
 
 .throne-socket {
-  top: -0.55rem;
+  top: -0.5rem;
   background: var(--dt-card);
   border-color: color-mix(in srgb, #e7cb72 60%, transparent);
   box-shadow: none;

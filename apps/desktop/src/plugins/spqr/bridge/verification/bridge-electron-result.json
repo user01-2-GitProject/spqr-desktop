@@ -1,10 +1,9 @@
 {
-  "sandbox": "/tmp/spqr-electron-bridge-YnrlX9",
+  "sandbox": "/tmp/spqr-electron-bridge-PyzSHS",
   "checks": [
-    "Real preload reaches native bridge IPC; slots: caesar, claude-code, codex, gemini, opencode",
-    "Sidebar opens /bridge; Brain codex lists its Body over a live spqr-v2 connection",
-    "Delegated codex -> omp read-only through the UI; job listed",
-    "Job reached succeeded; detail shows: \"pong-1792648155117\""
+    "Real preload reaches native bridge IPC; slots: caesar, claude-code, codex, gemini, iggy, opencode",
+    "Party, room team, Workflow, and Forum each show five unique agents through caesar",
+    "Visible panes: sessions, hermes-bots:pane, spqr:command, spqr:workflow, spqr:forum, spqr:bridge, spqr:everyone, spqr:chats, spqr:feynman, spqr:spqr:graph, workspace"
   ],
   "faults": []
 }

@@ -22,7 +22,7 @@ export function WorkflowMini({ label, taskId }: { label?: string; taskId: null |
   const points = new Map(positions.map((position, index) => [position.id, { x: step * index + step / 2, y: index === 0 ? 28 : 102 }]))
 
   return (
-    <button className="spqr-wf" data-slot="spqr_workflow" onClick={() => host.navigate('/bridge')} title="Open the workflow" type="button">
+    <button className="spqr-wf" data-slot="spqr_workflow" onClick={() => host.revealPane('spqr:workflow')} title="Open the workflow" type="button">
       <span className="spqr-wf-caption">{label ?? 'Current workflow'}</span>
       {positions.length ? (
         <svg aria-label="Workflow arrangement" role="img" viewBox={`0 0 ${W} ${H}`}>
