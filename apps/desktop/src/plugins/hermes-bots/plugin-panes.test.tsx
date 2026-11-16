@@ -2,12 +2,8 @@
  * Bot Mode's pane layout contract, asserted by running the real `register()`
  * against a recording plugin context:
  *
- *  - the Bots pane center-stacks into the sessions zone (a SESSIONS | BOTS tab
- *    strip), never splits below it, and carries the ENFORCED dock invariant so
- *    every boot re-homes a stacked install. No heal token, no user-placed
- *    exemption — the retired one-shot heal burned its token even when its
- *    guards skipped the move, so exactly the users who had dragged their panes
- *    stayed stacked forever;
+ *  - the Bots pane center-stacks with SPQR's bottom group chat, and carries the
+ *    ENFORCED dock invariant so every boot re-homes an older layout;
  *  - the Scheduled jobs (internally `routines`) pane only exists while a BOT
  *    CHAT owns the main workspace and the Bots pane is on screen. It is
  *    registered and unregistered through the contribution disposer, driven by
@@ -169,6 +165,21 @@ afterEach(() => {
 })
 
 describe('the Bots pane dock', () => {
+  it('shares the bottom group-chat tab strip', () => {
+    paneStores()
+
+    const harness = recordingContext()
+
+    plugin.register(harness.ctx)
+
+    expect(harness.find('pane')!.data).toMatchObject({
+      placement: 'main',
+      dock: { enforce: true, pane: 'spqr:everyone', pos: 'center' }
+    })
+
+    harness.dispose()
+  })
+
   it('renders its tab label from the live locale, not the register-time string', () => {
     paneStores()
 

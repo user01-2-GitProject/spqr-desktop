@@ -111,7 +111,7 @@ import {
   STARMAP_ROUTE
 } from '../routes'
 import { SECTIONS } from '../settings/constants'
-import { type SettingsSearchEntry, settingsSearchTargetQuery } from '../settings/settings-search'
+import { openSpqrSettingsQuery, type SettingsSearchEntry, settingsSearchTargetQuery } from '../settings/settings-search'
 import { useSettingsSearchCatalog } from '../settings/use-settings-search'
 
 import { usePaletteContributions } from './contrib'
@@ -756,7 +756,11 @@ function CommandPaletteBody({ onExited }: { onExited: () => void }) {
     }
   }, [pendingSeed])
 
-  const go = useCallback((path: string) => () => navigateToWorkspacePage(navigate, path), [navigate])
+  const go = useCallback((path: string) => () => {
+    const query = path.startsWith(`${SETTINGS_ROUTE}?`) ? path.slice(path.indexOf('?') + 1) : null
+    if (query && openSpqrSettingsQuery(query)) {return}
+    navigateToWorkspacePage(navigate, path)
+  }, [navigate])
 
   // Sessions: plain select = open beside what's already loaded (focus existing
   // tile/main, else a new tab — main only when it's a blank draft);

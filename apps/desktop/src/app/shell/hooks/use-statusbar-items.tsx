@@ -81,6 +81,7 @@ import { CRON_ROUTE, SETTINGS_ROUTE, WEBHOOKS_ROUTE } from '../../routes'
 import type { StatusbarItem } from '../statusbar-controls'
 
 const EMPTY_USAGE: UsageStats = { calls: 0, input: 0, output: 0, total: 0 }
+const SPQR_DESKTOP = window.hermesDesktop?.deepLinkSchemes?.includes('spqr') ?? false
 
 interface StatusbarItemsOptions {
   agentsOpen: boolean
@@ -725,7 +726,7 @@ export function useStatusbarItems({
       {
         actionId: 'view.showTerminal',
         className: `w-7 justify-center px-0${terminalShowing ? ' bg-accent/55 text-foreground' : ''}`,
-        hidden: !chatOpen,
+        hidden: SPQR_DESKTOP || !chatOpen,
         icon: <Terminal className="size-3.5" />,
         id: 'terminal',
         onSelect: () => toggleTerminalPane(),

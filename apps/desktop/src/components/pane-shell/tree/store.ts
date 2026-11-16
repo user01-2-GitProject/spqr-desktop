@@ -47,6 +47,7 @@ import {
 } from './model'
 import { isTreePaneParked } from './parked-panes'
 import { FLOATING_PLACEMENT } from './renderer/floating-rect'
+import { $spqrFloatingVisible, activateSpqrWindow } from './spqr-floating-state'
 import { tabStripVisibleForZone } from './renderer/strip-visibility'
 
 // v2: v1 trees were saved against placeholder panes with index-order zone
@@ -137,6 +138,13 @@ function toggledSet<T>(set: ReadonlySet<T>, item: T, present: boolean): Set<T> |
 }
 
 export function setTreePaneHidden(paneId: string, hidden: boolean) {
+  // A window the user hid stays hidden until the user shows it again
+  // (`setSpqrWindowHidden(id, false)`, which explicit doors call first). Boot
+  // routing, reactive bindings and soft reveals must not bring it back.
+  if (!hidden && $hiddenSpqrWindows.get().has(paneId)) {
+    return
+  }
+
   const next = toggledSet($hiddenTreePanes.get(), paneId, hidden)
 
   if (!next) {
@@ -205,6 +213,65 @@ export const $dismissedPanes = modeLayout.atom<ReadonlySet<string>>(
   () => new Set(),
   paneSetCodec
 )
+
+/**
+ * SPQR windows the USER hid (window title-bar Hide, Windows ▾). Unlike
+ * `$hiddenTreePanes` (in-memory, empty every launch) this survives restarts, so
+ * the app starts with exactly the windows the user left open — including none.
+ * Only explicit user doors clear an entry: `host.revealPane`, the ⌘K pane
+ * toggles, Windows ▾ show / Show all, and Reset layout. Settings windows keep
+ * their own record (`spqr:settings-windows-visible:v1`) and are not stored here.
+ */
+export const $hiddenSpqrWindows = modeLayout.atom<ReadonlySet<string>>(
+  LAYOUT_KEYS.hiddenWindows,
+  () => new Set(),
+  paneSetCodec
+)
+
+/** Settings windows keep their own visibility record
+ *  (`spqr:settings-windows-visible:v1`; the generic `spqr:settings` is closed at
+ *  every boot by design), so they never enter `$hiddenSpqrWindows`. */
+const ownsVisibilityRecord = (paneId: string) => paneId.startsWith('spqr:settings') || paneId === 'spqr:all-settings'
+
+/** Hide or show an SPQR window as a user decision that persists across launches. */
+export function setSpqrWindowHidden(paneId: string, hidden: boolean) {
+  if (!ownsVisibilityRecord(paneId)) {
+    const next = toggledSet($hiddenSpqrWindows.get(), paneId, hidden)
+
+    if (next) {
+      $hiddenSpqrWindows.set(next)
+    }
+  }
+
+  setTreePaneHidden(paneId, hidden)
+}
+
+/** Bring back every window the user hid (Windows ▾ → Show all / Reset layout). */
+export function showAllHiddenSpqrWindows() {
+  for (const paneId of [...$hiddenSpqrWindows.get()]) {
+    setSpqrWindowHidden(paneId, false)
+  }
+}
+
+/*
+ * Startup vs. the user. During launch the app reveals panes on its own (route
+ * restore fronts `workspace`, session restore, reactive bindings). Those must
+ * not undo a window the user hid, or SPQR could never start with windows
+ * hidden. Once the user has pressed a key or clicked since launch, a reveal is
+ * them asking to see the pane (opening a session, New Chat, ⌘G, ⌃`, a preset,
+ * the agent's focus tool), and it clears the remembered hide.
+ */
+let userActedSinceLaunch = false
+
+/** Record that the user has acted since launch. Exported for tests. */
+export function markUserActedSinceLaunch() {
+  userActedSinceLaunch = true
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('pointerdown', markUserActedSinceLaunch, { capture: true, once: true })
+  window.addEventListener('keydown', markUserActedSinceLaunch, { capture: true, once: true })
+}
 
 function setDismissed(paneId: string, dismissed: boolean) {
   const next = toggledSet($dismissedPanes.get(), paneId, dismissed)
@@ -418,6 +485,14 @@ export function setStripTabHidden(paneId: string, hidden: boolean): boolean {
 // Boot hydration: re-apply persisted hides through the same chrome-hidden set
 // the strips render from ($hiddenTreePanes starts empty every launch).
 $hiddenStripTabs.subscribe((hidden, previous) => {
+  for (const paneId of new Set([...hidden, ...(previous ?? [])])) {
+    setTreePaneHidden(paneId, hidden.has(paneId))
+  }
+})
+
+// Boot hydration for user-hidden SPQR windows, same pattern as the strip tabs
+// above: apply saved hides to the in-memory set before any window draws.
+$hiddenSpqrWindows.subscribe((hidden, previous) => {
   for (const paneId of new Set([...hidden, ...(previous ?? [])])) {
     setTreePaneHidden(paneId, hidden.has(paneId))
   }
@@ -1225,6 +1300,19 @@ export function treeSideOfPane(paneId: string): TreeSide | null {
  * open its side, unhide it, and bring it to the front of its group.
  */
 export function revealTreePane(paneId: string) {
+  // A reveal the user asked for beats a remembered hide; a startup reveal
+  // (before any user input) does not — see `userActedSinceLaunch`.
+  if (userActedSinceLaunch && $hiddenSpqrWindows.get().has(paneId)) {
+    setSpqrWindowHidden(paneId, false)
+  }
+
+  // Routing and session focus reveal `workspace` on their own at startup, so
+  // this is a soft raise. The explicit doors (titlebar buttons, the Windows
+  // menu) follow it with a full raiseSpqrWindow of their own.
+  if (window.hermesDesktop?.deepLinkSchemes?.includes('spqr')) {
+    activateSpqrWindow(paneId)
+  }
+
   // Reveal beats a Close: un-dismiss and let adoption put the pane back.
   if ($dismissedPanes.get().has(paneId)) {
     setDismissed(paneId, false)
@@ -1862,6 +1950,10 @@ export function activateTreePane(groupId: string, paneId: string) {
 
   if (tree) {
     commit(setActivePaneOp(tree, groupId, paneId))
+
+    if (window.hermesDesktop?.deepLinkSchemes?.includes('spqr')) {
+      activateSpqrWindow(paneId)
+    }
   }
 }
 
@@ -1994,7 +2086,9 @@ export function $paneVisible(paneId: string): ReadableAtom<boolean> {
   let cached = paneVisibleCache.get(paneId)
 
   if (!cached) {
-    cached = computed([$layoutTree, $dismissedPanes, $hiddenTreePanes], () => isPaneVisible(paneId))
+    cached = computed([$layoutTree, $dismissedPanes, $hiddenTreePanes, $spqrFloatingVisible], () =>
+      $spqrFloatingVisible.get().has(paneId) || isPaneVisible(paneId)
+    )
     paneVisibleCache.set(paneId, cached)
   }
 
@@ -2250,6 +2344,9 @@ export function resetLayoutTree() {
     setStripTabHidden(paneId, false)
   }
 
+  // …and so do windows the user hid.
+  showAllHiddenSpqrWindows()
+
   $layoutTree.set(defaultTrees[modeLayout.mode])
   markActivePreset(modeLayout.mode === 'simple' ? 'sidebar-left' : 'default')
   // Owners PRE-PLACE their panes into the fresh default (session tiles stack
@@ -2258,6 +2355,10 @@ export function resetLayoutTree() {
   resetHandlers.forEach(fn => fn())
   // Everything still missing (plugin panes) adopts by placement.
   adoptContributedPanes()
+
+  if (window.hermesDesktop?.deepLinkSchemes?.includes('spqr')) {
+    window.dispatchEvent(new Event('spqr:floating-reset'))
+  }
 
   // "Restore everything" includes collapsed SIDES: reopen every bound side
   // (through its store, so $sidebarOpen / the toggles stay truthful). Without

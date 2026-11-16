@@ -24,6 +24,7 @@ export interface SettingsPageProps {
   onClose: () => void
   onConfigSaved?: () => void
   onMainModelChanged?: (provider: string, model: string) => void
+  pinnedView?: SettingsView
 }
 
 export interface ProviderGroup {

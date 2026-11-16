@@ -132,6 +132,32 @@ describe('binding a tool panel on boot', () => {
   })
 })
 
+describe('SPQR floating keyboard activation', () => {
+  it('raises panes activated or revealed through tree commands', () => {
+    const desktop = window.hermesDesktop
+    window.hermesDesktop = { ...desktop, deepLinkSchemes: ['spqr'] } as Window['hermesDesktop']
+    const raised: string[] = []
+    const listen = (event: Event) => raised.push((event as CustomEvent<string>).detail)
+    // Tree activation and app-intent reveal are both SOFT raises: routing reveals
+    // `workspace` by itself at startup and must not bury an untouched overlay
+    // window. Only a pointer or a titlebar door raises fully.
+    const activated: string[] = []
+    const listenActivate = (event: Event) => activated.push((event as CustomEvent<string>).detail)
+    window.addEventListener('spqr:floating-raise', listen)
+    window.addEventListener('spqr:floating-activate', listenActivate)
+    stackTree({ active: 'terminal' })
+
+    activateTreePane('g-tools', 'logs')
+    revealTreePane('terminal')
+
+    expect(activated).toEqual(['logs', 'terminal'])
+    expect(raised).toEqual([])
+    window.removeEventListener('spqr:floating-raise', listen)
+    window.removeEventListener('spqr:floating-activate', listenActivate)
+    window.hermesDesktop = desktop
+  })
+})
+
 describe('toggling the terminal while it is stacked with logs', () => {
   it('closes and reopens on every press', () => {
     stackTree({ active: 'terminal' })

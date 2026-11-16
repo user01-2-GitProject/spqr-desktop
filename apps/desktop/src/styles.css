@@ -124,6 +124,18 @@
   src: url('./fonts/JetBrainsMono-Italic.woff2') format('woff2');
 }
 
+/* Cinzel — the SPQR display face (SIL OFL, licence beside the file). Bundled so
+   the launch wordmark is the real face on a cold, offline start instead of a
+   fallback serif; one variable file covers 400–900. Latin subset only, which is
+   all the wordmark and its inscription use. */
+@font-face {
+  font-family: 'Cinzel';
+  font-style: normal;
+  font-weight: 400 900;
+  font-display: block;
+  src: url('./fonts/Cinzel-Variable.woff2') format('woff2');
+}
+
 @theme inline {
   --color-background: var(--dt-background);
   --color-foreground: var(--dt-foreground);
@@ -293,6 +305,9 @@
     --z-onboarding: 1300;
     --z-onboarding-popover: 1310;
     --z-setup: 1400;
+    /* The SPQR launch splash owns the screen above every boot/setup surface,
+       but a crash screen must still be able to interrupt it. */
+    --z-splash: 1450;
     --z-crash: 1500;
     --ui-bg-chrome: color-mix(
       in srgb,

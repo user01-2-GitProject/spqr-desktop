@@ -108,6 +108,19 @@ describe('preview tiles keep a live page alive across Hide', () => {
 })
 
 describe('preview tiles stack, not split (#93610)', () => {
+  it('opens the first SPQR preview below the Files project tree', () => {
+    const desktop = window.hermesDesktop
+    window.hermesDesktop = { ...desktop, deepLinkSchemes: ['spqr'] } as Window['hermesDesktop']
+
+    try {
+      openPreview(fileTarget('/tmp/spqr.ts'))
+
+      expect(dockOf('preview-tile:file:/tmp/spqr.ts')).toMatchObject({ pane: 'files', pos: 'bottom' })
+    } finally {
+      window.hermesDesktop = desktop
+    }
+  })
+
   it('docks the first preview right and stacks the second as a center tab in the same zone', () => {
     openPreview(fileTarget('/tmp/a.ts'))
 

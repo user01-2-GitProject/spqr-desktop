@@ -210,13 +210,15 @@ function PreviewTabLead({ tabId }: { tabId: string }) {
 }
 
 const previewPaneId = (tabId: string) => `${PREVIEW_TILE_PREFIX}:${tabId}`
+const isSpqrDesktop = () => window.hermesDesktop?.deepLinkSchemes?.includes('spqr') ?? false
 
 /** The pane a NEW preview tile should stack into: another preview tile already
  *  in the tree, else — when several tabs arrive in one pass (a reload, or a
  *  session switch bringing its tabs back) — the FIRST of them, which itself
  *  gets no anchor and opens the zone. One shared head keeps the anchors
  *  acyclic; adoption places a pane after an anchor arriving with it (store.ts).
- *  `undefined` means this is the first preview — it opens its own zone. */
+ *  SPQR puts that first zone below Files; other products open it beside the
+ *  workspace. */
 function existingPreviewAnchor(tabId: string): string | undefined {
   const own = previewPaneId(tabId)
   const inTree = treePanesWithPrefix(`${PREVIEW_TILE_PREFIX}:`).find(id => id !== own)
@@ -227,7 +229,7 @@ function existingPreviewAnchor(tabId: string): string | undefined {
 
   const head = $dockedVisiblePreviewTabs.get()[0]
 
-  return head && head.id !== tabId ? previewPaneId(head.id) : undefined
+  return head && head.id !== tabId ? previewPaneId(head.id) : isSpqrDesktop() ? 'files' : undefined
 }
 
 /** Keep pane contributions mirroring `$previewTabs`, keep the store's selection
@@ -352,7 +354,11 @@ const watchPreviewTileMirror = paneMirror<{ id: string }>({
   // along). Every SUBSEQUENT preview stacks into that zone as a center tab:
   // without the anchor each opened file split a new zone off the right edge
   // (#93610), turning three file opens into three ever-narrower columns.
-  dir: tab => (existingPreviewAnchor(tab.id) ? 'center' : 'right'),
+  dir: tab => {
+    const anchor = existingPreviewAnchor(tab.id)
+
+    return anchor?.startsWith(`${PREVIEW_TILE_PREFIX}:`) ? 'center' : isSpqrDesktop() ? 'bottom' : 'right'
+  },
   anchor: tab => existingPreviewAnchor(tab.id),
   minWidth: '22rem',
   title: previewTitle,

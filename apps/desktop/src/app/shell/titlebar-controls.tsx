@@ -150,6 +150,7 @@ export function TitlebarControls({ leftTools = [], tools = [], onOpenSettings }:
   // One filter for every cluster: a tool's own `hidden`, then the mode's tier.
   const shown = shownInMode(interfaceMode)
   const visibleTool = (tool: TitlebarTool) => !tool.hidden && shown(tool)
+  const spqr = window.hermesDesktop?.deepLinkSchemes?.includes('spqr') ?? false
 
   // `titleBar.*` slot content is mount-scoped — a page's <Contribute> registers
   // only while that surface is up — so a non-empty area means a page is
@@ -308,12 +309,12 @@ export function TitlebarControls({ leftTools = [], tools = [], onOpenSettings }:
   }
 
   const visibleLeftTools = (
-    appActionsSide === 'left' ? [sidebarTool, ...systemTools, ...leftTools] : [sidebarTool, ...leftTools]
+    appActionsSide === 'left' ? [...(spqr ? [] : [sidebarTool]), ...systemTools, ...leftTools] : [...(spqr ? [] : [sidebarTool]), ...leftTools]
   ).filter(visibleTool)
 
   const visibleSystemTools = appActionsSide === 'right' ? systemTools.filter(visibleTool) : []
   const visiblePaneTools = tools.filter(visibleTool)
-  const visibleRightFixedTools = [flipTool, rightSidebarTool].filter(visibleTool)
+  const visibleRightFixedTools = spqr ? [] : [flipTool, rightSidebarTool].filter(visibleTool)
 
   return (
     <>

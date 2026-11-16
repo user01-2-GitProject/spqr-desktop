@@ -98,7 +98,7 @@ const SUBPAGE_VIEWS: Partial<Record<SettingsViewId, ComponentType<{ subpage?: st
   notifications: NotificationsSettings
 }
 
-export function SettingsView({ onClose, onConfigSaved, onMainModelChanged }: SettingsPageProps) {
+export function SettingsView({ onClose, onConfigSaved, onMainModelChanged, pinnedView }: SettingsPageProps) {
   const scopeProfile = useStore($settingsScopeProfile)
   const activeConnectionId = useStore($activeConnectionId)
   const { t } = useI18n()
@@ -117,7 +117,8 @@ export function SettingsView({ onClose, onConfigSaved, onMainModelChanged }: Set
     }
   }, [navigate, search])
 
-  const [activeView] = useRouteEnumParam('tab', SETTINGS_VIEWS, 'config:model' as SettingsViewId)
+  const [routedView] = useRouteEnumParam('tab', SETTINGS_VIEWS, 'config:model' as SettingsViewId)
+  const activeView = pinnedView ?? routedView
 
   useEffect(() => recordFeatureUse(settingsArea(activeView)), [activeView])
   const params = new URLSearchParams(search)
@@ -204,6 +205,7 @@ export function SettingsView({ onClose, onConfigSaved, onMainModelChanged }: Set
   const plugins = usePluginSettingsRoute(activeView === 'plugins')
 
   const importInputRef = useRef<HTMLInputElement | null>(null)
+  const settingsRootRef = useRef<HTMLDivElement | null>(null)
 
   const exportConfig = async () => {
     try {
@@ -457,7 +459,11 @@ export function SettingsView({ onClose, onConfigSaved, onMainModelChanged }: Set
   // reflex as the chat surface's type-to-focus, pointed at search instead.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if ($commandPaletteOpen.get() || isEditableTarget(event.target)) {
+      if (
+        $commandPaletteOpen.get() ||
+        isEditableTarget(event.target) ||
+        (pinnedView && (!event.target || !settingsRootRef.current?.contains(event.target as Node)))
+      ) {
         return
       }
 
@@ -474,7 +480,7 @@ export function SettingsView({ onClose, onConfigSaved, onMainModelChanged }: Set
     window.addEventListener('keydown', onKeyDown)
 
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [])
+  }, [pinnedView])
 
   // Fake search pill riding the card's top edge, dead-center and half off it.
   // Clicking (or just typing) opens the ⌘K palette scoped to settings; while
@@ -574,22 +580,58 @@ export function SettingsView({ onClose, onConfigSaved, onMainModelChanged }: Set
     <SessionsSettings subpage={subpage} />
   )
 
-  return (
-    <OverlayView closeLabel={t.settings.closeSettings} edgeBadge={searchPill} onClose={onClose}>
-      <OverlaySplitLayout>
-        <OverlayNav footer={navFooter} groups={navGroups} />
+  const activeWindowId = `spqr:settings-${activeView.replaceAll(':', '-')}`
+  const navigation = pinnedView ? (activeGroup ? [activeGroup] : []) : navGroups
+  const footer = !pinnedView || pinnedView === 'config:model' || pinnedView === 'config:advanced' ? navFooter : undefined
+  const splitView = (
+    <OverlaySplitLayout>
+      <OverlayNav footer={footer} groups={navigation} />
 
-        <OverlayMain className="px-0 pb-0">
-          <SettingsBreadcrumbContext.Provider value>
-            {activeGroup && <SettingsSubpageHeader child={activeChild} group={activeGroup} />}
+      <OverlayMain className="px-0 pb-0">
+        <SettingsBreadcrumbContext.Provider value>
+          <div className="flex min-h-0 flex-1 flex-col">
+            {activeGroup && <div className="flex items-center gap-2">
+              <div className="min-w-0 flex-1"><SettingsSubpageHeader child={activeChild} group={activeGroup} /></div>
+              {!pinnedView && window.hermesDesktop?.deepLinkSchemes?.includes('spqr') && (
+                <button
+                  className="mr-3 shrink-0 rounded border border-(--ui-stroke-secondary) px-2 py-1 text-xs"
+                  onClick={() => window.dispatchEvent(new CustomEvent('spqr:settings-window-show', { detail: activeWindowId }))}
+                  type="button"
+                >
+                  Open in its own window
+                </button>
+              )}
+            </div>}
             {needsSubpageRedirect ? (
               <Navigate replace to={{ hash, pathname, search: `?${subpageSearch}` }} />
             ) : (
               activeSettingsContent
             )}
-          </SettingsBreadcrumbContext.Provider>
-        </OverlayMain>
-      </OverlaySplitLayout>
+          </div>
+        </SettingsBreadcrumbContext.Provider>
+      </OverlayMain>
+    </OverlaySplitLayout>
+  )
+
+  if (pinnedView) {
+    return (
+      <div
+        className="flex h-full min-h-0 flex-col"
+        onPointerDown={event => {
+          if (!(event.target as Element).closest('button, input, select, textarea, [tabindex]')) {event.currentTarget.focus()}
+        }}
+        ref={settingsRootRef}
+        tabIndex={-1}
+      >
+        <div className="flex justify-center p-2">{searchPill}</div>
+        <div className="min-h-0 flex-1">{splitView}</div>
+      </div>
+    )
+  }
+
+  return (
+    <OverlayView closeLabel={t.settings.closeSettings} edgeBadge={searchPill} onClose={onClose}>
+      {splitView}
     </OverlayView>
   )
 }

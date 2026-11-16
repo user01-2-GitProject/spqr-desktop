@@ -25,6 +25,9 @@ import { NotificationStack } from '@/components/notifications'
 import { DesktopOnboardingOverlay } from '@/components/onboarding'
 import { firstRunIntro } from '@/components/onboarding/first-run/kickoff'
 import { OnboardingEnd } from '@/components/onboarding/onboarding-end'
+import { SpqrLaunchSplash } from '@/components/spqr-launch-splash'
+import { SpqrOnboarding } from '@/plugins/spqr/onboarding/SpqrOnboarding'
+import { isSpqrProduct } from '@/store/spqr-launch-splash'
 import { $newSessionTabAction, registerPaneCloser } from '@/components/pane-shell/tree/store'
 import {
   $workspaceMode,
@@ -306,6 +309,7 @@ export function ContribWiring({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient()
   const location = useLocation()
   const navigate = useNavigate()
+  const spqrProduct = isSpqrProduct()
 
   const busyRef = useRef(false)
   const creatingSessionRef = useRef(false)
@@ -1286,8 +1290,8 @@ export function ContribWiring({ children }: { children: ReactNode }) {
 
       {/* The full real overlay set (mirrors DesktopController's `overlays`). */}
       <RemoteDisplayBanner />
-      {!isAuxiliaryWindow() && <DesktopInstallOverlay />}
-      {!isAuxiliaryWindow() && (
+      {!isAuxiliaryWindow() && !spqrProduct && <DesktopInstallOverlay />}
+      {!isAuxiliaryWindow() && !spqrProduct && (
         <DesktopOnboardingOverlay
           enabled={gatewayState === 'open'}
           onCompleted={() => {
@@ -1299,8 +1303,8 @@ export function ContribWiring({ children }: { children: ReactNode }) {
           requestGateway={requestGateway}
         />
       )}
-      {!isAuxiliaryWindow() && <OnboardingEnd />}
-      {!isAuxiliaryWindow() && (
+      {!isAuxiliaryWindow() && !spqrProduct && <OnboardingEnd />}
+      {!isAuxiliaryWindow() && !spqrProduct && (
         <SharedMetricsConsentDialog
           enabled={gatewayState === 'open'}
           profile={activeGatewayProfile}
@@ -1310,7 +1314,7 @@ export function ContribWiring({ children }: { children: ReactNode }) {
       {/* One host for every free-tier sign-in entry point (Settings › Billing,
           the statusbar chip, the first-launch intro). It owns the flow; the
           entry points only record the intent. */}
-      {!isAuxiliaryWindow() && <FreeTierSignInDialog onSelectModel={selectModel} />}
+      {!isAuxiliaryWindow() && !spqrProduct && <FreeTierSignInDialog onSelectModel={selectModel} />}
       <ModelPickerOverlay
         gateway={gateway || undefined}
         onSelect={selectModel}
@@ -1326,8 +1330,10 @@ export function ContribWiring({ children }: { children: ReactNode }) {
         profile={activeGatewayProfile}
       />
       <UpdatesOverlay />
-      <GatewayConnectingOverlay />
-      <BootFailureOverlay />
+      {!spqrProduct && <GatewayConnectingOverlay />}
+      <SpqrLaunchSplash />
+      <SpqrOnboarding />
+      {!spqrProduct && <BootFailureOverlay />}
       <UpdateHoldOverlay />
       <CommandPalette />
       <PluginInstallModal />
