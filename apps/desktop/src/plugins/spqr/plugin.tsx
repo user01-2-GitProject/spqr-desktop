@@ -17,7 +17,7 @@ import {
   DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu'
 import { raiseSpqrWindow } from '@/components/pane-shell/tree/spqr-floating-state'
-import { setSpqrWindowHidden, setTreePaneHidden } from '@/components/pane-shell/tree/store'
+import { setSpqrWindowHidden, setTreePaneHidden, showAllHiddenSpqrWindows } from '@/components/pane-shell/tree/store'
 import { SettingsView } from '@/app/settings'
 import { runtimeTranslations } from '@/i18n'
 import { isSpqrProduct } from '@/store/spqr-launch-splash'
@@ -97,6 +97,32 @@ function WindowMenu({ label, paneId }: { label: string; paneId: string }) {
 }
 
 
+
+/** Every window door in the header, in order. Settings opens over the others,
+ *  so Show all leaves it to its own door. */
+const SHOW_ALL_PANE_IDS = [
+  'workspace', 'sessions', 'spqr:command', 'spqr:forum', 'spqr:bridge', 'spqr:workflow',
+  'spqr:everyone', 'spqr:chats', 'spqr:feynman', 'spqr:spqr:graph', 'hermes-bots:pane'
+] as const
+
+/** One click brings every SPQR window back and clears the remembered hides. */
+function ShowAllButton() {
+  return (
+    <button
+      className="rounded px-2 py-0.5 text-[0.75rem] text-(--ui-text-secondary) hover:bg-(--ui-bg-tertiary) hover:text-(--ui-text-primary) [-webkit-app-region:no-drag]"
+      onClick={() => {
+        showAllHiddenSpqrWindows()
+        SHOW_ALL_PANE_IDS.forEach(id => {
+          host.revealPane(id)
+          setTreePaneHidden(id, false)
+        })
+      }}
+      type="button"
+    >
+      Show all
+    </button>
+  )
+}
 
 const plugin: HermesPlugin = {
   id: 'spqr',
@@ -200,6 +226,12 @@ const plugin: HermesPlugin = {
       area: TITLEBAR_AREAS.left,
       order: 20.8,
       render: () => <WindowMenu label="Settings" paneId="spqr:settings" />
+    })
+    ctx.register({
+      id: 'show-all-button',
+      area: TITLEBAR_AREAS.left,
+      order: 20.9,
+      render: () => <ShowAllButton />
     })
 
     // The Bridge console (Imperator, Body, tasks and jobs) as its own window.

@@ -148,6 +148,16 @@ describe('SPQR functional navigation', () => {
     }
   })
 
+  it('Show all brings every window back from the header', () => {
+    const contribution = registerPlugin().find(item => item.id === 'show-all-button')
+
+    render(contribution?.render?.())
+    fireEvent.click(screen.getByRole('button', { name: 'Show all' }))
+    expect(hostMocks.revealPane).toHaveBeenCalledWith('spqr:command')
+    expect(hostMocks.revealPane).toHaveBeenCalledWith('spqr:spqr:graph')
+    expect(hostMocks.revealPane).not.toHaveBeenCalledWith('spqr:settings')
+  })
+
   it('does not register a Windows dropdown menu (all tiles are individual buttons)', () => {
     expect(registerPlugin().find(item => item.id === 'windows-menu')).toBeUndefined()
   })
@@ -167,7 +177,8 @@ describe('SPQR functional navigation', () => {
       'chat-button',
       'library-button',
       'feynman-button',
-      'settings-button'
+      'settings-button',
+      'show-all-button'
     ])
     // None of them may be a dropdown/menu contribution
     const menus = contributions.filter(item => item.id === 'windows-menu')
