@@ -4,6 +4,55 @@ import type { DesktopProfileRoute } from './desktop-profile'
 import type { HudModifierApi, HudModifierStatus } from './hud-modifier-types'
 import { customWindowControlsEnabled } from './window-controls'
 
+const sharedMemory = {
+  list: () => ipcRenderer.invoke('spqr:memory:list'),
+  save: (input: unknown) => ipcRenderer.invoke('spqr:memory:save', input),
+  delete: (input: unknown) => ipcRenderer.invoke('spqr:memory:delete', input)
+}
+
+const spqrBridge = {
+  status: () => ipcRenderer.invoke('spqr:bridge:status'),
+  setDaemonEnabled: (enabled: boolean) => ipcRenderer.invoke('spqr:bridge:set-enabled', { enabled }),
+  agents: (slot: string) => ipcRenderer.invoke('spqr:bridge:agents', { slot }),
+  forumRoomTeams: () => ipcRenderer.invoke('spqr:bridge:forum-teams'),
+  setForumRoomTeamMember: (roomId: string, member: unknown, allowed: boolean) => ipcRenderer.invoke('spqr:bridge:set-forum-team-member', { room_id: roomId, member, allowed }),
+  start: (input: unknown) => ipcRenderer.invoke('spqr:bridge:start', input),
+  startForumTask: (input: unknown) => ipcRenderer.invoke('spqr:bridge:start-forum-task', input),
+  get: (input: unknown) => ipcRenderer.invoke('spqr:bridge:get', input),
+  cancel: (input: unknown) => ipcRenderer.invoke('spqr:bridge:cancel', input),
+  jobs: () => ipcRenderer.invoke('spqr:bridge:jobs')
+}
+
+// SPQR first-launch setup and the read-only Library of Alexandria folder.
+const spqrSetup = {
+  status: () => ipcRenderer.invoke('spqr:setup:status'),
+  chooseFolder: (kind: 'bridge' | 'library') => ipcRenderer.invoke('spqr:setup:choose-folder', { kind }),
+  setBridgeRepo: (path: string) => ipcRenderer.invoke('spqr:setup:set-bridge-repo', { path }),
+  installBridge: () => ipcRenderer.invoke('spqr:setup:install-bridge'),
+  createBridgeConfig: () => ipcRenderer.invoke('spqr:setup:create-bridge-config'),
+  installService: () => ipcRenderer.invoke('spqr:setup:install-service'),
+  startService: () => ipcRenderer.invoke('spqr:setup:start-service'),
+  connectSlot: (input: { name: string; agents: string[] }) => ipcRenderer.invoke('spqr:setup:connect-slot', input),
+  setLibraryPath: (path: string) => ipcRenderer.invoke('spqr:setup:set-library-path', { path }),
+  complete: () => ipcRenderer.invoke('spqr:setup:complete'),
+  reset: () => ipcRenderer.invoke('spqr:setup:reset')
+}
+
+const spqrLibrary = {
+  list: () => ipcRenderer.invoke('spqr:library:list')
+}
+
+// Which product this artifact is. Resolved here, from the same synchronous
+// answer the renderer would read off `hermesDesktop`, so the identity travels
+// with the boundary that is published FIRST: a later Hermes-only setup failure
+// cannot leave the renderer guessing whether it is SPQR.
+const deepLinkSchemes = ipcRenderer.sendSync('hermes:deep-link-schemes') as string[]
+const spqrIdentity: 'hermes' | 'spqr' = Array.isArray(deepLinkSchemes) && deepLinkSchemes.includes('spqr') ? 'spqr' : 'hermes'
+
+// SPQR's local capabilities are published before the inherited desktop setup,
+// so a later Hermes-only initialization failure cannot take this boundary with it.
+contextBridge.exposeInMainWorld('spqrDesktop', { bridge: spqrBridge, identity: spqrIdentity, library: spqrLibrary, memory: sharedMemory, setup: spqrSetup })
+
 // Which translucency the OS can back. Asked synchronously because the renderer
 // needs it before its first paint, and answered by main because deciding it
 // needs `os.release()` — a sandboxed preload may only require electron, events,
@@ -26,24 +75,10 @@ const localSkin = ipcRenderer.sendSync('hermes:skin:local')
 import { unwrapExpectedNotFound } from './api-expected-404'
 
 contextBridge.exposeInMainWorld('hermesDesktop', {
-  deepLinkSchemes: ipcRenderer.sendSync('hermes:deep-link-schemes'),
-  sharedMemory: {
-    list: () => ipcRenderer.invoke('spqr:memory:list'),
-    save: input => ipcRenderer.invoke('spqr:memory:save', input),
-    delete: input => ipcRenderer.invoke('spqr:memory:delete', input)
-  },
-  spqrBridge: {
-    status: () => ipcRenderer.invoke('spqr:bridge:status'),
-    setDaemonEnabled: enabled => ipcRenderer.invoke('spqr:bridge:set-enabled', { enabled }),
-    agents: slot => ipcRenderer.invoke('spqr:bridge:agents', { slot }),
-    forumRoomTeams: () => ipcRenderer.invoke('spqr:bridge:forum-teams'),
-    setForumRoomTeamMember: (roomId, member, allowed) => ipcRenderer.invoke('spqr:bridge:set-forum-team-member', { room_id: roomId, member, allowed }),
-    start: input => ipcRenderer.invoke('spqr:bridge:start', input),
-    startForumTask: input => ipcRenderer.invoke('spqr:bridge:start-forum-task', input),
-    get: input => ipcRenderer.invoke('spqr:bridge:get', input),
-    cancel: input => ipcRenderer.invoke('spqr:bridge:cancel', input),
-    jobs: () => ipcRenderer.invoke('spqr:bridge:jobs')
-  },
+  deepLinkSchemes,
+  // Compatibility for older renderer bundles; SPQR code uses window.spqrDesktop.
+  sharedMemory,
+  spqrBridge,
   glassSupported: translucencySupport?.glass === true,
   translucencySupported: translucencySupport?.translucency === true,
   // Launch-flag fact: the app was started with --local, so the renderer may
@@ -579,6 +614,7 @@ contextBridge.exposeInMainWorld('hermesDesktop', {
   probePluginRepo: payload => ipcRenderer.invoke('hermes:plugin:probe', payload),
   installDesktopPlugin: payload => ipcRenderer.invoke('hermes:plugin:installDesktop', payload),
   removeDesktopPlugin: payload => ipcRenderer.invoke('hermes:plugin:removeDesktop', payload),
+  isWindowVisible: () => ipcRenderer.sendSync('hermes:window-visible') === true,
   onWindowStateChanged: callback => {
     const listener = (_event, payload) => callback(payload)
     ipcRenderer.on('hermes:window-state-changed', listener)

@@ -15,6 +15,7 @@ import type { WindowSizeMode } from '../electron/window-size-types'
 import type { WakeIndicatorState } from './lib/wake-indicator'
 import type { BridgeApi } from './plugins/spqr/bridge/types'
 import type { MemoryApi } from './plugins/spqr/memory/types'
+import type { LibraryApi, SetupApi } from './plugins/spqr/setup-api'
 import type {
   PetOverlayBounds,
   PetOverlayControl,
@@ -34,10 +35,22 @@ export type DesktopMachineProfile = MachineProfile
 
 declare global {
   interface Window {
+    spqrDesktop?: {
+      bridge: BridgeApi
+      /** This artifact's product identity, known before Hermes' own setup runs. */
+      identity: 'hermes' | 'spqr'
+      /** Read-only Library of Alexandria folder chosen in SPQR setup. */
+      library?: LibraryApi
+      memory: MemoryApi
+      /** First-launch setup (Bridge install/start/connect, Library folder). */
+      setup?: SetupApi
+    }
     hermesDesktop: {
       /** App protocol schemes accepted for in-app activation/open targets. */
       deepLinkSchemes: string[]
+      /** @deprecated Use window.spqrDesktop.memory. */
       sharedMemory?: MemoryApi
+      /** @deprecated Use window.spqrDesktop.bridge. */
       spqrBridge?: BridgeApi
       // Resolve a backend connection. Omit `profile` (or pass the primary) for
       // the window's backend; pass a named profile to dial/reuse that profile's
@@ -614,6 +627,7 @@ declare global {
       /** Delete a STANDALONE desktop plugin folder (`<desktop-plugins root>/<name>`);
        *  Electron re-checks containment and refuses unified-package halves. */
       removeDesktopPlugin?: (payload: { name: string }) => Promise<{ ok: boolean; path?: string; error?: string }>
+      isWindowVisible?: () => boolean
       onWindowStateChanged?: (callback: (payload: HermesWindowState) => void) => () => void
       onFocusSession?: (callback: (sessionId: string) => void) => () => void
       onNotificationAction?: (callback: (payload: { actionId: string; sessionId?: string }) => void) => () => void
