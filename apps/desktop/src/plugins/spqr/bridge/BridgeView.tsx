@@ -5,7 +5,7 @@ import { useStore } from '@nanostores/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { EMPERORS, loadEmperor, personaFor, saveEmperor, type EmperorOption } from './emperors'
-import { buildEmperorContext } from './emperor-prompt'
+import { buildEmperorTaskContext } from './emperor-prompt'
 import { useBridgeText } from './i18n'
 import { addWorkflowPosition, assignWorkflowOccupant, createWorkflowVineId, rememberWorkflowTaskLayout, moveWorkflowPosition, removeWorkflowPosition, replaceWorkflowVine, tidyWorkflowPositions, unplugWorkflowVine } from '../workflow/layout'
 import { $workflowLayout, updateWorkflowLayout } from '../workflow/store'
@@ -161,7 +161,7 @@ export function BridgeView({ api = window.spqrDesktop?.bridge }: { api?: BridgeA
   const delegate = async (rootId: string) => {
     const jobsByTask = new Map<string, StoredJob>()
     const run = runDelegation(layout, rootId, task.trim(), {
-      emperorContext: buildEmperorContext(emperor),
+      emperorContext: buildEmperorTaskContext(emperor),
       extraFor: node => (node.occupant.botId ? bots.find(item => item.id === node.occupant.botId)?.notes : undefined) || undefined,
       start: async ({ occupant, task: text, context, combines }) => {
         const started = await startSpqrTask(api!, {

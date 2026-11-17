@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
+import { buildEmperorTaskContext, TASK_FIRST_RULE } from '../bridge/emperor-prompt'
+import { EMPERORS, personaFor } from '../bridge/emperors'
+
 import { delegationContext, delegationSteps, delegationTree, runDelegation, type DelegationRuntime } from './delegation'
 import { assignWorkflowOccupant, createWorkflowLayout, plugWorkflowVine, type WorkflowLayout } from './layout'
 
@@ -72,6 +75,16 @@ describe('what each position is told', () => {
     expect(delegationContext({ node: tree, reports: [], emperorContext: 'You are Augustus.' })).toContain('You are Augustus.')
     expect(delegationContext({ node: tree.children[0]!, reports: [], emperorContext: 'You are Augustus.' })).not.toContain('Augustus')
   })
+
+  it('ends the Imperator context on the task, not the persona', () => {
+    const tree = delegationTree(layout(), 'delegator')!
+    const report = { label: 'II', agentId: 'omp-local', ok: true, text: '12' }
+    const imperator = delegationContext({ node: tree, reports: [report], emperorContext: 'You are Augustus.' })
+
+    expect(imperator.trimEnd().endsWith(TASK_FIRST_RULE)).toBe(true)
+    expect(delegationContext({ node: tree.children[0]!, reports: [], emperorContext: 'You are Augustus.' })).not.toContain(TASK_FIRST_RULE)
+    expect(delegationContext({ node: tree, reports: [] })).not.toContain(TASK_FIRST_RULE)
+  })
 })
 
 describe('running a delegation', () => {
@@ -87,7 +100,23 @@ describe('running a delegation', () => {
     expect(result.steps.every(step => step.state === 'succeeded')).toBe(true)
   })
 
-  it('a failed worker is reported upward and the Imperator still answers', async () => {
+  it('with the real emperor persona, only the Imperator gets it, without the choice menu, ending on the task', async () => {
+    const { runtime, started } = fakeRuntime()
+    const augustus = EMPERORS.find(emperor => emperor.id === 'augustus')!
+
+    await runDelegation(layout(), 'delegator', 'List the files', { ...runtime, emperorContext: buildEmperorTaskContext(augustus) })
+
+    const imperator = started.find(item => item.agentId === 'puq')!.context
+    const workers = started.filter(item => item.agentId !== 'puq')
+
+    for (const option of personaFor('augustus')!.signatureOptions) {expect(imperator).not.toContain(option.offer)}
+    expect(imperator).not.toContain('Whenever you give the user a choice')
+    expect(imperator).toContain('Speak as Augustus')
+    expect(imperator.trimEnd().endsWith(TASK_FIRST_RULE)).toBe(true)
+    workers.forEach(worker => expect(worker.context).not.toContain('Augustus'))
+  })
+
+    it('a failed worker is reported upward and the Imperator still answers', async () => {
     const { runtime, started } = fakeRuntime({ codex: { ok: false, text: 'usage limit' } })
 
     const result = await runDelegation(layout(), 'delegator', 'Count the rooms', runtime)

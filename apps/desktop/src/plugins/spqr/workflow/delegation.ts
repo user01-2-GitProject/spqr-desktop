@@ -11,6 +11,8 @@
  */
 import { atom } from 'nanostores'
 
+import { TASK_FIRST_RULE } from '../bridge/emperor-prompt'
+
 import type { WorkflowLayout, WorkflowOccupant } from './layout'
 
 export const DELEGATOR_ID = 'delegator'
@@ -119,6 +121,10 @@ export function delegationContext(input: {
   }
 
   if (input.extra) {parts.push(input.extra)}
+
+  // The Bridge appends this context after the task, so a persona would be the
+  // last thing the model reads; end on the task instead.
+  if (node.positionId === DELEGATOR_ID && input.emperorContext) {parts.push(TASK_FIRST_RULE)}
 
   return parts.join('\n\n')
 }

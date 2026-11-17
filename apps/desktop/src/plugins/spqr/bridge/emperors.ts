@@ -2,7 +2,8 @@
  * Emperors who can sit on the Bridge's throne. The choice changes how the
  * Brain speaks to you: `voice` is the short persona instruction, and
  * `EMPEROR_PERSONAS` carries the longer form (speech, sayings, signature
- * options). `emperor-prompt.ts` composes the two into the task context.
+ * options). `emperor-prompt.ts` composes them: a short task persona for
+ * anything sent as a task, the full form only for conversation.
  */
 export interface Emperor {
   id: string

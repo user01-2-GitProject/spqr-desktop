@@ -12,6 +12,7 @@ import {
 import { $forumWorld } from './model/forum-store'
 import { $forumCurrentRoom, $forumSelectedDestination, $forumTaskRoom } from './navigation'
 import { loadEmperor } from '../bridge/emperors'
+import { buildEmperorTaskPrompt } from '../bridge/emperor-prompt'
 import { $workflowLayout } from '../workflow/store'
 import { useSpqrRoster } from '../bridge/roster'
 import { cancelSpqrTask, loadSpqrTask, spqrTaskKey, startSpqrForumTask, useSpqrTasks } from '../bridge/tasks'
@@ -146,7 +147,7 @@ export function RoomTaskPanel({ api = window.spqrDesktop?.bridge }: { api?: Brid
         workspace: workspace.trim(),
         // The emperor speaks only through the Imperator; a persona on a worker's
         // task pulls it away from the instruction (puq answered as Augustus).
-        context: [`SPQR game unit: ${slot}/${agentId}; location: ${roomName}`, holdsImperator({ slot, agentId }) ? loadEmperor().voice : '']
+        context: [`SPQR game unit: ${slot}/${agentId}; location: ${roomName}`, holdsImperator({ slot, agentId }) ? buildEmperorTaskPrompt(loadEmperor()) : '']
           .filter(Boolean)
           .join('\n\n'),
         access: 'read_only'

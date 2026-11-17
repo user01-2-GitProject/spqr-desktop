@@ -12,6 +12,9 @@ import { RoomTaskPanel } from './RoomTaskPanel'
 import { $forumRoomTeams, resetForumRoomTeams, setForumRoomTeamMember } from './room-policy'
 import { loadEmperor, saveEmperor } from '../bridge/emperors'
 import { SPQR_SLOT_KEY } from '../bridge/roster'
+import { buildEmperorTaskPrompt } from '../bridge/emperor-prompt'
+import { assignWorkflowOccupant, createWorkflowLayout } from '../workflow/layout'
+import { $workflowLayout } from '../workflow/store'
 
 type BridgeApi = NonNullable<Window['spqrDesktop']>['bridge']
 type StartInput = Parameters<BridgeApi['start']>[0]
@@ -80,6 +83,29 @@ test('Home dispatches only after explicit submit and keeps room tasks read-only'
     access: 'read_only'
   }))
   expect(screen.getByLabelText('Agent result').textContent).toBe('Room reviewed.')
+})
+
+test('the unit holding the Imperator seat gets the task persona, closed by the task-first rule', async () => {
+  saveEmperor('augustus')
+  const before = $workflowLayout.get()
+  $workflowLayout.set(assignWorkflowOccupant(createWorkflowLayout(4), 'delegator', { slot: 'caesar', agentId: 'codex' }))
+  setForumRoomTeamMember('atrium', { slot: 'caesar', agentId: 'codex' }, true)
+  const api = fakeApi()
+  render(<RoomTaskPanel api={api} />)
+
+  await waitFor(() => expect(screen.getByRole('option', { name: 'caesar · codex' })).toBeTruthy())
+  fireEvent.change(screen.getByRole('textbox', { name: 'Task for this room' }), { target: { value: 'List the files.' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Send read-only task' }))
+
+  try {
+    await waitFor(() => expect(api.startForumTask).toHaveBeenCalledWith(expect.objectContaining({
+      context: `SPQR game unit: caesar/codex; location: Harena\n\n${buildEmperorTaskPrompt(loadEmperor())}`
+    })))
+    const context = vi.mocked(api.startForumTask).mock.calls[0]![0].context ?? ''
+    expect(context).not.toContain('Whenever you give the user a choice')
+  } finally {
+    $workflowLayout.set(before)
+  }
 })
 
 test('a running room task can be cancelled and its terminal status is retained', async () => {
