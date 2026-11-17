@@ -163,6 +163,59 @@
   touch-action: manipulation;
 }
 
+.spqr-game-level-stage {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+}
+
+.spqr-game-level-stage .spqr-game-level-map {
+  cursor: grab;
+}
+
+.spqr-game-level-stage .spqr-game-level-map:active {
+  cursor: grabbing;
+}
+
+.spqr-game-zoom {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  border: 1px solid rgb(228 206 161 / 38%);
+  border-radius: 0.375rem;
+  background: rgb(23 24 23 / 82%);
+  color: #f3e3c0;
+  font-size: 0.75rem;
+}
+
+.spqr-game-zoom button {
+  min-width: 1.75rem;
+  height: 1.5rem;
+  padding: 0 0.375rem;
+  border: 1px solid rgb(228 206 161 / 38%);
+  border-radius: 0.25rem;
+  background: rgb(52 40 32 / 90%);
+  color: inherit;
+  cursor: pointer;
+}
+
+.spqr-game-zoom button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.spqr-game-zoom span {
+  min-width: 2.75rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
 .spqr-game-layout-editor summary {
   display: list-item;
   width: fit-content;

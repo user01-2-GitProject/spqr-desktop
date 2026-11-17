@@ -1,4 +1,4 @@
-import type { KeyboardEvent, PointerEvent, ReactNode } from 'react'
+import { type KeyboardEvent, type PointerEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 
 import arenaSandTile from '../design/assets/colosseum-v3/arena-sand-24x12-v1.png'
 import hypogeumGratingTile from '../design/assets/colosseum-v3/hypogeum-grating-24x12-v1.png'
@@ -6,6 +6,7 @@ import podiumMarbleTile from '../design/assets/colosseum-v3/podium-marble-24x12-
 import travertineArcadeTile from '../design/assets/colosseum-v3/travertine-arcade-24x12-v1.png'
 import type { ForumZonePresentation } from '../model/forum'
 import type { TilePoint } from '../model/station'
+import { type CameraBox, cameraZoom, clampCamera, contentBox, formatViewBox, panCamera, parseViewBox, pathPoints, ZOOM_STEP, zoomCamera } from './camera'
 import type { ForumIsoScene } from './forum-iso-scene'
 import { type IsoMetrics, isoTileCenter } from './iso'
 import { propSpriteUrl } from './sprites'
@@ -25,6 +26,35 @@ export function colosseumFloorMaterial(roomName: string): keyof typeof FLOOR_TIL
   return 'travertine'
 }
 
+/** Scene units of floor shown around the amphitheatre at the widest zoom. */
+const CONTENT_MARGIN = 24
+
+/** Pointer travel, in screen pixels, that turns a press into a pan instead of a tap. */
+const PAN_THRESHOLD_PX = 4
+
+/** Scene units per screen pixel for an SVG drawn with preserveAspectRatio "meet". */
+function sceneUnitsPerPixel(svg: SVGSVGElement, camera: CameraBox): number {
+  const rect = svg.getBoundingClientRect()
+
+  if (!rect.width || !rect.height) {return 0}
+
+  return Math.max(camera.width / rect.width, camera.height / rect.height)
+}
+
+/** The scene point under a client position, through the SVG's own screen matrix. */
+function scenePointAt(svg: SVGSVGElement, clientX: number, clientY: number): { x: number; y: number } | undefined {
+  const matrix = svg.getScreenCTM()
+
+  if (!matrix) {return undefined}
+
+  const point = svg.createSVGPoint()
+  point.x = clientX
+  point.y = clientY
+  const local = point.matrixTransform(matrix.inverse())
+
+  return { x: local.x, y: local.y }
+}
+
 /**
  * The isometric stage. Owns every pixel of the Forum's world surface and
  * nothing else: no stores, no movement rules, no bridge state. It takes a
@@ -34,6 +64,10 @@ export function colosseumFloorMaterial(roomName: string): keyof typeof FLOOR_TIL
  * on a checkerboard lattice, a plain 24x12 pattern cell would miss half of
  * them, so the cell carries the centre tile plus its four diagonal neighbours
  * and lets the pattern clip them.
+ *
+ * The camera (wheel or +/- to zoom towards the cursor, drag to pan, 0 or Fit
+ * to see everything) only moves the viewBox. A press that does not travel is a
+ * tap and goes to `onTap`, so dragging the map never sends a unit walking.
  */
 export function ForumIsoStage({
   scene,
@@ -45,7 +79,7 @@ export function ForumIsoStage({
   showLocalPreview,
   localUnit,
   label,
-  onPointerDown,
+  onTap,
   onKeyDown,
   children
 }: {
@@ -58,7 +92,7 @@ export function ForumIsoStage({
   showLocalPreview: boolean
   localUnit: TilePoint
   label: string
-  onPointerDown?: (event: PointerEvent<SVGSVGElement>) => void
+  onTap?: (event: PointerEvent<SVGSVGElement>) => void
   onKeyDown?: (event: KeyboardEvent<SVGSVGElement>) => void
   children?: ReactNode
 }) {
@@ -69,6 +103,105 @@ export function ForumIsoStage({
   const destinationAt = destination ? isoTileCenter(metrics, destination) : null
   const spawnAt = isoTileCenter(metrics, spawn)
   const unitAt = isoTileCenter(metrics, localUnit)
+
+  // The camera's whole world is what is drawn: floors and the tops of walls.
+  const sceneBox = useMemo(() => contentBox([
+    ...scene.floors.flatMap(floor => pathPoints(floor.path)),
+    ...scene.walls.flatMap(wall => wall.base.flatMap(point => [point, { x: point.x, y: point.y - wall.risePx }]))
+  ], CONTENT_MARGIN, parseViewBox(scene.viewBox)), [scene])
+  const [view, setView] = useState<CameraBox | null>(null)
+  const camera = view ? clampCamera(sceneBox, view) : sceneBox
+  const zoom = cameraZoom(sceneBox, camera)
+  const svgRef = useRef<SVGSVGElement>(null)
+  const press = useRef<{ pointerId: number; x: number; y: number; camera: CameraBox; panning: boolean } | null>(null)
+  const cameraRef = useRef(camera)
+  cameraRef.current = camera
+
+  const zoomBy = (factor: number, focus?: { x: number; y: number }) => {
+    const next = zoomCamera(sceneBox, cameraRef.current, factor, focus)
+    setView(cameraZoom(sceneBox, next) <= 1.001 ? null : next)
+  }
+
+  const zoomByRef = useRef(zoomBy)
+  zoomByRef.current = zoomBy
+
+  // React's wheel listener is passive, so it cannot stop the pane scrolling.
+  useEffect(() => {
+    const svg = svgRef.current
+
+    if (!svg) {return}
+
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault()
+      zoomByRef.current(event.deltaY < 0 ? ZOOM_STEP : 1 / ZOOM_STEP, scenePointAt(svg, event.clientX, event.clientY))
+    }
+
+    svg.addEventListener('wheel', onWheel, { passive: false })
+
+    return () => svg.removeEventListener('wheel', onWheel)
+  }, [])
+
+  const handlePointerDown = (event: PointerEvent<SVGSVGElement>) => {
+    if (event.button !== 0 && event.button !== 1) {return}
+    event.currentTarget.focus()
+    press.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, camera, panning: false }
+  }
+
+  const handlePointerMove = (event: PointerEvent<SVGSVGElement>) => {
+    const start = press.current
+
+    if (!start || start.pointerId !== event.pointerId) {return}
+
+    const dx = event.clientX - start.x
+    const dy = event.clientY - start.y
+
+    if (!start.panning) {
+      if (Math.hypot(dx, dy) < PAN_THRESHOLD_PX) {return}
+      start.panning = true
+      event.currentTarget.setPointerCapture(event.pointerId)
+    }
+
+    // Panning at the widest zoom has nowhere to go; the clamp keeps it still.
+    const perPixel = sceneUnitsPerPixel(event.currentTarget, start.camera)
+    setView(panCamera(sceneBox, start.camera, -dx * perPixel, -dy * perPixel))
+  }
+
+  const handlePointerUp = (event: PointerEvent<SVGSVGElement>) => {
+    const start = press.current
+    press.current = null
+
+    if (!start || start.pointerId !== event.pointerId) {return}
+    if (start.panning) {
+      event.currentTarget.releasePointerCapture(event.pointerId)
+
+      return
+    }
+    if (event.button === 0) {onTap?.(event)}
+  }
+
+  const handleKeyDown = (event: KeyboardEvent<SVGSVGElement>) => {
+    if (!event.ctrlKey && !event.metaKey && !event.altKey) {
+      if (event.key === '+' || event.key === '=') {
+        event.preventDefault()
+        zoomBy(ZOOM_STEP)
+
+        return
+      }
+      if (event.key === '-' || event.key === '_') {
+        event.preventDefault()
+        zoomBy(1 / ZOOM_STEP)
+
+        return
+      }
+      if (event.key === '0') {
+        event.preventDefault()
+        setView(null)
+
+        return
+      }
+    }
+    onKeyDown?.(event)
+  }
 
   const wallFill = (zoneId: string, face: string) => {
     const palette = presentationByZone[zoneId]?.wallPalette
@@ -83,15 +216,21 @@ export function ForumIsoStage({
   }
 
   return (
+    <div className="spqr-game-level-stage">
     <svg
       aria-label={label}
       className="spqr-game-level-map"
-      onKeyDown={onKeyDown}
-      onPointerDown={onPointerDown}
+      data-zoom={zoom.toFixed(2)}
+      onKeyDown={handleKeyDown}
+      onPointerCancel={() => {press.current = null}}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
       preserveAspectRatio="xMidYMid meet"
+      ref={svgRef}
       role="application"
       tabIndex={0}
-      viewBox={scene.viewBox}
+      viewBox={formatViewBox(camera)}
     >
       <defs>
         {Object.entries(FLOOR_TILES).map(([material, tile]) => (
@@ -261,5 +400,12 @@ export function ForumIsoStage({
         </text>
       ))}
     </svg>
+    <div aria-label="Colosseum zoom" className="spqr-game-zoom" role="group">
+      <button aria-label="Zoom in" onClick={() => zoomBy(ZOOM_STEP)} title="Zoom in (+ or mouse wheel)" type="button">+</button>
+      <button aria-label="Zoom out" disabled={zoom <= 1.001} onClick={() => zoomBy(1 / ZOOM_STEP)} title="Zoom out (-)" type="button">−</button>
+      <button aria-label="Fit the whole Colosseum" disabled={zoom <= 1.001} onClick={() => setView(null)} title="Fit (0)" type="button">Fit</button>
+      <span aria-live="polite" data-spqr-arabic="">{Math.round(zoom * 100)}%</span>
+    </div>
+    </div>
   )
 }

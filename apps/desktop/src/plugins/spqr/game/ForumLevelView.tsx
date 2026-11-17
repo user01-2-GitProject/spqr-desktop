@@ -208,7 +208,7 @@ export function ForumLevelView() {
     return () => window.clearTimeout(timer)
   }, [availableEntities, gameState.route, sealedRooms])
 
-  const handlePointerDown = (event: PointerEvent<SVGSVGElement>) => {
+  const handleTap = (event: PointerEvent<SVGSVGElement>) => {
     event.currentTarget.focus()
     const matrix = event.currentTarget.getScreenCTM()
 
@@ -536,7 +536,7 @@ export function ForumLevelView() {
         localUnit={localUnit}
         metrics={metrics}
         onKeyDown={handleKeyDown}
-        onPointerDown={handlePointerDown}
+        onTap={handleTap}
         presentationByZone={presentationByZone}
         route={routeTiles}
         scene={scene}

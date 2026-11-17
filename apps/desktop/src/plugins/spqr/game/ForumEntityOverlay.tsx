@@ -53,7 +53,8 @@ export function ForumEntityOverlay({
   readings?: Record<string, ActivityReading>
   scale?: 'level' | 'overview'
 }) {
-  const size = scale === 'overview' ? 7 : 5
+  // Big enough to pick out at the widest zoom; the name tag says who it is.
+  const size = 7
   const stroke = scale === 'overview' ? 2 : 1.5
 
   return <g aria-label="Colosseum agent units" className={`spqr-entity-overlay spqr-entity-overlay-${scale}`}>
@@ -127,6 +128,19 @@ export function ForumEntityOverlay({
           strokeWidth={stroke}
           vectorEffect="non-scaling-stroke"
         />
+        {scale === 'level' && <text
+          className="spqr-entity-name"
+          fill="#fff5d9"
+          fontFamily="ui-monospace, monospace"
+          fontSize={7}
+          paintOrder="stroke"
+          pointerEvents="none"
+          stroke="#1a1712"
+          strokeWidth={2.5}
+          textAnchor="middle"
+          x={x}
+          y={y - size * 2.9}
+        >{entity.agentId}</text>}
       </g>
     })}
   </g>

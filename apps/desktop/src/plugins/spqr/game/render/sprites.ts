@@ -8,7 +8,13 @@
  * resolves to null and the renderer falls back to its placeholder block.
  */
 
-const propModules = import.meta.glob('../design/assets/forum-v2/props/*.png', {
+const forumPropModules = import.meta.glob('../design/assets/forum-v2/props/*.png', {
+  eager: true,
+  import: 'default',
+  query: '?url'
+}) as Record<string, string>
+
+const colosseumPropModules = import.meta.glob('../design/assets/colosseum-v3/props/*.png', {
   eager: true,
   import: 'default',
   query: '?url'
@@ -16,7 +22,7 @@ const propModules = import.meta.glob('../design/assets/forum-v2/props/*.png', {
 
 const byFileName: Record<string, string> = {}
 
-for (const [path, url] of Object.entries(propModules)) {
+for (const [path, url] of Object.entries({ ...forumPropModules, ...colosseumPropModules })) {
   const name = path.split('/').pop()
 
   if (name) {byFileName[name] = url}
