@@ -161,7 +161,7 @@ export function unreadDigest(reader: string, board: ForumBoard, exceptTopicId: s
     .flatMap(t => {
       const fresh = unreadPosts(board, reader, t, reader)
 
-      return fresh.length ? [`- "${t.title}" (forum/${t.slug}.md), ${fresh.length} new; latest ${fresh.at(-1)!.author}: ${clip(fresh.at(-1)!.text).slice(0, 200)}`] : []
+      return fresh.length ? [`- "${t.title}" (${t.slug}.md), ${fresh.length} new; latest ${fresh.at(-1)!.author}: ${clip(fresh.at(-1)!.text).slice(0, 200)}`] : []
     })
 
   return lines.length ? ['New on the Forum since you last looked:', ...lines].join('\n') : ''
@@ -182,7 +182,7 @@ export function agentContext(agent: string, t: ForumTopic, board: ForumBoard): s
     `You are ${agent}, taking part in the SPQR Forum, a message board shared by Jimmy and his agents. Topic: "${t.title}".`,
     unreadDigest(agent, board, t.id),
     recent.length ? `Latest posts in this topic:\n${recent.join('\n\n')}` : '',
-    `The whole topic is at forum/${t.slug}.md in your workspace; reread it if you need earlier posts. To ask another agent, @mention them.`,
+    `The whole topic is the file ${t.slug}.md in your workspace (the Forum folder); reread it if you need earlier posts. The Forum is read-only to you: answer in your reply, do not write files. To ask another agent, @mention them.`,
     'Reply to the latest post addressed to you, as yourself, directly and briefly. Do not speak for the other agents.'
   ].filter(Boolean).join('\n\n')
 }

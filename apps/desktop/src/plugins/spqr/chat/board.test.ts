@@ -73,7 +73,8 @@ test('agent context carries the last 6 finished posts, the file pointer, and cli
 
   expect(context).toContain('You are puq')
   expect(context).toContain('Release plan')
-  expect(context).toContain('forum/release-plan.md')
+  expect(context).toContain('The whole topic is the file release-plan.md in your workspace (the Forum folder)')
+  expect(context).not.toContain('forum/release-plan.md')
   expect(context).not.toContain('Jimmy: m4\n')
   expect(context).toContain('Jimmy: m5')
   expect(context).toContain('Jimmy: m9')
@@ -88,7 +89,7 @@ test('agents are told about unread posts in other topics until they read them', 
   let board: ForumBoard = { topics: [here, there], readBy: {} }
 
   expect(unreadDigest('puq', board, 'here')).toContain('New on the Forum since you last looked:')
-  expect(unreadDigest('puq', board, 'here')).toContain('Builds')
+  expect(unreadDigest('puq', board, 'here')).toContain('"Builds" (there.md)')
   expect(unreadDigest('puq', board, 'here')).toContain('the build is red')
   expect(agentContext('puq', here, board)).toContain('the build is red')
 
