@@ -6,8 +6,8 @@
  * the bridge has no "list my jobs" tool.
  */
 import { execFile } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { randomBytes, randomUUID } from 'node:crypto'
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -195,11 +195,25 @@ export class BridgeService {
 
     if (input.markdown.length > MAX_FORUM_TOPIC) {throw new Error('too_large')}
     const dir = this.forumWorkspace()
+    mkdirSync(path.dirname(dir), { recursive: true })
+
+    if (!existsSync(dir)) {mkdirSync(dir)}
+
+    // Work tasks can change the workspace: refuse a forum folder that is (or leads through) a link.
+    if (!lstatSync(dir).isDirectory() || realpathSync(dir) !== path.join(realpathSync(path.dirname(dir)), 'forum')) {
+      throw new Error('forum_folder_unsafe')
+    }
     const target = path.join(dir, `${slug}.md`)
-    const tmp = path.join(dir, `.${slug}.md.tmp`)
-    mkdirSync(dir, { recursive: true })
-    writeFileSync(tmp, input.markdown, { mode: 0o644 })
-    renameSync(tmp, target)
+    // A fresh, exclusive temp name: 'wx' never follows or reuses a planted file or link.
+    const tmp = path.join(dir, `.${slug}.${randomBytes(6).toString('hex')}.tmp`)
+
+    try {
+      writeFileSync(tmp, input.markdown, { flag: 'wx', mode: 0o644 })
+      renameSync(tmp, target)
+    } catch (error) {
+      rmSync(tmp, { force: true })
+      throw error
+    }
 
     return { path: target }
   }

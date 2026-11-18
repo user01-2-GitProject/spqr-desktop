@@ -9,15 +9,17 @@ import { atom } from 'nanostores'
 import { startSpqrTask } from '../bridge/tasks'
 import type { BridgeApi } from '../bridge/types'
 import { ACTION_ROOMS } from '../game/duty'
-import { bridgeErrorText, taskOutcome, waitForBridgeTask } from '../workflow/runtime'
+import { bridgeErrorText, TASK_WAIT_LIMIT_MS, TaskStillRunning, taskOutcome, waitForBridgeTask } from '../workflow/runtime'
 import {
   $forumBoard,
   AGENT_WAKE_MAX,
   agentContext,
   agentWakes,
+  clipPost,
   type ForumPost,
   type ForumTopic,
   JIMMY,
+  markOthersRead,
   markRead,
   topicMarkdown,
   updateForumBoard,
@@ -27,6 +29,7 @@ import { IMPERATOR } from './forum'
 
 /** Agents talking in the Forum stand on the Podium (the senatorial terrace). */
 const FORUM_ROOM = ACTION_ROOMS['convene-curia']
+export const FORGOTTEN_LINE = 'No reply: the Bridge no longer has this task.'
 export const CAP_LINE = `Agents have replied ${AGENT_WAKE_MAX} times; waiting for you.`
 
 export interface RunnerDeps {
@@ -37,6 +40,8 @@ export interface RunnerDeps {
   /** The Imperator, when the Workflow Legatus position holds an available agent. */
   imperator: null | { label: string; ask(task: string, context: string): Promise<{ ok: boolean; text: string }> }
   onAgentPost?: (topic: ForumTopic, post: ForumPost) => void
+  /** How long a turn waits before the chain moves on and the reply is watched in the background. */
+  waitLimitMs?: number
 }
 
 /** topicId → the agent replying right now. */
@@ -45,6 +50,8 @@ const generations = new Map<string, number>()
 const tails = new Map<string, Promise<void>>()
 /** topicId → generation of the newest chain started (Stop does not start one). */
 const newest = new Map<string, number>()
+/** topicId → wakes a superseded chain had not reached; the next chain answers them too. */
+const leftovers = new Map<string, Turn[]>()
 
 let ids = 0
 const postId = () => `post-${Date.now().toString(36)}-${(++ids).toString(36)}`
@@ -98,7 +105,38 @@ async function mirror(api: BridgeApi, topicId: string) {
 
 interface Turn { who: string; task: string }
 
-async function runTurn(deps: RunnerDeps, topicId: string, turn: Turn): Promise<{ ok: boolean; text: string; author: string }> {
+const outcomeChange = (outcome: { ok: boolean; text: string }): Partial<ForumPost> =>
+  outcome.ok ? { text: outcome.text, state: 'done' } : { text: `Could not answer: ${outcome.text}`, state: 'failed' }
+
+/** Land a reply: move it to the end, mark the author's read marker, mirror the file, announce it. */
+async function finish(api: BridgeApi, topicId: string, postIdToLand: string, change: Partial<ForumPost>, onAgentPost?: RunnerDeps['onAgentPost']) {
+  const landed = land(topicId, postIdToLand, change)
+
+  if (!landed) {return}
+  updateForumBoard(board => markRead(board, landed.author, topicId, landed.at))
+  await mirror(api, topicId)
+
+  if (landed.state === 'done') {onAgentPost?.(topicById(topicId)!, landed)}
+}
+
+/** Keep waiting for a slow Bridge task until it ends, then land its reply. An unreachable
+ *  Bridge leaves the post pending (resumed on the next launch); a forgotten task fails it. */
+async function watchTask(api: BridgeApi, topicId: string, post: Pick<ForumPost, 'id' | 'slot' | 'taskId'>, onAgentPost?: RunnerDeps['onAgentPost']) {
+  for (;;) {
+    try {
+      await finish(api, topicId, post.id, outcomeChange(taskOutcome(await waitForBridgeTask(api, post.slot!, post.taskId!))), onAgentPost)
+      return
+    } catch (error) {
+      if (error instanceof TaskStillRunning) {continue}
+
+      if (bridgeErrorText(error).includes('unknown_task')) {await finish(api, topicId, post.id, { text: FORGOTTEN_LINE, state: 'failed' })}
+
+      return
+    }
+  }
+}
+
+async function runTurn(deps: RunnerDeps, topicId: string, turn: Turn): Promise<{ ok: boolean; text: string; author: string; stillRunning?: boolean }> {
   const imperator = turn.who === IMPERATOR
   const author = imperator ? deps.imperator!.label : turn.who
   const pending: ForumPost = {
@@ -110,6 +148,8 @@ async function runTurn(deps: RunnerDeps, topicId: string, turn: Turn): Promise<{
     at: Date.now()
   }
   const context = agentContext(author, topicById(topicId)!, $forumBoard.get())
+  // The digest of other topics is in this context now: don't repeat it next turn.
+  updateForumBoard(board => markOthersRead(board, author, topicId))
   append(topicId, pending)
   setRunning(topicId, author)
   let outcome: { ok: boolean; text: string }
@@ -119,21 +159,24 @@ async function runTurn(deps: RunnerDeps, topicId: string, turn: Turn): Promise<{
       outcome = await deps.imperator!.ask(turn.task, context)
     } else {
       const started = await startSpqrTask(deps.api, { agent_id: turn.who, task: turn.task, workspace: deps.workspace, context, access: 'read_only' }, FORUM_ROOM)
-      patch(topicId, pending.id, { taskId: started.view.task_id, slot: started.job.slot })
-      outcome = taskOutcome(await waitForBridgeTask(deps.api, started.job.slot, started.view.task_id))
+      const task = { id: pending.id, taskId: started.view.task_id, slot: started.job.slot }
+      patch(topicId, pending.id, { taskId: task.taskId, slot: task.slot })
+
+      try {
+        outcome = taskOutcome(await waitForBridgeTask(deps.api, task.slot, task.taskId, deps.waitLimitMs ?? TASK_WAIT_LIMIT_MS))
+      } catch (error) {
+        if (!(error instanceof TaskStillRunning)) {throw error}
+        // Slow is fine: the reply lands whenever the task ends; the chain moves on.
+        void watchTask(deps.api, topicId, task, deps.onAgentPost)
+
+        return { ok: false, text: error.message, author, stillRunning: true }
+      }
     }
   } catch (error) {
     outcome = { ok: false, text: bridgeErrorText(error) }
   }
 
-  const landed = land(topicId, pending.id, outcome.ok ? { text: outcome.text, state: 'done' } : { text: `Could not answer: ${outcome.text}`, state: 'failed' })
-
-  if (landed) {
-    updateForumBoard(board => markRead(board, author, topicId, landed.at))
-    await mirror(deps.api, topicId)
-
-    if (outcome.ok) {deps.onAgentPost?.(topicById(topicId)!, landed)}
-  }
+  await finish(deps.api, topicId, pending.id, outcomeChange(outcome), deps.onAgentPost)
 
   return { ...outcome, author }
 }
@@ -152,10 +195,13 @@ export async function postToTopic(deps: RunnerDeps, topicId: string, text: strin
   const chain = previous.then(async () => {
     await mirror(deps.api, topicId)
     const plan = wakeList(text, selected, deps.available, Boolean(deps.imperator))
-    const queue: Turn[] = [
+    const planned: Turn[] = [
       ...(plan.imperator ? [{ who: IMPERATOR, task: text }] : []),
       ...plan.agents.map(who => ({ who, task: text }))
     ]
+    const carried = (leftovers.get(topicId) ?? []).filter(turn => !planned.some(p => p.who === turn.who))
+    leftovers.delete(topicId)
+    const queue: Turn[] = [...planned, ...carried]
     const failed = new Set<string>()
     let woken = 0
 
@@ -182,9 +228,12 @@ export async function postToTopic(deps: RunnerDeps, topicId: string, text: strin
           break
         }
         woken++
-        queue.push({ who, task: `${result.author} wrote: ${result.text}` })
+        queue.push({ who, task: `${result.author} wrote: ${clipPost(result.text)}` })
       }
     }
+
+    // Superseded by a newer post: hand the agents not yet reached to the next chain.
+    if (!current() && queue.length) {leftovers.set(topicId, [...queue, ...(leftovers.get(topicId) ?? [])])}
   }).finally(() => {
     if (newest.get(topicId) === generation) {setRunning(topicId, null)}
   })
@@ -198,7 +247,6 @@ export function stopTopic(topicId: string) {
   generations.set(topicId, (generations.get(topicId) ?? 0) + 1)
 }
 
-export const FORGOTTEN_LINE = 'No reply: the Bridge no longer has this task.'
 
 /** Fill in replies that were still pending when SPQR closed. A task still running is
  *  waited for; a Bridge that is unreachable leaves the post pending for next time. */
@@ -207,15 +255,5 @@ export async function resumePendingPosts(api: BridgeApi): Promise<void> {
     .filter(p => p.state === 'pending' && p.taskId && p.slot)
     .map(p => ({ topicId: t.id, post: p })))
 
-  await Promise.all(pending.map(async ({ topicId, post }) => {
-    try {
-      const outcome = taskOutcome(await waitForBridgeTask(api, post.slot!, post.taskId!))
-      land(topicId, post.id, outcome.ok ? { text: outcome.text, state: 'done' } : { text: `Could not answer: ${outcome.text}`, state: 'failed' })
-    } catch (error) {
-      if (!bridgeErrorText(error).includes('unknown_task')) {return}
-      land(topicId, post.id, { text: FORGOTTEN_LINE, state: 'failed' })
-    }
-
-    await mirror(api, topicId)
-  }))
+  await Promise.all(pending.map(({ topicId, post }) => watchTask(api, topicId, post)))
 }

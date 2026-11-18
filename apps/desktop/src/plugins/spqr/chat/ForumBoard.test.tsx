@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 import type { BridgeApi } from '../bridge/types'
 import { resetForumEntities } from '../game/entities'
-import { $forumBoard, forumUnreadCount, JIMMY, updateForumBoard } from './board'
+import { $forumBoard, $forumSaveError, forumUnreadCount, JIMMY, updateForumBoard } from './board'
 import { $runningTopics } from './board-runner'
 import { ForumBoard } from './ForumBoard'
 
@@ -138,4 +138,34 @@ test('Stop ends the chain after the current reply', async () => {
   await screen.findByText('@puq your turn')
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull())
   expect(fake.api.start).toHaveBeenCalledTimes(1)
+})
+
+test('replies that land while the Forum is hidden stay unread and are announced', async () => {
+  const shown: string[] = []
+  class FakeNotification {
+    static permission = 'granted'
+    static requestPermission = vi.fn(async () => 'granted')
+    constructor(title: string) {shown.push(title)}
+  }
+  vi.stubGlobal('Notification', FakeNotification)
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+  const fake = bridge({ codex: 'Done.' })
+  const view = render(<ForumBoard api={fake.api} visible={false} />)
+  await screen.findByRole('button', { name: 'codex' })
+  await type('@codex review X')
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+
+  await waitFor(() => expect(shown).toEqual(['Forum · General']))
+  expect(forumUnreadCount($forumBoard.get())).toBe(1)
+
+  view.rerender(<ForumBoard api={fake.api} visible />)
+  await waitFor(() => expect(forumUnreadCount($forumBoard.get())).toBe(0))
+})
+
+test('a failed save shows in the Forum', async () => {
+  render(<ForumBoard api={bridge({}).api} />)
+  act(() => $forumSaveError.set('The Forum could not be saved: storage is full.'))
+
+  expect(await screen.findByRole('alert')).toBeTruthy()
+  act(() => $forumSaveError.set(''))
 })

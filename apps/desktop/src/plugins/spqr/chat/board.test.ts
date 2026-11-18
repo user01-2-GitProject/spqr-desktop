@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
 
-import { beforeEach, expect, test } from 'vitest'
+import { beforeEach, expect, test, vi } from 'vitest'
 
 import {
+  $forumBoard,
+  $forumSaveError,
   agentContext,
+  BOARD_STORE_CHARS,
   agentWakes,
   FORUM_BOARD_KEY,
   type ForumBoard,
@@ -12,10 +15,13 @@ import {
   type ForumTopic,
   JIMMY,
   loadForumBoard,
+  markOthersRead,
   markRead,
+  STORE_CHARS,
   topicMarkdown,
   topicSlug,
   unreadDigest,
+  updateForumBoard,
   wakeList
 } from './board'
 import { FORUM_TRANSCRIPT_KEY } from './forum'
@@ -133,4 +139,53 @@ test('topic markdown lists finished posts under the title', () => {
   expect(markdown.startsWith('# Release plan\n')).toBe(true)
   expect(markdown).toContain('**Jimmy** (2026-11-18T00:00:00.000Z): q')
   expect(markdown).not.toContain('thinking')
+})
+
+test('a direct agent turn stays inside the Bridge context limit, however many topics are unread', () => {
+  const here = topic('here', Array.from({ length: 6 }, (_, i) => post(`p${i}`, 'codex', 'y'.repeat(5_000), i + 1)))
+  const others = Array.from({ length: 30 }, (_, i) => topic(`o${i}`, [post(`o${i}`, 'omp', 'z'.repeat(5_000), 100 + i)], `Other ${i}`))
+  const context = agentContext('puq', here, { topics: [here, ...others], readBy: {} })
+
+  expect(context.length).toBeLessThanOrEqual(19_000)
+  expect(context).toContain('and 25 more topics')
+  expect(context).toContain('The whole topic is the file here.md')
+})
+
+test('marking the other topics read clears the digest the agent was shown', () => {
+  const here = topic('here', [post('a', 'Jimmy', 'hello', 1)])
+  const there = topic('there', [post('b', 'codex', 'news', 5)])
+  const board = markOthersRead({ topics: [here, there], readBy: {} }, 'puq', 'here')
+
+  expect(unreadDigest('puq', board, 'here')).toBe('')
+  expect(board.readBy.puq?.here).toBeUndefined()
+})
+
+test('stored posts are clipped and the stored board stays under its size budget', () => {
+  const big = Array.from({ length: 20 }, (_, t) => topic(`t${t}`, Array.from({ length: 20 }, (_, i) => post(`${t}-${i}`, 'codex', 'w'.repeat(30_000), t * 100 + i))))
+  updateForumBoard(() => ({ topics: big, readBy: {} }))
+  const stored = localStorage.getItem(FORUM_BOARD_KEY)!
+
+  expect(stored.length).toBeLessThanOrEqual(BOARD_STORE_CHARS)
+  expect($forumBoard.get().topics.at(-1)!.posts.at(-1)!.text.length).toBeLessThanOrEqual(STORE_CHARS + 40)
+  // The newest posts survive; the oldest go first.
+  expect($forumBoard.get().topics.at(-1)!.posts.at(-1)!.id).toBe('19-19')
+})
+
+test('a failed save is reported, not swallowed', () => {
+  vi.spyOn(localStorage, 'setItem').mockImplementation(() => {throw new Error('QuotaExceededError')})
+  updateForumBoard(board => board)
+
+  expect($forumSaveError.get()).toContain('could not be saved')
+  vi.restoreAllMocks()
+  updateForumBoard(board => board)
+  expect($forumSaveError.get()).toBe('')
+})
+
+test('a huge topic file drops its oldest posts instead of failing', () => {
+  const t = topic('t', Array.from({ length: 300 }, (_, i) => post(`p${i}`, 'codex', 'q'.repeat(10_000), i)))
+  const markdown = topicMarkdown(t)
+
+  expect(markdown.length).toBeLessThanOrEqual(1_900_000)
+  expect(markdown).toContain('[earlier posts cut')
+  expect(markdown.endsWith('q'.repeat(100) + '\n')).toBe(true)
 })

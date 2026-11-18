@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, test } from 'vitest'
@@ -124,4 +124,26 @@ test('refuses Forum topic names that could leave the forum folder, and oversized
 
   await expect(service.writeForumTopic({ slug: 'big', markdown: 'x'.repeat(2_000_001) })).rejects.toThrow('too_large')
   expect(existsSync(path.join(root, 'workspaces', 'x'))).toBe(false)
+})
+
+test('the topic writer refuses a forum folder that is a symlink', async () => {
+  const { root, service } = sandbox()
+  mkdirSync(path.join(root, 'workspaces'))
+  mkdirSync(path.join(root, 'elsewhere'))
+  symlinkSync(path.join(root, 'elsewhere'), path.join(root, 'workspaces', 'forum'))
+
+  await expect(service.writeForumTopic({ slug: 'general', markdown: 'x' })).rejects.toThrow('forum_folder_unsafe')
+  expect(readdirSync(path.join(root, 'elsewhere'))).toEqual([])
+})
+
+test('a planted temp-file symlink cannot redirect the topic write', async () => {
+  const { root, service } = sandbox()
+  mkdirSync(path.join(root, 'workspaces', 'forum'), { recursive: true })
+  const victim = path.join(root, 'victim.txt')
+  writeFileSync(victim, 'keep me')
+  symlinkSync(victim, path.join(root, 'workspaces', 'forum', '.general.md.tmp'))
+
+  await service.writeForumTopic({ slug: 'general', markdown: '# General\n' })
+  expect(readFileSync(victim, 'utf8')).toBe('keep me')
+  expect(readFileSync(path.join(root, 'workspaces', 'forum', 'general.md'), 'utf8')).toBe('# General\n')
 })

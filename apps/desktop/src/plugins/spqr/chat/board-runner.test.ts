@@ -182,3 +182,75 @@ test('a pending reply without a task id loads as failed', () => {
 
   expect(loadForumBoard().topics[0]!.posts[0]).toMatchObject({ state: 'failed' })
 })
+
+test('an agent woken by a long reply gets it clipped, inside the Bridge limit', async () => {
+  const bridge = fakeBridge({ codex: ['r'.repeat(25_000) + ' @puq please check'] })
+  await postToTopic(deps(bridge.api), 't1', '@codex review', [])
+
+  const puqTurn = bridge.started.find(s => s.agent_id === 'puq')
+  expect(puqTurn).toBeTruthy()
+  expect(puqTurn!.task.length).toBeLessThan(2_200)
+  expect(puqTurn!.task.startsWith('codex wrote: ')).toBe(true)
+  expect(puqTurn!.context!.length).toBeLessThanOrEqual(19_000)
+})
+
+test('an agent is told about another topic\'s posts once, not on every turn', async () => {
+  updateForumBoard(board => ({ ...board, topics: [...board.topics, { id: 't2', slug: 'builds', title: 'Builds', updatedAt: 5, posts: [
+    { id: 'b', author: 'codex', kind: 'agent', text: 'the build is red', state: 'done', at: 5 }
+  ] }] }))
+  const bridge = fakeBridge({ puq: ['one', 'two'] })
+  await postToTopic(deps(bridge.api), 't1', '@puq first', [])
+  await postToTopic(deps(bridge.api), 't1', '@puq second', [])
+
+  expect(bridge.started[0]!.context).toContain('the build is red')
+  expect(bridge.started[1]!.context).not.toContain('the build is red')
+})
+
+test('a follow-up post keeps the agents the earlier post had not reached yet', async () => {
+  const bridge = fakeBridge({ codex: ['A first'], omp: ['omp on C'], puq: ['puq on A vs B'] })
+  bridge.hold('task-1')
+  const first = postToTopic(deps(bridge.api), 't1', '@codex @puq @omp compare A vs B', [])
+  await vi.waitFor(() => expect(bridge.started).toHaveLength(1))
+  const second = postToTopic(deps(bridge.api), 't1', '@omp also consider C', [])
+  bridge.release('task-1')
+  await Promise.all([first, second])
+
+  expect(bridge.started.map(s => s.agent_id)).toEqual(['codex', 'omp', 'puq'])
+  expect(bridge.started[2]!.task).toBe('@codex @puq @omp compare A vs B')
+})
+
+test('three quick posts: the middle one is still answered', async () => {
+  const bridge = fakeBridge({ codex: ['x'], puq: ['y'], omp: ['z'] })
+  bridge.hold('task-1')
+  const runs = [postToTopic(deps(bridge.api), 't1', '@codex x', [])]
+  await vi.waitFor(() => expect(bridge.started).toHaveLength(1))
+  runs.push(postToTopic(deps(bridge.api), 't1', '@puq y', []))
+  runs.push(postToTopic(deps(bridge.api), 't1', '@omp z', []))
+  bridge.release('task-1')
+  await Promise.all(runs)
+
+  expect(bridge.started.map(s => s.agent_id).sort()).toEqual(['codex', 'omp', 'puq'])
+})
+
+test('a reply slower than the wait limit stays pending and lands when it finishes', async () => {
+  const bridge = fakeBridge({ codex: ['late answer'], puq: ['quick'] })
+  let codexPolls = 0
+  const get = vi.mocked(bridge.api.get).getMockImplementation()!
+  vi.mocked(bridge.api.get).mockImplementation(async input => {
+    if (input.task_id === 'task-1' && ++codexPolls < 4) {return { task_id: 'task-1', agent_id: 'codex', state: 'running', terminal: false }}
+
+    return get(input)
+  })
+  let codexWhenPuqStarted = ''
+  const start = vi.mocked(bridge.api.start).getMockImplementation()!
+  vi.mocked(bridge.api.start).mockImplementation(async input => {
+    if (input.agent_id === 'puq') {codexWhenPuqStarted = posts().find(p => p.author === 'codex')?.state ?? ''}
+
+    return start(input)
+  })
+  await postToTopic(deps(bridge.api, { waitLimitMs: 0 }), 't1', '@codex @puq go', [])
+
+  expect(bridge.started.map(s => s.agent_id)).toEqual(['codex', 'puq'])
+  expect(codexWhenPuqStarted).toBe('pending')
+  await vi.waitFor(() => expect(posts().find(p => p.author === 'codex')).toMatchObject({ state: 'done', text: 'late answer' }))
+})

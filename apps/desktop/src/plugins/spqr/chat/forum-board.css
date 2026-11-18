@@ -10,7 +10,7 @@
 .spqr-forum-board aside input { border: 1px solid var(--dt-border); border-radius: .375rem; padding: .3rem .45rem; background: var(--ui-bg-editor); color: var(--ui-text-primary); font-size: .8rem; }
 .spqr-forum-board aside form button { border-radius: .375rem; padding: .25rem; background: var(--dt-primary); color: var(--ui-text-primary); font-size: .75rem; }
 .spqr-forum-board aside form button:disabled { opacity: .5; }
-.spqr-forum-topic { display: grid; grid-template-rows: auto auto 1fr auto; min-height: 0; gap: .5rem; }
+.spqr-forum-topic { display: flex; flex-direction: column; min-height: 0; gap: .5rem; }
 .spqr-forum-topic header { display: flex; align-items: baseline; gap: .5rem; color: var(--ui-text-secondary); }
 .spqr-forum-topic header h3 { margin: 0; color: var(--ui-text-primary); font-size: .9rem; }
 .spqr-forum-topic header span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .75rem; }
@@ -19,7 +19,7 @@
 .spqr-forum-recipients button { border: 1px solid var(--dt-border); border-radius: 999px; padding: .15rem .6rem; background: transparent; color: var(--ui-text-secondary); font-size: .75rem; }
 .spqr-forum-recipients button[aria-pressed='true'] { border-color: var(--dt-midground, var(--dt-ring)); background: color-mix(in srgb, var(--dt-primary) 70%, transparent); color: var(--ui-text-primary); }
 .spqr-forum-recipients button:disabled { opacity: .45; }
-.spqr-forum-log { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; gap: .5rem; }
+.spqr-forum-log { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow-y: auto; gap: .5rem; }
 .spqr-forum-log > p { margin: auto; color: var(--ui-text-tertiary); text-align: center; }
 .spqr-forum-log article { display: flex; flex-direction: column; border: 1px solid var(--dt-border); border-radius: .5rem; padding: .5rem; background: color-mix(in srgb, var(--dt-card) 72%, transparent); }
 .spqr-forum-log article[data-kind='you'] { background: color-mix(in srgb, var(--dt-primary) 45%, transparent); }
@@ -33,3 +33,4 @@
 .spqr-forum-topic textarea { resize: none; border: 1px solid var(--dt-border); border-radius: .5rem; padding: .5rem; background: var(--ui-bg-editor); color: var(--ui-text-primary); }
 .spqr-forum-topic form button { border-radius: .5rem; padding: 0 1rem; background: var(--dt-primary); color: var(--ui-text-primary); }
 .spqr-forum-topic form button:disabled { opacity: .5; }
+.spqr-forum-notice { margin: 0; color: var(--ui-text-warning, var(--ui-text-secondary)); font-size: .75rem; }

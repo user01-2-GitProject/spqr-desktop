@@ -11,7 +11,7 @@ import type { BridgeApi } from '../bridge/types'
 import { DELEGATOR_ID } from '../workflow/delegation'
 import { delegateThroughBridge } from '../workflow/runtime'
 import { $workflowLayout } from '../workflow/store'
-import { $forumBoard, type ForumPost, type ForumTopic, JIMMY, markRead, newTopic, topicUnread, updateForumBoard, wakeList } from './board'
+import { $forumBoard, $forumSaveError, type ForumPost, type ForumTopic, JIMMY, markRead, newTopic, topicUnread, updateForumBoard, wakeList } from './board'
 import { $runningTopics, postToTopic, resumePendingPosts, type RunnerDeps, stopTopic } from './board-runner'
 import { $everyoneChatDraft } from './everyone-draft'
 import { recordEveryoneMessage } from './everyone-metrics'
@@ -19,19 +19,28 @@ import { IMPERATOR, loadForumRecipients, saveForumRecipients } from './forum'
 
 let resumed = false
 
-/** Desktop notification for an agent post while SPQR is in the background. */
-function notifyPost(topic: ForumTopic, post: ForumPost) {
-  if (typeof Notification === 'undefined' || Notification.permission !== 'granted' || document.hasFocus()) {return}
+/** Desktop notification for an agent post Jimmy is not looking at: the Forum is hidden or SPQR is in the background. */
+function notifyPost(topic: ForumTopic, post: ForumPost, forumVisible: boolean) {
+  if (typeof Notification === 'undefined' || Notification.permission !== 'granted' || (forumVisible && document.hasFocus())) {return}
   new Notification(`Forum · ${topic.title}`, { body: `${post.author}: ${post.text.slice(0, 120)}` })
 }
 
+interface ForumBoardProps {
+  api?: BridgeApi
+  /** Whether the Forum window is on screen; the pane stays mounted while hidden. */
+  visible?: boolean
+}
+
 /** The Forum: a message board. Posts stay up; addressed agents answer one at a time. */
-export function ForumBoard({ api = window.spqrDesktop?.bridge }: { api?: BridgeApi } = {}) {
+export function ForumBoard({ api = window.spqrDesktop?.bridge, visible = true }: ForumBoardProps = {}) {
   const roster = useSpqrRoster(api)
   const layout = useStore($workflowLayout)
   const board = useStore($forumBoard)
   const running = useStore($runningTopics)
   const draft = useStore($everyoneChatDraft)
+  const saveError = useStore($forumSaveError)
+  const visibleRef = useRef(visible)
+  visibleRef.current = visible
   const [openId, setOpenId] = useState(() => board.topics[0]?.id ?? '')
   const [title, setTitle] = useState('')
   const [selected, setSelected] = useState<string[]>(loadForumRecipients)
@@ -54,11 +63,11 @@ export function ForumBoard({ api = window.spqrDesktop?.bridge }: { api?: BridgeA
   const topic = board.topics.find(t => t.id === openId) ?? board.topics[0]
   const newestAt = topic?.posts.at(-1)?.at ?? 0
 
-  // Reading a topic marks it read.
+  // Reading a topic marks it read, but only while the Forum is on screen.
   useEffect(() => {
-    if (topic && newestAt) {updateForumBoard(b => markRead(b, JIMMY, topic.id, newestAt))}
+    if (visible && topic && newestAt) {updateForumBoard(b => markRead(b, JIMMY, topic.id, newestAt))}
     logEnd.current?.scrollIntoView?.({ block: 'end' })
-  }, [topic?.id, newestAt])
+  }, [topic?.id, newestAt, visible])
 
   const available = roster.agents.filter(agent => agent.enabled).map(agent => agent.id)
   const workspace = roster.status?.forumWorkspace ?? ''
@@ -105,7 +114,7 @@ export function ForumBoard({ api = window.spqrDesktop?.bridge }: { api?: BridgeA
         : null,
       onAgentPost: (where, post) => {
         recordEveryoneMessage()
-        notifyPost(where, post)
+        notifyPost(where, post, visibleRef.current)
       }
     }
     recordEveryoneMessage()
@@ -132,7 +141,7 @@ export function ForumBoard({ api = window.spqrDesktop?.bridge }: { api?: BridgeA
             <li key={t.id}>
               <button aria-current={t.id === topic?.id ? 'true' : undefined} onClick={() => setOpenId(t.id)} type="button">
                 <span>{t.title}</span>
-                {t.id !== topic?.id && topicUnread(board, t) && <i aria-label="unread" className="spqr-forum-dot" />}
+                {(t.id !== topic?.id || !visible) && topicUnread(board, t) && <i aria-label="unread" className="spqr-forum-dot" />}
               </button>
             </li>
           ))}
@@ -163,6 +172,7 @@ export function ForumBoard({ api = window.spqrDesktop?.bridge }: { api?: BridgeA
               <button aria-pressed={selected.includes(id)} key={id} onClick={() => toggle(id)} type="button">{id}</button>
             ))}
           </div>
+          {saveError && <p className="spqr-forum-notice" role="alert">{saveError}</p>}
           <div aria-label={`Posts in ${topic.title}`} className="spqr-forum-log" role="log">
             {!topic.posts.length && <p>No posts yet. @mention agents to wake them; they read the whole topic.</p>}
             {topic.posts.map(post => (

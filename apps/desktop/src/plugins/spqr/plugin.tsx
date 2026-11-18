@@ -61,6 +61,11 @@ function SpqrMarker() {
   )
 }
 
+/** The Forum pane stays mounted while hidden; it only marks posts read while on screen. */
+function ForumBoardPane() {
+  return <ForumBoard visible={useStore(host.paneVisibility('spqr:everyone'))} />
+}
+
 /** The Forum's door carries Jimmy's unread count. */
 function ForumMenu() {
   const unread = forumUnreadCount(useStore($forumBoard))
@@ -313,7 +318,7 @@ const plugin: HermesPlugin = {
         lifecycleKeepAlive: true,
         dock: { pane: 'workspace', pos: 'bottom', enforce: true }
       },
-      render: () => <ForumBoard />
+      render: () => <ForumBoardPane />
     })
 
     // The far-edge column of the home sketch, now two windows instead of one
