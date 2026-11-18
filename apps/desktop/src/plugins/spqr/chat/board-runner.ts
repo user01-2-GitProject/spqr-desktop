@@ -197,3 +197,25 @@ export async function postToTopic(deps: RunnerDeps, topicId: string, text: strin
 export function stopTopic(topicId: string) {
   generations.set(topicId, (generations.get(topicId) ?? 0) + 1)
 }
+
+export const FORGOTTEN_LINE = 'No reply: the Bridge no longer has this task.'
+
+/** Fill in replies that were still pending when SPQR closed. A task still running is
+ *  waited for; a Bridge that is unreachable leaves the post pending for next time. */
+export async function resumePendingPosts(api: BridgeApi): Promise<void> {
+  const pending = $forumBoard.get().topics.flatMap(t => t.posts
+    .filter(p => p.state === 'pending' && p.taskId && p.slot)
+    .map(p => ({ topicId: t.id, post: p })))
+
+  await Promise.all(pending.map(async ({ topicId, post }) => {
+    try {
+      const outcome = taskOutcome(await waitForBridgeTask(api, post.slot!, post.taskId!))
+      land(topicId, post.id, outcome.ok ? { text: outcome.text, state: 'done' } : { text: `Could not answer: ${outcome.text}`, state: 'failed' })
+    } catch (error) {
+      if (!bridgeErrorText(error).includes('unknown_task')) {return}
+      land(topicId, post.id, { text: FORGOTTEN_LINE, state: 'failed' })
+    }
+
+    await mirror(api, topicId)
+  }))
+}

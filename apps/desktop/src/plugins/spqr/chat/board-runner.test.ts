@@ -4,8 +4,8 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 import type { BridgeApi, StartInput } from '../bridge/types'
 import { resetForumEntities } from '../game/entities'
-import { $forumBoard, type ForumBoard, type ForumTopic, updateForumBoard } from './board'
-import { $runningTopics, postToTopic, type RunnerDeps, stopTopic } from './board-runner'
+import { $forumBoard, FORUM_BOARD_KEY, type ForumBoard, type ForumTopic, loadForumBoard, updateForumBoard } from './board'
+import { $runningTopics, postToTopic, resumePendingPosts, type RunnerDeps, stopTopic } from './board-runner'
 
 const AGENTS = ['codex', 'omp', 'puq']
 
@@ -150,4 +150,35 @@ test('@imperator answers first through the Workflow, then the agents', async () 
   expect(ask).toHaveBeenCalledWith('@imperator @codex plan?', expect.stringContaining('Release plan'))
   expect(posts().map(p => p.author)).toEqual(['Jimmy', 'Augustus · Imperator (omp)', 'codex'])
   expect(posts()[1]).toMatchObject({ kind: 'imperator', state: 'done' })
+})
+
+test('after a restart a pending reply is fetched by its task id', async () => {
+  const bridge = fakeBridge({})
+  vi.mocked(bridge.api.get).mockImplementation(async ({ task_id }) => ({ task_id, agent_id: 'codex', state: 'succeeded', terminal: true, result_text: 'Late but here.' }))
+  updateForumBoard(board => ({ ...board, topics: [{ ...topic, posts: [
+    { id: 'p', author: 'codex', kind: 'agent', text: 'codex is replying…', state: 'pending', at: 1, taskId: 'task-9', slot: 'caesar' }
+  ] }] }))
+  await resumePendingPosts(bridge.api)
+
+  expect(bridge.api.get).toHaveBeenCalledWith(expect.objectContaining({ slot: 'caesar', task_id: 'task-9' }))
+  expect(posts()[0]).toMatchObject({ text: 'Late but here.', state: 'done' })
+})
+
+test('after a restart a reply whose task the Bridge forgot is marked failed', async () => {
+  const bridge = fakeBridge({})
+  vi.mocked(bridge.api.get).mockRejectedValue(new Error('unknown_task: no such task_id'))
+  updateForumBoard(board => ({ ...board, topics: [{ ...topic, posts: [
+    { id: 'p', author: 'codex', kind: 'agent', text: 'codex is replying…', state: 'pending', at: 1, taskId: 'task-9', slot: 'caesar' }
+  ] }] }))
+  await resumePendingPosts(bridge.api)
+
+  expect(posts()[0]).toMatchObject({ state: 'failed', text: 'No reply: the Bridge no longer has this task.' })
+})
+
+test('a pending reply without a task id loads as failed', () => {
+  localStorage.setItem(FORUM_BOARD_KEY, JSON.stringify({ topics: [{ ...topic, posts: [
+    { id: 'p', author: 'codex', kind: 'agent', text: 'codex is replying…', state: 'pending', at: 1 }
+  ] }], readBy: {} }))
+
+  expect(loadForumBoard().topics[0]!.posts[0]).toMatchObject({ state: 'failed' })
 })
