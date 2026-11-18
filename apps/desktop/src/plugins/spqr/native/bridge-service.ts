@@ -16,6 +16,8 @@ import { McpStdioClient, type SpawnSpec } from './mcp-stdio'
 const SLOT_RE = /^[a-z][a-z0-9_-]{0,31}$/
 const MAX_JOBS = 200
 const MAX_TASK = 20_000
+const FORUM_SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/
+const MAX_FORUM_TOPIC = 2_000_000
 const POLL_WAIT_MAX = 10
 
 /**
@@ -45,6 +47,7 @@ export interface BridgeStatus {
   slots: string[]
   /** Where tasks run by default: the SPQR project's workspaces folder, next to the bridge repo. */
   defaultWorkspace: string
+  forumWorkspace: string
 }
 
 export interface StoredJob {
@@ -167,8 +170,38 @@ export class BridgeService {
       daemonRunning: serviceActive ?? existsSync(this.socket),
       scriptFound: existsSync(this.script),
       slots: this.slots(),
-      defaultWorkspace: [path.join(path.dirname(this.paths.repo), 'workspaces'), path.join(this.paths.repo, 'workspaces')].find(existsSync) ?? path.join(this.paths.repo, 'workspaces')
+      defaultWorkspace: this.defaultWorkspace(),
+      forumWorkspace: this.forumWorkspace()
     }
+  }
+
+  private defaultWorkspace() {
+    return [path.join(path.dirname(this.paths.repo), 'workspaces'), path.join(this.paths.repo, 'workspaces')].find(existsSync) ?? path.join(this.paths.repo, 'workspaces')
+  }
+
+  /** The Forum's own workspace: Forum turns get their own Bridge lineage, and topic files live here. */
+  private forumWorkspace() {
+    return path.join(this.defaultWorkspace(), 'forum')
+  }
+
+  /** Mirror one Forum topic to forum/<slug>.md. The renderer names the topic, never a path. */
+  async writeForumTopic(raw: unknown): Promise<{ path: string }> {
+    const input = (raw ?? {}) as Record<string, unknown>
+    const slug = input.slug
+
+    if (typeof slug !== 'string' || !FORUM_SLUG.test(slug)) {throw new Error('invalid_slug')}
+
+    if (typeof input.markdown !== 'string') {throw new Error('markdown is invalid')}
+
+    if (input.markdown.length > MAX_FORUM_TOPIC) {throw new Error('too_large')}
+    const dir = this.forumWorkspace()
+    const target = path.join(dir, `${slug}.md`)
+    const tmp = path.join(dir, `.${slug}.md.tmp`)
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(tmp, input.markdown, { mode: 0o644 })
+    renameSync(tmp, target)
+
+    return { path: target }
   }
 
   async setDaemonEnabled(enabled: unknown): Promise<BridgeStatus> {

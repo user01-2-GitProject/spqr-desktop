@@ -20,7 +20,8 @@ const spqrBridge = {
   startForumTask: (input: unknown) => ipcRenderer.invoke('spqr:bridge:start-forum-task', input),
   get: (input: unknown) => ipcRenderer.invoke('spqr:bridge:get', input),
   cancel: (input: unknown) => ipcRenderer.invoke('spqr:bridge:cancel', input),
-  jobs: () => ipcRenderer.invoke('spqr:bridge:jobs')
+  jobs: () => ipcRenderer.invoke('spqr:bridge:jobs'),
+  writeForumTopic: (input: unknown) => ipcRenderer.invoke('spqr:bridge:forum-write', input)
 }
 
 // SPQR first-launch setup and the read-only Library of Alexandria folder.

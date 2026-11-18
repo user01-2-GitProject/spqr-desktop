@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, test } from 'vitest'
@@ -101,4 +101,27 @@ test('lists slots, treating only a missing config dir as no slots', () => {
   writeFileSync(file, '')
   const broken = new BridgeService({ configDir: file, repo: root }, path.join(root, 'state'))
   expect(() => broken.slots()).toThrow(/could not be read/)
+})
+
+test('writes a Forum topic file into the forum folder atomically', async () => {
+  const { root, service } = sandbox()
+  mkdirSync(path.join(root, 'workspaces'))
+
+  await expect(service.writeForumTopic({ slug: 'release-plan', markdown: '# Release plan\n' }))
+    .resolves.toEqual({ path: path.join(root, 'workspaces', 'forum', 'release-plan.md') })
+  expect(readFileSync(path.join(root, 'workspaces', 'forum', 'release-plan.md'), 'utf8')).toBe('# Release plan\n')
+  expect(readdirSync(path.join(root, 'workspaces', 'forum'))).toEqual(['release-plan.md'])
+  expect((await service.status()).forumWorkspace).toBe(path.join(root, 'workspaces', 'forum'))
+})
+
+test('refuses Forum topic names that could leave the forum folder, and oversized topics', async () => {
+  const { root, service } = sandbox()
+  mkdirSync(path.join(root, 'workspaces'))
+
+  for (const slug of ['../x', 'a/b', 'Release', 'a'.repeat(65), '', '.hidden', 42]) {
+    await expect(service.writeForumTopic({ slug, markdown: 'x' })).rejects.toThrow('invalid_slug')
+  }
+
+  await expect(service.writeForumTopic({ slug: 'big', markdown: 'x'.repeat(2_000_001) })).rejects.toThrow('too_large')
+  expect(existsSync(path.join(root, 'workspaces', 'x'))).toBe(false)
 })

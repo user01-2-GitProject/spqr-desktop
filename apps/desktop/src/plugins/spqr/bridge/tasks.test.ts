@@ -23,7 +23,8 @@ function fakeApi(jobs: StoredJob[] = []): BridgeApi {
     startForumTask: vi.fn(),
     get: vi.fn(async ({ task_id }) => ({ task_id, agent_id: 'puq', state: 'succeeded', terminal: true, result_text: 'SPQR OK 41' })),
     cancel: vi.fn(async ({ task_id }) => ({ task_id, agent_id: 'puq', state: 'cancelled', terminal: true, error: 'Stopped by user.' })),
-    jobs: vi.fn(async () => jobs)
+    jobs: vi.fn(async () => jobs),
+    writeForumTopic: vi.fn(async () => ({ path: '/w/forum/t.md' }))
   }
 }
 
