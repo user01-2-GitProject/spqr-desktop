@@ -1,24 +1,30 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
+
+import { FIT_MIN_SCALE, useZoomPan } from '@/components/ui/use-zoom-pan'
 
 import { Bust } from './busts/Bust'
 import { type Emperor, EMPERORS } from './emperors'
 import { roman } from './roman'
 import type { BridgeAgent } from './types'
-import { dropVine, type Point, vineShape } from './vines'
+import { type WorkflowLayout } from '../workflow/layout'
+import { type Point, vineShape } from './vines'
 
 /** A grape vine from the throne to a square: a drooping curve with leaves and a cluster. */
-function Vine({ from, to, onCut, label }: { from: Point; to: Point; onCut?: () => void; label?: string }) {
+function Vine({ from, to, onCut, onSelect, selected, label }: { from: Point; to: Point; onCut?: () => void; onSelect?: () => void; selected?: boolean; label?: string }) {
   const { d, leaves, grapes } = vineShape(from, to)
+  const midpoint = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 }
 
   return (
-    <g className="throne-vine" data-draft={onCut ? undefined : ''}>
-      {onCut && (
+    <g className="throne-vine" data-draft={onSelect ? undefined : ''} data-selected={selected || undefined}>
+      {onSelect && (
         <path
           aria-label={label}
           className="throne-vine-hit"
           d={d}
-          onClick={onCut}
+          onClick={onSelect}
+          onKeyDown={e => {if (e.key === 'Enter' || e.key === ' ') {e.preventDefault(); onSelect()}}}
           role="button"
+          tabIndex={0}
         >
           <title>{label}</title>
         </path>
@@ -41,138 +47,167 @@ function Vine({ from, to, onCut, label }: { from: Point; to: Point; onCut?: () =
       ].map(([dx, dy], i) => (
         <circle className="throne-vine-grape" cx={grapes.x + dx} cy={grapes.y + 6 + dy} key={i} r={2.8} />
       ))}
+      {selected && onCut && <g aria-label={label} className="throne-vine-cut" onClick={onCut} onKeyDown={e => {if (e.key === 'Enter' || e.key === ' ') {e.preventDefault(); onCut()}}} role="button" tabIndex={0} transform={`translate(${midpoint.x} ${midpoint.y})`}>
+        <circle r="9" />
+        <text aria-hidden="true" textAnchor="middle" y="4">×</text>
+      </g>}
     </g>
   )
 }
 
-type Drag = { from: string | null; pointer: Point }
-
-const rank = (body: string[], id: string) => {
-  const i = body.indexOf(id)
-
-  return i < 0 ? Number.MAX_SAFE_INTEGER : i
+type Drag = { from: string; vineId?: string; pointer: Point }
+type TileDrag = { id: string; offset: Point; pointerId: number }
+const KEYBOARD_STEP = 20
+const TILE = { width: 160, height: 96 }
+// The emperor's card (.throne-square) sits at left 270px, top 8px, 22rem wide
+// and ~330px tall, centred on x≈446. Default tiles go BELOW it: the Delegator
+// centred under the card, then rows of four positions centred under that.
+const autoAt = (id: string, order: string[]): Point => {
+  if (id === 'delegator') {return { x: 360, y: 360 }}
+  const index = order.filter(item => item !== 'delegator').indexOf(id)
+  return { x: 100 + (index % 4) * 180, y: 540 + Math.floor(index / 4) * 140 }
 }
+const edgePoints = (from: Point, to: Point): { from: Point; to: Point } => ({
+  from: { x: from.x + TILE.width / 2, y: from.y + TILE.height },
+  to: { x: to.x + TILE.width / 2, y: to.y }
+})
+const roleOf = (id: string) => id === 'delegator' ? 'Legatus' : 'Adiutor'
 
 /**
  * Caesar's square: the emperor on his throne, and the squares beneath him.
- * Drag a grape vine from the throne's port to a square to have him delegate
- * to it (ComfyUI-style); drag a vine's end off its square, or click the vine,
- * to cut it. Vines decide who, and how many, he delegates to.
+ * Each position has an independent port; vines are the shared workflow graph.
  */
 export function Throne({
   agents,
-  body,
+  layout,
   emperor,
   crowned,
-  slots,
-  brain,
   active,
-  onBrain,
   onEmperor,
-  onBody,
+  onAddVine,
+  onMoveVine,
+  onCutVine,
+  onMovePosition,
+  onTidy,
   onGiveTask,
   text
 }: {
-  agents: BridgeAgent[]
-  body: string[]
+  agents: Array<BridgeAgent & { slot: string }>
+  layout: WorkflowLayout
   emperor: Emperor
   crowned: boolean
-  slots: string[]
-  brain: string
-  active: null | number
-  onBrain: (slot: string) => void
+  active: string | null
   onEmperor: (id: string) => void
-  onBody: (body: string[]) => void
-  onGiveTask: (index: number) => void
-  text: { model: string; emperor: string; giveTask: string; ready: string; idle: string; dragHint: string }
+  onAddVine: (from: string, to: string) => void
+  onMoveVine: (vineId: string, from: string, to: string) => void
+  onCutVine: (vineId: string) => void
+  onMovePosition: (positionId: string, at: Point) => void
+  onTidy: () => void
+  onGiveTask: (positionId: string) => void
+  text: { emperor: string; giveTask: string; ready: string; idle: string; dragHint: string }
 }) {
   const stage = useRef<HTMLDivElement>(null)
-  const port = useRef<HTMLSpanElement>(null)
-  const squares = useRef(new Map<string, HTMLDivElement>())
-  const [points, setPoints] = useState<{ from: Point; to: Record<string, Point> }>({ from: { x: 0, y: 0 }, to: {} })
+  const fit = useZoomPan<HTMLDivElement>({ enabled: false, minScale: FIT_MIN_SCALE })
   const [drag, setDrag] = useState<Drag | null>(null)
-
-  const measure = useCallback(() => {
-    const root = stage.current?.getBoundingClientRect()
-
-    if (!root || !port.current) {return}
-
-    const centre = (el: Element, edge: 'top' | 'bottom'): Point => {
-      const r = el.getBoundingClientRect()
-
-      return { x: r.left + r.width / 2 - root.left, y: (edge === 'top' ? r.top : r.bottom) - root.top }
-    }
-
-    const to: Record<string, Point> = {}
-    squares.current.forEach((el, id) => {
-      const socket = el.querySelector('.throne-socket')
-
-      if (socket) {to[id] = centre(socket, 'top')}
-    })
-    setPoints({ from: centre(port.current, 'bottom'), to })
-  }, [])
-
-  useLayoutEffect(measure, [measure, agents, body])
-
-  useEffect(() => {
-    if (!stage.current) {return}
-    const observer = new ResizeObserver(measure)
-    observer.observe(stage.current)
-
-    return () => observer.disconnect()
-  }, [measure])
+  const [tileDrag, setTileDrag] = useState<TileDrag | null>(null)
+  const [draftAt, setDraftAt] = useState<Record<string, Point>>({})
+  const [selectedVine, setSelectedVine] = useState<string | null>(null)
+  const setStage = useCallback((node: HTMLDivElement | null) => {
+    stage.current = node
+    fit.setContentEl(node)
+  }, [fit.setContentEl])
+  const at = (id: string) => draftAt[id] ?? layout.positions[id]?.at ?? autoAt(id, layout.positionOrder)
+  const reachable = reachableFromDelegator(layout)
+  const roleLabel = (id: string) => id === 'delegator' ? roleOf(id) : `${roleOf(id)} ${roman(layout.positionOrder.indexOf(id) + 1)}`
+  const stageSize = layout.positionOrder.reduce((size, id) => {
+    const point = at(id)
+    return { width: Math.max(size.width, point.x + TILE.width + 40), height: Math.max(size.height, point.y + TILE.height + 40) }
+  }, { width: 760, height: 540 })
 
   const local = (e: { clientX: number; clientY: number }): Point => {
     const r = stage.current!.getBoundingClientRect()
 
-    return { x: e.clientX - r.left, y: e.clientY - r.top }
+    return { x: (e.clientX - r.left) / fit.scale, y: (e.clientY - r.top) / fit.scale }
   }
+  const tileAtPointer = (pointer: Point, offset: Point): Point => ({
+    x: Math.max(0, pointer.x - offset.x),
+    y: Math.max(0, pointer.y - offset.y)
+  })
 
-  const startFromThrone = (e: React.PointerEvent) => {
+  const startPort = (id: string, e: React.PointerEvent, moveIncoming = false) => {
     e.preventDefault()
     ;(e.target as Element).setPointerCapture?.(e.pointerId)
-    setDrag({ from: null, pointer: local(e) })
-  }
-
-  // Grabbing a connected square's socket lifts that vine so it can be moved or cut.
-  const startFromSquare = (id: string) => (e: React.PointerEvent) => {
-    if (!body.includes(id)) {return startFromThrone(e)}
-    e.preventDefault()
-    ;(e.target as Element).setPointerCapture?.(e.pointerId)
-    setDrag({ from: id, pointer: local(e) })
+    const vine = moveIncoming ? Object.values(layout.vines).find(item => item.toPositionId === id) : undefined
+    if (moveIncoming && !vine) {return}
+    setDrag({ from: vine?.fromPositionId ?? id, vineId: vine?.id, pointer: local(e) })
   }
 
   const move = (e: React.PointerEvent) => {
     if (drag) {setDrag({ ...drag, pointer: local(e) })}
+    if (tileDrag && e.pointerId === tileDrag.pointerId) {
+      const pointer = local(e)
+      setDraftAt(current => ({ ...current, [tileDrag.id]: tileAtPointer(pointer, tileDrag.offset) }))
+    }
   }
 
   const drop = (e: React.PointerEvent) => {
+    if (tileDrag && e.pointerId === tileDrag.pointerId) {
+      onMovePosition(tileDrag.id, tileAtPointer(local(e), tileDrag.offset))
+      setTileDrag(null)
+      setDraftAt(current => {
+        const next = { ...current }
+        delete next[tileDrag.id]
+        return next
+      })
+      return
+    }
     if (!drag) {return}
 
     const target = document
       .elementsFromPoint(e.clientX, e.clientY)
-      .map(el => el.closest('[data-throne-square]'))
+      .map(el => el.closest('[data-throne-input]'))
       .find(Boolean)
-      ?.getAttribute('data-throne-square')
+      ?.getAttribute('data-throne-input')
 
-    const next = dropVine(body, drag.from, target)
-
-    if (next.join('\n') !== body.join('\n')) {onBody(next)}
+    if (target && drag.from !== target) {
+      if (drag.vineId) {onMoveVine(drag.vineId, drag.from, target)}
+      else {onAddVine(drag.from, target)}
+    } else if (!target && drag.vineId) {onCutVine(drag.vineId)}
     setDrag(null)
   }
-
-  const cut = (id: string) => onBody(body.filter(member => member !== id))
+  const startTile = (id: string, e: React.PointerEvent) => {
+    if ((e.target as Element).closest('button, select, .throne-socket, .throne-output-port')) {return}
+    const point = at(id)
+    const pointer = local(e)
+    ;(e.currentTarget as Element).setPointerCapture?.(e.pointerId)
+    setTileDrag({ id, pointerId: e.pointerId, offset: { x: pointer.x - point.x, y: pointer.y - point.y } })
+  }
+  const nudge = (id: string, e: React.KeyboardEvent) => {
+    const delta = { ArrowLeft: [-KEYBOARD_STEP, 0], ArrowRight: [KEYBOARD_STEP, 0], ArrowUp: [0, -KEYBOARD_STEP], ArrowDown: [0, KEYBOARD_STEP] }[e.key]
+    if (!delta) {return}
+    e.preventDefault()
+    const point = at(id)
+    onMovePosition(id, { x: Math.max(0, point.x + delta[0]), y: Math.max(0, point.y + delta[1]) })
+  }
+  const positionAgent = (id: string) => {
+    const occupant = layout.positions[id]?.occupant
+    return agents.find(agent => agent.id === occupant?.agentId && agent.slot === occupant?.slot)
+  }
 
   return (
     <section className="throne" data-austere={emperor.austere || undefined} data-crowned={crowned || undefined}>
-      <div className="throne-stage" onPointerCancel={() => setDrag(null)} onPointerMove={move} onPointerUp={drop} ref={stage}>
+      <div className="throne-toolbar"><button onClick={onTidy} type="button">Tidy</button></div>
+      <div className="throne-viewport" ref={fit.ref}>
+      <div className="throne-stage" onKeyDown={e => {
+        if (selectedVine && (e.key === 'Delete' || e.key === 'Backspace')) {onCutVine(selectedVine); setSelectedVine(null)}
+      }} onPointerCancel={() => {setDrag(null); setTileDrag(null); setDraftAt({})}} onPointerMove={move} onPointerUp={drop} ref={setStage} style={{ ...fit.style, width: stageSize.width, height: stageSize.height }}>
         <svg aria-hidden="false" className="throne-vines">
-          {body.map(id =>
-            points.to[id] && drag?.from !== id ? (
-              <Vine from={points.from} key={id} label={`Cut the vine to ${id}`} onCut={() => cut(id)} to={points.to[id]} />
-            ) : null
-          )}
-          {drag && <Vine from={points.from} to={drag.pointer} />}
+          {Object.values(layout.vines).map(vine => {
+            if (drag?.vineId === vine.id) {return null}
+            const points = edgePoints(at(vine.fromPositionId), at(vine.toPositionId))
+            return <Vine from={points.from} key={vine.id} label={`Cut the vine to ${roleLabel(vine.toPositionId)}`} onCut={() => {onCutVine(vine.id); setSelectedVine(null)}} onSelect={() => setSelectedVine(vine.id)} selected={selectedVine === vine.id} to={points.to} />
+          })}
+          {drag && <Vine from={edgePoints(at(drag.from), { x: drag.pointer.x - TILE.width / 2, y: drag.pointer.y - TILE.height / 2 }).from} to={drag.pointer} />}
         </svg>
 
         <div className="throne-square">
@@ -197,69 +232,72 @@ export function Throne({
                 ))}
               </select>
             </label>
-            <label>
-              {text.model}
-              <select onChange={e => onBrain(e.target.value)} value={brain}>
-                {slots.map(slot => (
-                  <option key={slot} value={slot}>
-                    {slot}
-                  </option>
-                ))}
-              </select>
-            </label>
           </div>
-          <span
-            aria-label={text.dragHint}
-            className="throne-port"
-            onPointerDown={startFromThrone}
-            ref={port}
-            role="button"
-            title={text.dragHint}
-          />
         </div>
 
         <div className="throne-squares">
-          {[...agents]
-            // Joined squares first, in vine order (II, III, …); free squares after.
-            .sort((a, b) => rank(body, a.id) - rank(body, b.id))
-            .map(agent => {
-            const index = body.indexOf(agent.id)
-            const linked = index >= 0
-
+          {layout.positionOrder.map((id, index) => {
+            const position = layout.positions[id]!
+            const agent = positionAgent(id)
+            const linked = Object.values(layout.vines).some(vine => vine.toPositionId === id)
             return (
               <div
-                className="throne-plot"
-                data-active={active === index || undefined}
+                className={id === 'delegator' ? 'throne-delegator' : 'throne-plot'}
+                data-active={active === id || undefined}
                 data-linked={linked || undefined}
-                data-throne-square={agent.id}
-                key={agent.id}
-                ref={el => {
-                  if (el) {squares.current.set(agent.id, el)}
-                  else {squares.current.delete(agent.id)}
-                }}
+                data-dragging={tileDrag?.id === id || undefined}
+                data-throne-square={id}
+                key={id}
+                onKeyDown={e => nudge(id, e)}
+                onPointerDown={e => startTile(id, e)}
+                style={{ left: at(id).x, top: at(id).y }}
+                tabIndex={0}
               >
-                <span className="throne-socket" onPointerDown={startFromSquare(agent.id)} title={text.dragHint} />
-                <span className="throne-plot-num">{linked ? roman(index + 2) : '·'}</span>
-                <strong>{agent.id}</strong>
+                <button className="throne-socket" data-throne-input={id} onPointerDown={e => startPort(id, e, true)} title={text.dragHint} type="button" aria-label={`${roleLabel(id)} incoming vine port`} />
+                {id !== 'delegator' && <span className="throne-plot-num">{roman(index + 1)}</span>}
+                {id === 'delegator' && <span>{roleOf(id)}</span>}
+                <strong>{id === 'delegator' ? '' : `${roleOf(id)}: `}{agent ? `${agent.id} · ${position.occupant?.slot}` : 'Unassigned'}</strong>
                 <span className="throne-plot-state">
-                  <span className={agent.enabled ? 'bridge-dot ok' : 'bridge-dot off'} />
-                  {agent.enabled ? text.ready : text.idle}
+                  <span className={agent?.enabled ? 'bridge-dot ok' : 'bridge-dot off'} />
+                  {agent ? (agent.enabled ? text.ready : text.idle) : text.idle}
                 </span>
-                {linked && (
-                  <button
-                    className="throne-give"
-                    disabled={!agent.enabled}
-                    onClick={() => onGiveTask(index)}
-                    type="button"
-                  >
-                    {text.giveTask}
-                  </button>
-                )}
+                <button className="throne-output-port" onPointerDown={e => startPort(id, e)} title={text.dragHint} type="button" aria-label={`${roleLabel(id)} outgoing vine port`} />
+                {/* The Imperator and every position connected to it by grapevines
+                    (directly or through a chain) take tasks; a disconnected
+                    position stays visible but idle until it is vined again. */}
+                <button
+                  className="throne-give"
+                  disabled={!agent?.enabled || !reachable.has(id)}
+                  onClick={() => onGiveTask(id)}
+                  type="button"
+                >
+                  {text.giveTask}
+                </button>
               </div>
             )
           })}
         </div>
       </div>
+      </div>
     </section>
   )
+}
+
+/** Positions the Imperator reaches through grapevines, the Imperator included. */
+function reachableFromDelegator(layout: { vines: Record<string, { fromPositionId: string; toPositionId: string }> }): Set<string> {
+  const reached = new Set(['delegator'])
+  const queue = ['delegator']
+
+  while (queue.length) {
+    const from = queue.shift() as string
+
+    for (const vine of Object.values(layout.vines)) {
+      if (vine.fromPositionId === from && !reached.has(vine.toPositionId)) {
+        reached.add(vine.toPositionId)
+        queue.push(vine.toPositionId)
+      }
+    }
+  }
+
+  return reached
 }

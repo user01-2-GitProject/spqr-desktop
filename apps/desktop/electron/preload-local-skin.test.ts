@@ -23,7 +23,7 @@ vi.mock('electron', () => electron)
 
 test('the preload carries the local skin across before the renderer starts', async () => {
   await import('./preload')
-  const [, bridge] = electron.contextBridge.exposeInMainWorld.mock.calls[0]
+  const [, bridge] = electron.contextBridge.exposeInMainWorld.mock.calls.find(([name]) => name === 'hermesDesktop')!
 
   assert.deepEqual(bridge.localSkin, skin)
   assert.equal(

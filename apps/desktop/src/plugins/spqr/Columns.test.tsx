@@ -1,15 +1,12 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { ChatsColumn } from './Columns'
-
-const navigate = vi.hoisted(() => vi.fn())
+import { FeynmanColumn, LibraryColumn } from './Columns'
 
 vi.mock('@hermes/plugin-sdk', async () => ({
-  ...(await vi.importActual('@/components/ui/button')),
-  host: { navigate }
+  ...(await vi.importActual('@/components/ui/button'))
 }))
 
 vi.mock('./FeynmanTerminal', () => ({
@@ -18,35 +15,59 @@ vi.mock('./FeynmanTerminal', () => ({
 
 afterEach(() => {
   cleanup()
-  navigate.mockReset()
-  delete (window as unknown as { hermesDesktop?: unknown }).hermesDesktop
+  delete (window as unknown as { spqrDesktop?: unknown }).spqrDesktop
 })
 
-describe('furthest-right Library and Feynman column', () => {
-  it('stacks the interactive Library graph above the Feynman terminal', async () => {
-    ;(window as unknown as { hermesDesktop: unknown }).hermesDesktop = {
-      sharedMemory: {
+describe('the far-edge Library and Feynman windows', () => {
+  it('shows the interactive Library graph without the terminal', async () => {
+    ;(window as unknown as { spqrDesktop: unknown }).spqrDesktop = {
+      library: {
         list: vi.fn(async () => ({
+          directory: '/library',
           notes: [
-            { id: 'alpha', title: 'Alpha', content: '[[Beta]]', revision: '1', updatedAt: '' },
-            { id: 'beta', title: 'Beta', content: '', revision: '1', updatedAt: '' }
-          ]
+            { id: 'alpha.md', title: 'Alpha', content: '[[Beta]]', revision: '1', updatedAt: '' },
+            { id: 'beta.md', title: 'Beta', content: '', revision: '1', updatedAt: '' }
+          ],
+          truncated: false
         }))
       }
     }
 
-    const { container } = render(<ChatsColumn />)
-    const sections = container.querySelectorAll(':scope > [data-slot="spqr_chats"] > section')
+    const { container } = render(<LibraryColumn />)
 
-    expect(sections).toHaveLength(2)
-    expect(sections[0]?.classList.contains('spqr-chats-map')).toBe(true)
-    expect(sections[1]?.classList.contains('spqr-chats-feynman')).toBe(true)
+    expect(container.querySelector('[data-slot="spqr_library"]')).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'Library of Alexandria' })).toBeTruthy()
-    expect(screen.getByRole('heading', { name: 'Feynman' })).toBeTruthy()
-    expect(screen.getByTestId('feynman-terminal')).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: 'Feynman' })).toBeNull()
+    expect(screen.queryByTestId('feynman-terminal')).toBeNull()
 
     const alpha = await screen.findByRole('button', { name: 'Open Alpha' })
     fireEvent.click(alpha)
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/shared-memory'))
+    expect((await screen.findByRole('article', { name: 'Read Alpha' })).textContent).toContain('[[Beta]]')
+    expect(screen.queryByText(/Burn|Delete|Edit/)).toBeNull()
+  })
+
+  it('shows the Feynman terminal without the Library', () => {
+    const { container } = render(<FeynmanColumn />)
+
+    expect(container.querySelector('[data-slot="spqr_feynman"]')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Feynman' })).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: 'Library of Alexandria' })).toBeNull()
+    expect(screen.getByTestId('feynman-terminal')).toBeTruthy()
+  })
+
+  it('waits for the Library read before offering setup and reports a capped result', async () => {
+    let resolve!: (value: { directory: string; notes: []; truncated: boolean }) => void
+    const list = vi.fn(() => new Promise<{ directory: string; notes: []; truncated: boolean }>(done => {resolve = done}))
+    ;(window as unknown as { spqrDesktop: unknown }).spqrDesktop = { library: { list } }
+
+    render(<LibraryColumn />)
+
+    expect(screen.getByRole('status').textContent).toContain('Reading the Library')
+    expect(screen.queryByRole('button', { name: 'Choose Library folder' })).toBeNull()
+
+    await act(async () => resolve({ directory: '/library', notes: [], truncated: true }))
+
+    expect(await screen.findByText('Showing the first notes returned by the Library.')).toBeTruthy()
+    expect(screen.queryByRole('status')).toBeNull()
   })
 })

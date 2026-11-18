@@ -1,12 +1,24 @@
 import { useStore } from '@nanostores/react'
-import { type KeyboardEvent, type PointerEvent, useEffect, useMemo, useState } from 'react'
+import { type KeyboardEvent, type PointerEvent, useEffect, useMemo, useRef, useState } from 'react'
 
-import forumTravertineFloor from './design/assets/forum-travertine-floor-v1.png'
-import { $forumActiveEntityId, $forumEntities, advanceForumEntity, forumRoomIdAt, moveForumEntity, routeForumEntityTo } from './entities'
+import { type ActivityReading, fixtureRoleForRoom, readActivity } from './activity'
+import { $forumActiveEntityId, $forumEntities, advanceForumEntity, forumEntityDestination, forumRoomIdAt, moveForumEntity, routeForumEntityTo, syncForumAgentRoster } from './entities'
+import { dutyKey, dutyPlan, isActiveTaskState } from './duty'
 import { $forumSealedRooms } from './doors'
-import { $forumStationHistory, $forumWorld, editForumStation, redoForumStationEdit, resetForumStation, undoForumStationEdit } from './model/forum-store'
+import { $forumStationHistory, $forumUnplacedFixtures, $forumWorld, editForumStation, redoForumStationEdit, resetForumStation, undoForumStationEdit } from './model/forum-store'
 import { createForumWorld } from './model/forum'
 import { ForumEntityOverlay } from './ForumEntityOverlay'
+import { buildForumIsoScene } from './render/forum-iso-scene'
+import { readForumItemSignals, type ForumItemSignalSnapshot } from './item-signals'
+import type { BridgeApi } from '../bridge/types'
+import { useSpqrRoster } from '../bridge/roster'
+import { spqrTaskKey, useSpqrTasks } from '../bridge/tasks'
+import { EMPEROR_EVENT, loadEmperor } from '../bridge/emperors'
+import { $workflowLayout } from '../workflow/store'
+import { $everyoneChatTimestamps } from '../chat/everyone-metrics'
+import type { MemoryApi } from '../memory/types'
+import { ForumIsoStage } from './render/ForumIsoStage'
+import { createIsoMetrics, isoPickTile } from './render/iso'
 import type { StationRoom, TilePoint } from './model/station'
 import {
   $forumGameState,
@@ -29,14 +41,74 @@ function roomCenter(bounds: { x1: number; y1: number; x2: number; y2: number }):
 }
 
 export function ForumLevelView() {
+  const api = window.spqrDesktop?.bridge as BridgeApi | undefined
+  const roster = useSpqrRoster(api)
+  const tasks = useSpqrTasks(api, roster.slot)
+  const memoryApi = window.spqrDesktop?.memory as MemoryApi | undefined
+  const chatTimestamps = useStore($everyoneChatTimestamps)
+  const [memoryNotes, setMemoryNotes] = useState<number | undefined>()
+  const [councilMembers, setCouncilMembers] = useState<number | undefined>()
+  const workflowLayout = useStore($workflowLayout)
+  const [persona, setPersona] = useState(() => ({ emperor: loadEmperor() }))
+  useEffect(() => {
+    if (!roster.status) {return}
+    syncForumAgentRoster(roster.agents.filter(agent => agent.enabled).map(agent => ({ slot: agent.slot, agentId: agent.id })))
+  }, [roster.agents, roster.status])
+  useEffect(() => {
+    const refreshPersona = () => setPersona({ emperor: loadEmperor() })
+    window.addEventListener(EMPEROR_EVENT, refreshPersona)
+    window.addEventListener('storage', refreshPersona)
+    return () => {
+      window.removeEventListener(EMPEROR_EVENT, refreshPersona)
+      window.removeEventListener('storage', refreshPersona)
+    }
+  }, [])
+  useEffect(() => {
+    if (!api) {return}
+    let current = true
+    void api.forumRoomTeams().then(teams => {
+      if (current) {setCouncilMembers(teams.curia?.length ?? 0)}
+    }).catch(() => {if (current) {setCouncilMembers(undefined)}})
+    return () => {current = false}
+  }, [api])
+  const signalSnapshot = useMemo<ForumItemSignalSnapshot>(() => {
+    const oldestRunning = tasks.jobs.filter(job => job.state === 'running').sort((a, b) => a.created_at - b.created_at)[0]
+
+    return {
+      status: roster.status,
+      jobs: tasks.jobs,
+      oldestRunning: oldestRunning ? tasks.details[spqrTaskKey(oldestRunning.slot, oldestRunning.task_id)] : undefined,
+      maxTimeoutSeconds: oldestRunning ? roster.maxTimeoutSeconds : undefined,
+      enabledAgents: roster.error ? undefined : roster.agents.filter(agent => agent.enabled).length,
+      councilMembers,
+      rostra: workflowLayout.positions.delegator?.occupant ? { emperorName: persona.emperor.name, brainSlot: workflowLayout.positions.delegator.occupant.slot } : null
+    }
+  }, [councilMembers, persona, roster.agents, roster.error, roster.maxTimeoutSeconds, roster.status, tasks.details, tasks.jobs, workflowLayout])
+  useEffect(() => {
+    if (!memoryApi) {return}
+    let live = true
+    const refresh = () => {void memoryApi.list().then(library => {if (live) {setMemoryNotes(library.notes.length)}}).catch(() => {if (live) {setMemoryNotes(undefined)}})}
+    refresh()
+    const timer = window.setInterval(refresh, 15000)
+    return () => {live = false; window.clearInterval(timer)}
+  }, [memoryApi])
+  const itemReadings = useMemo(() => readForumItemSignals(signalSnapshot, memoryNotes, chatTimestamps), [signalSnapshot, memoryNotes, chatTimestamps])
   const forumWorld = useStore($forumWorld)
   const { projection, presentationByZone } = forumWorld
+  const metrics = useMemo(() => createIsoMetrics({ tileSize: projection.tileSize }), [projection.tileSize])
+  // Memoised deliberately: the route tick re-renders this component every
+  // 110ms and the scene must not be rebuilt on each one.
+  const scene = useMemo(
+    () => buildForumIsoScene(projection, presentationByZone, metrics, itemReadings),
+    [projection, presentationByZone, metrics, itemReadings]
+  )
   const gameState = useStore($forumGameState)
   const navigationMessage = useStore($forumNavigationMessage)
   const navigationRequest = useStore($forumNavigationRequest)
   const sealedRooms = useStore($forumSealedRooms)
   const entities = useStore($forumEntities)
   const stationHistory = useStore($forumStationHistory)
+  const unplacedFixtures = useStore($forumUnplacedFixtures)
   const availableEntities = useMemo(() => entities.filter(entity => entity.available), [entities])
   const activeEntityId = useStore($forumActiveEntityId)
   const activeEntity = availableEntities.find(entity => entity.id === activeEntityId)
@@ -99,6 +171,28 @@ export function ForumLevelView() {
     }
   }, [activeEntity, navigationRequest, forumWorld, projection])
 
+  // Watched, not played: when a unit's duty changes it walks to the room for
+  // that kind of work, and back to the Ambulacra when it is free. Once per
+  // change, so a unit moved by hand between duties stays where it was put.
+  const dutyKeys = useRef<Record<string, string>>({})
+
+  useEffect(() => {
+    availableEntities.forEach((entity, index) => {
+      const duty = { taskId: entity.taskId, taskState: entity.taskState, taskRoomId: entity.taskRoomId ?? null }
+      const plan = dutyPlan({ ...duty, restIndex: index })
+      const key = dutyKey(duty, plan)
+
+      if (dutyKeys.current[entity.id] === key) {return}
+      dutyKeys.current[entity.id] = key
+
+      if (plan.kind === 'stay' || forumRoomIdAt(entity.position) === plan.roomId) {return}
+
+      const point = forumEntityDestination(plan.roomId)
+
+      if (point) {routeForumEntityTo(entity.id, point)}
+    })
+  }, [availableEntities])
+
   useEffect(() => {
     const hasRoutes = availableEntities.length ? availableEntities.some(entity => entity.route.length) : gameState.route.length > 0
 
@@ -114,7 +208,7 @@ export function ForumLevelView() {
     return () => window.clearTimeout(timer)
   }, [availableEntities, gameState.route, sealedRooms])
 
-  const handlePointerDown = (event: PointerEvent<SVGSVGElement>) => {
+  const handleTap = (event: PointerEvent<SVGSVGElement>) => {
     event.currentTarget.focus()
     const matrix = event.currentTarget.getScreenCTM()
 
@@ -126,7 +220,7 @@ export function ForumLevelView() {
     point.x = event.clientX
     point.y = event.clientY
     const localPoint = point.matrixTransform(matrix.inverse())
-    const localTile = { x: Math.floor(localPoint.x), y: Math.floor(localPoint.y) }
+    const localTile = isoPickTile(metrics, localPoint)
 
     if (!projection.zoneAt(localTile)) {
       return
@@ -171,10 +265,7 @@ export function ForumLevelView() {
     ? activeEntity.route.length ? [activeEntity.position, ...activeEntity.route] : []
     : gameState.route.length ? [gameState.position, ...gameState.route] : []
 
-  const routePoints = displayedRoute
-    .map(point => projection.worldToLocal(point))
-    .map(point => `${point.x + 0.5},${point.y + 0.5}`)
-    .join(' ')
+  const routeTiles = displayedRoute.map(point => projection.worldToLocal(point))
 
   const currentRoomName = currentZone ? presentationByZone[currentZone]?.name : undefined
   const currentRoomId = Object.entries(forumWorld.zoneIdByDesignId).find(([, zoneId]) => zoneId === currentZone)?.[0]
@@ -182,6 +273,32 @@ export function ForumLevelView() {
   const targetZone = destination ? projection.zoneAt(projection.worldToLocal(destination)) : null
   const targetRoom = targetZone ? presentationByZone[targetZone]?.name : undefined
   const targetRoomId = targetZone ? Object.entries(forumWorld.zoneIdByDesignId).find(([, zoneId]) => zoneId === targetZone)?.[0] : null
+
+  // The activity readout. Every posture traces back to a real Bridge signal.
+  const readings = useMemo(() => {
+    const result: Record<string, ActivityReading> = {}
+
+    for (const entity of availableEntities) {
+      const entityZone = projection.zoneAt(projection.worldToLocal(entity.position))
+      const entityRoomId = entityZone
+        ? Object.entries(forumWorld.zoneIdByDesignId).find(([, zoneId]) => zoneId === entityZone)?.[0]
+        : null
+
+      // While working, the unit belongs to its task's room, wherever it stands.
+      const taskRoomId = isActiveTaskState(entity.taskState) ? entity.taskRoomId ?? null : null
+      const dutyZone = (taskRoomId ? forumWorld.zoneIdByDesignId[taskRoomId] : null) ?? entityZone
+      const dutyRoomId = taskRoomId ?? entityRoomId
+
+      result[entity.id] = readActivity({
+        available: entity.available,
+        taskState: entity.taskState,
+        fixtureRole: dutyZone ? fixtureRoleForRoom(projection, dutyZone) : null,
+        destinationSealed: Boolean(dutyRoomId && sealedRooms.includes(dutyRoomId))
+      })
+    }
+
+    return result
+  }, [availableEntities, forumWorld.zoneIdByDesignId, projection, sealedRooms])
 
   const updateSelectedProp = (update: (prop: NonNullable<typeof selectedProp>) => NonNullable<typeof selectedProp>) => {
     if (!selectedPropId) {return { ok: false as const, message: 'Choose a prop first.' }}
@@ -338,16 +455,16 @@ export function ForumLevelView() {
       <div className="spqr-game-level-heading">
         <div>
           <span>WORLD I · NAVIGATION PREVIEW</span>
-          <strong>The Forum</strong>
+          <strong>The Colosseum</strong>
         </div>
-        <p>Select a bot in Party or the task dock. Click a floor tile to route it; focus the map and use arrows or WASD to move it.</p>
+        <p>Select a bot in Party or the task dock. Click a floor tile to route it; focus the map and use arrows or WASD to step it one tile. The view is isometric, so a step reads diagonally on screen.</p>
       </div>
       <details className="spqr-game-layout-editor">
-        <summary onClick={() => setEditorOpen(!editorOpen)}>Edit Forum layout</summary>
+        <summary onClick={() => setEditorOpen(!editorOpen)}>Edit Colosseum layout</summary>
         {editorOpen && <div>
           <label>
             Room or corridor
-            <select aria-label="Select Forum room or corridor" onChange={event => setSelectedRoomId(event.target.value || null)} value={selectedRoomId ?? ''}>
+            <select aria-label="Select Colosseum room or corridor" onChange={event => setSelectedRoomId(event.target.value || null)} value={selectedRoomId ?? ''}>
               <option value="">Choose a footprint</option>
               {forumWorld.station.order.map(id => <option key={id} value={id}>{forumWorld.station.rooms[id]?.name ?? id}</option>)}
             </select>
@@ -372,7 +489,7 @@ export function ForumLevelView() {
           </div>}
           <label>
             Prop
-            <select aria-label="Select Forum prop" onChange={event => setSelectedPropId(event.target.value || null)} value={selectedPropId ?? ''}>
+            <select aria-label="Select Colosseum prop" onChange={event => setSelectedPropId(event.target.value || null)} value={selectedPropId ?? ''}>
               <option value="">Choose a prop</option>
               {projection.props.map(prop => <option key={prop.id} value={prop.id}>{prop.type} · {prop.id}</option>)}
             </select>
@@ -409,153 +526,37 @@ export function ForumLevelView() {
           </div>
           <button disabled={!stationHistory.past.length} onClick={() => {undoForumStationEdit(); setEditMessage('Undid the last layout edit.')}}>Undo</button>
           <button disabled={!stationHistory.future.length} onClick={() => {redoForumStationEdit(); setEditMessage('Redid the last layout edit.')}}>Redo</button>
-          <button onClick={() => {resetForumStation(); setEditMessage('Restored the authored Forum layout.')}}>Reset layout</button>
+          <button onClick={() => {resetForumStation(); setEditMessage('Restored the authored Colosseum layout.')}}>Reset layout</button>
           <p aria-live="polite">{editMessage ?? 'Move props one tile at a time. Invalid placements are rejected.'}</p>
         </div>}
       </details>
-      <svg
-        aria-label="Playable navigation preview of the Forum level"
-        className="spqr-game-level-map"
+      <ForumIsoStage
+        destination={destination ? projection.worldToLocal(destination) : null}
+        label="Playable navigation preview of the Colosseum level"
+        localUnit={localUnit}
+        metrics={metrics}
         onKeyDown={handleKeyDown}
-        onPointerDown={handlePointerDown}
-        preserveAspectRatio="xMidYMid meet"
-        role="application"
-        tabIndex={0}
-        viewBox={`0 0 ${projection.cols} ${projection.rows}`}
+        onTap={handleTap}
+        presentationByZone={presentationByZone}
+        route={routeTiles}
+        scene={scene}
+        showLocalPreview={!availableEntities.length}
+        spawn={localSpawn}
       >
-        <defs>
-          <pattern
-            height={projection.rows}
-            id="spqr-forum-floor-art"
-            patternUnits="userSpaceOnUse"
-            width={projection.cols}
-            x={0}
-            y={0}
-          >
-            <image
-              height={projection.rows}
-              href={forumTravertineFloor}
-              preserveAspectRatio="none"
-              width={projection.cols}
-            />
-          </pattern>
-          <pattern height={1} id="spqr-forum-grid" patternUnits="userSpaceOnUse" width={1}>
-            <path d="M 1 0 L 0 0 0 1" fill="none" stroke="#171411" strokeOpacity="0.23" strokeWidth="0.035" />
-          </pattern>
-          <filter height="180%" id="spqr-forum-marker-glow" width="180%" x="-40%" y="-40%">
-            <feGaussianBlur result="blur" stdDeviation="0.14" />
-            <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
-          </filter>
-        </defs>
-        <rect fill="#171817" height={projection.rows} width={projection.cols} x={0} y={0} />
-        {projection.allRects.map(rect => {
-          const presentation = presentationByZone[rect.zoneId]
-          const isCorridor = projection.corridorIds.includes(rect.zoneId)
-
-          return (
-            <g key={`${rect.zoneId}:${rect.x1},${rect.y1}`}>
-              <rect
-                fill={presentation?.floorPalette[0] ?? '#76674e'}
-                height={rect.y2 - rect.y1 + 1}
-                stroke={presentation?.wallPalette[0] ?? '#b7a27a'}
-                strokeWidth={isCorridor ? 0.13 : 0.19}
-                width={rect.x2 - rect.x1 + 1}
-                x={rect.x1}
-                y={rect.y1}
-              />
-              <rect
-                fill="url(#spqr-forum-floor-art)"
-                height={rect.y2 - rect.y1 + 1}
-                opacity={0.28}
-                pointerEvents="none"
-                width={rect.x2 - rect.x1 + 1}
-                x={rect.x1}
-                y={rect.y1}
-              />
-              <rect
-                fill="url(#spqr-forum-grid)"
-                height={rect.y2 - rect.y1 + 1}
-                pointerEvents="none"
-                width={rect.x2 - rect.x1 + 1}
-                x={rect.x1}
-                y={rect.y1}
-              />
-            </g>
-          )
-        })}
-        {projection.doorSeams.map(([from, to]) => {
-          const horizontalSeam = from.y !== to.y
-          const x = horizontalSeam ? from.x : Math.min(from.x, to.x) + 1
-          const y = horizontalSeam ? Math.min(from.y, to.y) + 1 : from.y
-
-          return (
-            <line
-              key={`door:${pointKey(from)}:${pointKey(to)}`}
-              pointerEvents="none"
-              stroke="#efd08a"
-              strokeOpacity={0.9}
-              strokeWidth={0.15}
-              x1={x}
-              x2={x + (horizontalSeam ? 1 : 0)}
-              y1={y}
-              y2={y + (horizontalSeam ? 0 : 1)}
-            />
-          )
-        })}
-        {worldTargets.map(target => {
-          const bounds = target.bounds
-          const width = bounds.x2 - bounds.x1 + 1
-          const center = roomCenter(bounds)
-          const label = target.presentation.name.toUpperCase()
-
-          return (
-            <text
-              dominantBaseline="middle"
-              fill="#fff0d0"
-              fontFamily="ui-monospace, monospace"
-              fontSize={0.78}
-              key={`label:${target.zoneId}`}
-              paintOrder="stroke"
-              pointerEvents="none"
-              stroke="#342820"
-              strokeWidth={0.14}
-              textAnchor="middle"
-              textLength={Math.min(width - 0.75, label.length * 0.58)}
-              x={center.x + 0.5}
-              y={center.y + 0.5}
-            >
-              {label}
-            </text>
-          )
-        })}
-        {projection.props.map(prop => (
-          <g aria-label={`${prop.type} prop`} key={`prop:${prop.id}`} pointerEvents="none">
-            <rect
-              fill={prop.blocksMovement ? '#5c3928' : '#7f755c'}
-              fillOpacity={0.88}
-              height={prop.height}
-              stroke="#f0c86e"
-              strokeOpacity={0.8}
-              strokeWidth={0.11}
-              width={prop.width}
-              x={prop.x}
-              y={prop.y}
-            />
-            <text fill="#fff0d0" fontFamily="ui-monospace, monospace" fontSize={Math.min(0.5, prop.height / 2)} pointerEvents="none" textAnchor="middle" x={prop.x + prop.width / 2} y={prop.y + prop.height / 2 + 0.15}>{prop.type.toUpperCase()}</text>
-          </g>
-        ))}
-        {destination && <circle cx={projection.worldToLocal(destination).x + 0.5} cy={projection.worldToLocal(destination).y + 0.5} fill="none" r={0.33} stroke="#f0c86e" strokeWidth={0.1} />}
-        {displayedRoute.length > 0 && routePoints && <polyline fill="none" points={routePoints} stroke="#f0c86e" strokeLinecap="round" strokeLinejoin="round" strokeOpacity={0.8} strokeWidth={0.18} />}
-        {!availableEntities.length && <>
-          <circle cx={localSpawn.x + 0.5} cy={localSpawn.y + 0.5} fill="#8d302e" r={0.32} stroke="#f3db9b" strokeWidth={0.12} />
-          <circle cx={localSpawn.x + 0.5} cy={localSpawn.y + 0.5} fill="#f3db9b" r={0.1} />
-          <circle cx={localUnit.x + 0.5} cy={localUnit.y + 0.5} fill="#f4c451" filter="url(#spqr-forum-marker-glow)" r={0.25} stroke="#fff5d9" strokeWidth={0.08} />
-        </>}
-        <ForumEntityOverlay activeEntityId={activeEntityId} entities={availableEntities} projection={projection} />
-      </svg>
+        <ForumEntityOverlay
+          activeEntityId={activeEntityId}
+          entities={availableEntities}
+          metrics={metrics}
+          projection={projection}
+          readings={readings}
+        />
+      </ForumIsoStage>
       <div aria-live="polite" className="spqr-game-level-status">
         <span>{activeEntity ? `${activeEntity.agentId} · ${currentRoomName ?? '—'}` : `LOCAL PREVIEW · ${currentRoomName ?? '—'}`}{currentRoomId && sealedRooms.includes(currentRoomId) ? ' · SEALED' : ''}</span>
         <span>{navigationMessage ?? (targetRoom ? `${targetRoomId && sealedRooms.includes(targetRoomId) ? 'SEALED · ' : ''}ROUTE · ${targetRoom}` : 'ROUTE · SELECT A TILE')}</span>
+        {unplacedFixtures.length > 0 && <span>
+          {unplacedFixtures.length} new {unplacedFixtures.length === 1 ? 'item needs' : 'items need'} space: {unplacedFixtures.join(', ')} — place {unplacedFixtures.length === 1 ? 'it' : 'them'} in Edit Colosseum layout
+        </span>}
       </div>
     </div>
   )

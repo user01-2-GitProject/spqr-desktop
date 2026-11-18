@@ -6,7 +6,7 @@ import type { TilePoint } from './model/station'
 import { $forumNavigationMessage, $forumTaskRoom } from './navigation'
 
 export type ForumAgent = { slot: string; agentId: string }
-export type ForumAgentJob = { slot: string; agent_id: string; task_id: string; created_at: number; state: string }
+export type ForumAgentJob = { slot: string; agent_id: string; task_id: string; created_at: number; state: string; forum_room_id?: string }
 export type ForumEntity = ForumAgent & {
   id: string
   available: boolean
@@ -15,6 +15,8 @@ export type ForumEntity = ForumAgent & {
   destination: TilePoint | null
   taskId: string | null
   taskState: string | null
+  /** Colosseum room the current task belongs to (game/duty.ts); null = the Harena. */
+  taskRoomId?: string | null
 }
 
 type SavedEntities = { version: 1; entities: ForumEntity[]; activeEntityId: string | null }
@@ -245,7 +247,7 @@ export function syncForumAgentRoster(agents: ForumAgent[]): void {
   }
 }
 
-export function syncForumAgentJobs(jobs: ForumAgentJob[]): void {
+export function syncForumAgentJobs(jobs: ForumAgentJob[], roomOf: (job: ForumAgentJob) => string | null = job => job.forum_room_id ?? null): void {
   const newestByAgent = new Map<string, ForumAgentJob>()
 
   for (const job of jobs) {
@@ -258,7 +260,7 @@ export function syncForumAgentJobs(jobs: ForumAgentJob[]): void {
   $forumEntities.set($forumEntities.get().map(entity => {
     const latest = newestByAgent.get(entity.id)
 
-    return { ...entity, taskId: latest?.task_id ?? null, taskState: latest?.state ?? null }
+    return { ...entity, taskId: latest?.task_id ?? null, taskState: latest?.state ?? null, taskRoomId: latest ? roomOf(latest) : null }
   }))
 }
 

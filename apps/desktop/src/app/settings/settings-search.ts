@@ -217,3 +217,14 @@ export function settingsSearchTargetQuery(target: SettingsSearchTarget): string 
 
   return params.toString()
 }
+
+export function openSpqrSettingsQuery(query: string): boolean {
+  if (!window.hermesDesktop?.deepLinkSchemes?.includes('spqr')) {return false}
+  const params = new URLSearchParams(query)
+  const view = params.get('tab') ?? 'config:model'
+  if (view === 'billing' || view === 'connections' || view === 'gateway') {return false}
+  const id = `spqr:settings-${view.replaceAll(':', '-')}`
+  window.dispatchEvent(new CustomEvent('spqr:settings-window-show', { detail: id }))
+  window.dispatchEvent(new CustomEvent('spqr:settings-window-navigate', { detail: { id, query: params.toString() } }))
+  return true
+}

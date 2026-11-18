@@ -8,7 +8,7 @@
  */
 
 /** Corner a floating pane spawns from (and re-anchors to on reset). */
-export type FloatingAnchor = 'bottom-left' | 'bottom-right' | 'top-left' | 'top-right'
+export type FloatingAnchor = 'bottom-left' | 'bottom-right' | 'center' | 'top-left' | 'top-right'
 
 export interface FloatingRect {
   x: number
@@ -22,7 +22,19 @@ export interface FloatingViewport {
   height: number
   /** Chrome reserved at the top (the 34px titlebar) — panes never cover it. */
   top: number
+  /** Chrome reserved at the bottom (statusbar). */
+  bottom?: number
 }
+
+export interface FloatingStoredRect extends FloatingRect {
+  collapsed?: boolean
+  z: number
+}
+
+export type ResizeEdge = 'e' | 'n' | 's' | 'w'
+
+export const FLOATING_GRID = 8
+export const FLOATING_SNAP_THRESHOLD = 10
 
 /** Keep this much of the card on screen when clamping, so it stays grabbable. */
 const MIN_VISIBLE = 48
@@ -60,6 +72,14 @@ export function anchoredRect(
   size: { width: number; height: number },
   viewport: FloatingViewport
 ): FloatingRect {
+  if (anchor === 'center') {
+    return clampFloatingRect({
+      ...size,
+      x: (viewport.width - size.width) / 2,
+      y: viewport.top + (viewport.height - viewport.top - (viewport.bottom ?? 0) - size.height) / 2
+    }, viewport)
+  }
+
   const right = anchor === 'bottom-right' || anchor === 'top-right'
   const bottom = anchor === 'bottom-left' || anchor === 'bottom-right'
 
@@ -106,4 +126,221 @@ export function floatingPx(value: number | string | undefined, fallback: number)
   const parsed = Number.parseFloat(value ?? '')
 
   return Number.isFinite(parsed) ? parsed : fallback
+}
+
+const usableBottom = (viewport: FloatingViewport) => viewport.height - (viewport.bottom ?? 0)
+const nearest = (value: number, candidates: readonly number[], threshold: number): number | null => {
+  let hit: number | null = null
+  let distance = threshold + 1
+
+  for (const candidate of candidates) {
+    const next = Math.abs(candidate - value)
+
+    if (next < distance) {
+      hit = candidate
+      distance = next
+    }
+  }
+
+  return distance <= threshold ? hit : null
+}
+
+const axisEdges = (rects: readonly FloatingRect[], axis: 'x' | 'y'): number[] => rects.flatMap(rect =>
+  axis === 'x' ? [rect.x, rect.x + rect.width] : [rect.y, rect.y + rect.height]
+)
+
+/** A complete window stays inside usable chrome bounds after resize/reflow. */
+export function clampWindowRect(rect: FloatingRect, viewport: FloatingViewport): FloatingRect {
+  const width = Math.min(rect.width, viewport.width)
+  const height = Math.min(rect.height, usableBottom(viewport) - viewport.top)
+
+  return {
+    x: clamp(rect.x, 0, Math.max(0, viewport.width - width)),
+    y: clamp(rect.y, viewport.top, Math.max(viewport.top, usableBottom(viewport) - height)),
+    width,
+    height
+  }
+}
+
+/** Move with window/viewport edges taking priority over the fixed grid. */
+export function moveFloatingRect(
+  rect: FloatingRect,
+  dx: number,
+  dy: number,
+  viewport: FloatingViewport,
+  others: readonly FloatingRect[],
+  snapping = true
+): FloatingRect {
+  let next = clampWindowRect({ ...rect, x: rect.x + dx, y: rect.y + dy }, viewport)
+
+  if (!snapping) {return next}
+
+  const xs = [0, viewport.width, ...axisEdges(others, 'x')]
+  const ys = [viewport.top, usableBottom(viewport), ...axisEdges(others, 'y')]
+  const xOffsets = [nearest(next.x, xs, FLOATING_SNAP_THRESHOLD), nearest(next.x + next.width, xs, FLOATING_SNAP_THRESHOLD)]
+    .flatMap((value, index) => value === null ? [] : [value - (index ? next.width : 0)])
+  const yOffsets = [nearest(next.y, ys, FLOATING_SNAP_THRESHOLD), nearest(next.y + next.height, ys, FLOATING_SNAP_THRESHOLD)]
+    .flatMap((value, index) => value === null ? [] : [value - (index ? next.height : 0)])
+
+  next = {
+    ...next,
+    x: xOffsets.length ? nearest(next.x, xOffsets, Infinity)! : Math.round(next.x / FLOATING_GRID) * FLOATING_GRID,
+    y: yOffsets.length ? nearest(next.y, yOffsets, Infinity)! : Math.round(next.y / FLOATING_GRID) * FLOATING_GRID
+  }
+
+  return clampWindowRect(next, viewport)
+}
+
+/** Resize from any edge/corner, applying snapping only to moving edges. */
+export function resizeFloatingRect(
+  rect: FloatingRect,
+  edges: ReadonlySet<ResizeEdge>,
+  dx: number,
+  dy: number,
+  minimum: { width: number; height: number },
+  viewport: FloatingViewport,
+  others: readonly FloatingRect[],
+  snapping = true
+): FloatingRect {
+  let left = rect.x
+  let right = rect.x + rect.width
+  let top = rect.y
+  let bottom = rect.y + rect.height
+
+  if (edges.has('w')) {left = Math.min(left + dx, right - minimum.width)}
+  if (edges.has('e')) {right = Math.max(right + dx, left + minimum.width)}
+  if (edges.has('n')) {top = Math.min(top + dy, bottom - minimum.height)}
+  if (edges.has('s')) {bottom = Math.max(bottom + dy, top + minimum.height)}
+
+  if (edges.has('w')) {left = clamp(left, 0, right - minimum.width)}
+  if (edges.has('e')) {right = clamp(right, left + minimum.width, viewport.width)}
+  if (edges.has('n')) {top = clamp(top, viewport.top, bottom - minimum.height)}
+  if (edges.has('s')) {bottom = clamp(bottom, top + minimum.height, usableBottom(viewport))}
+
+  if (snapping) {
+    const xs = [0, viewport.width, ...axisEdges(others, 'x')]
+    const ys = [viewport.top, usableBottom(viewport), ...axisEdges(others, 'y')]
+    if (edges.has('w')) {left = nearest(left, xs, FLOATING_SNAP_THRESHOLD) ?? Math.round(left / FLOATING_GRID) * FLOATING_GRID}
+    if (edges.has('e')) {right = nearest(right, xs, FLOATING_SNAP_THRESHOLD) ?? Math.round(right / FLOATING_GRID) * FLOATING_GRID}
+    if (edges.has('n')) {top = nearest(top, ys, FLOATING_SNAP_THRESHOLD) ?? Math.round(top / FLOATING_GRID) * FLOATING_GRID}
+    if (edges.has('s')) {bottom = nearest(bottom, ys, FLOATING_SNAP_THRESHOLD) ?? Math.round(bottom / FLOATING_GRID) * FLOATING_GRID}
+  }
+
+  if (right - left < minimum.width) {
+    if (edges.has('w')) {left = right - minimum.width} else {right = left + minimum.width}
+  }
+  if (bottom - top < minimum.height) {
+    if (edges.has('n')) {top = bottom - minimum.height} else {bottom = top + minimum.height}
+  }
+
+  return { x: left, y: top, width: right - left, height: bottom - top }
+}
+
+/** Deliberate first-run SPQR tiling. Unknown panes receive a grid cascade. */
+export function defaultSpqrRects(ids: readonly string[], viewport: FloatingViewport): Record<string, FloatingRect> {
+  const top = viewport.top
+  const bottom = usableBottom(viewport)
+  const width = viewport.width
+  const height = bottom - top
+  const columns = [
+    { ids: ['sessions', 'spqr:command'], weight: .15 },
+    { ids: ['workspace', 'spqr:everyone', 'hermes-bots:pane'], weight: .25 },
+    { ids: ['spqr:forum'], weight: .35 },
+    { ids: ['spqr:workflow'], weight: .1 },
+    { ids: ['files', 'spqr:chats', 'spqr:feynman'], weight: .15 }
+  ].filter(column => column.ids.some(id => ids.includes(id)))
+  const totalWeight = columns.reduce((sum, column) => sum + column.weight, 0)
+  const cuts = [0]
+
+  columns.slice(0, -1).forEach(() => {
+    const previousWeight = columns
+      .slice(0, cuts.length)
+      .reduce((sum, item) => sum + item.weight, 0)
+    cuts.push(Math.round(width * previousWeight / totalWeight / FLOATING_GRID) * FLOATING_GRID)
+  })
+  cuts.push(width)
+
+  const bounds = new Map(columns.map((column, index) => [column.ids[0], [cuts[index]!, cuts[index + 1]!] as const]))
+  const halfLeft = top + Math.round(height * .55 / FLOATING_GRID) * FLOATING_GRID
+  const workspaceBottom = top + Math.round(height * .7 / FLOATING_GRID) * FLOATING_GRID
+  const rects: Record<string, FloatingRect> = {}
+  const put = (id: string, x1: number, y1: number, x2: number, y2: number) => {
+    if (ids.includes(id)) {rects[id] = { x: x1, y: y1, width: x2 - x1, height: y2 - y1 }}
+  }
+
+  const left = bounds.get('sessions')
+  if (left) {
+    const splitLeft = ids.includes('sessions') && ids.includes('spqr:command')
+    put('sessions', left[0], top, left[1], splitLeft ? halfLeft : bottom)
+    put('spqr:command', left[0], splitLeft ? halfLeft : top, left[1], bottom)
+  }
+
+  const center = bounds.get('workspace')
+  if (center) {
+    const hasBottom = ids.includes('spqr:everyone') || ids.includes('hermes-bots:pane')
+    const splitCenter = ids.includes('workspace') && hasBottom
+    const bottomTop = splitCenter ? workspaceBottom : top
+    const centerMid = center[0] + Math.round((center[1] - center[0]) / 2 / FLOATING_GRID) * FLOATING_GRID
+    const splitBottom = ids.includes('spqr:everyone') && ids.includes('hermes-bots:pane')
+    put('workspace', center[0], top, center[1], splitCenter ? workspaceBottom : bottom)
+    put('spqr:everyone', center[0], bottomTop, splitBottom ? centerMid : center[1], bottom)
+    put('hermes-bots:pane', splitBottom ? centerMid : center[0], bottomTop, center[1], bottom)
+  }
+
+  const forum = bounds.get('spqr:forum')
+  if (forum) {put('spqr:forum', forum[0], top, forum[1], bottom)}
+
+  const workflow = bounds.get('spqr:workflow')
+  if (workflow) {put('spqr:workflow', workflow[0], top, workflow[1], bottom)}
+
+  // The far-right column: Files on top, then the Library and the Feynman
+  // terminal sharing the space below it. Either half-edge window may be absent
+  // (closed, or not registered), and the column must still tile exactly — so
+  // the split is computed from whichever windows are actually present.
+  const right = bounds.get('files')
+  const hasLibrary = ids.includes('spqr:chats')
+  const hasFeynman = ids.includes('spqr:feynman')
+  const rightMid = top + Math.round(height * .48 / FLOATING_GRID) * FLOATING_GRID
+  if (right) {
+    const stackedTop = ids.includes('files') ? rightMid : top
+    const stackedMid = stackedTop + Math.round((bottom - stackedTop) / 2 / FLOATING_GRID) * FLOATING_GRID
+    const splitBottom = hasLibrary && hasFeynman
+    put('files', right[0], top, right[1], hasLibrary || hasFeynman ? rightMid : bottom)
+    put('spqr:chats', right[0], stackedTop, right[1], splitBottom ? stackedMid : bottom)
+    put('spqr:feynman', right[0], splitBottom ? stackedMid : stackedTop, right[1], bottom)
+  }
+
+  // The Bridge console is a working surface opened OVER the tile, not a cell
+  // of it: centred, wide enough for the Imperator card and its row of agents.
+  if (ids.includes('spqr:bridge')) {
+    const bridgeWidth = Math.min(912, Math.round(width * 0.5 / FLOATING_GRID) * FLOATING_GRID)
+    const bridgeHeight = Math.round(height * 0.86 / FLOATING_GRID) * FLOATING_GRID
+
+    rects['spqr:bridge'] = clampWindowRect({
+      x: Math.round((width - bridgeWidth) / 2 / FLOATING_GRID) * FLOATING_GRID,
+      y: top + Math.round((height - bridgeHeight) / 2 / FLOATING_GRID) * FLOATING_GRID,
+      width: bridgeWidth,
+      height: bridgeHeight
+    }, viewport)
+  }
+
+  // The Settings surface is an overlay window centered over the workspace.
+  if (ids.includes('spqr:settings')) {
+    const settingsWidth = Math.min(860, Math.round(width * 0.55 / FLOATING_GRID) * FLOATING_GRID)
+    const settingsHeight = Math.round(height * 0.8 / FLOATING_GRID) * FLOATING_GRID
+
+    rects['spqr:settings'] = clampWindowRect({
+      x: Math.round((width - settingsWidth) / 2 / FLOATING_GRID) * FLOATING_GRID,
+      y: top + Math.round((height - settingsHeight) / 2 / FLOATING_GRID) * FLOATING_GRID,
+      width: settingsWidth,
+      height: settingsHeight
+    }, viewport)
+  }
+
+  ids.filter(id => !rects[id]).forEach((id, index) => {
+    const size = Math.max(240, Math.floor(Math.min(width, height) * .35 / FLOATING_GRID) * FLOATING_GRID)
+    rects[id] = clampWindowRect({ x: FLOATING_GRID * (index + 2), y: top + FLOATING_GRID * (index + 2), width: size, height: size }, viewport)
+  })
+
+  return rects
 }

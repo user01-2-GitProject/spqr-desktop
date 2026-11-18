@@ -1,0 +1,4 @@
+interface:
+  display_name: "SPQR Workflow Graph Debug"
+  short_description: "Debug SPQR nodes, ports, vines, and agent discovery"
+  default_prompt: "Diagnose and fix the SPQR Workflow graph while preserving provider-neutral identities and persisted layouts."

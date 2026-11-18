@@ -18,6 +18,20 @@ const MAX_JOBS = 200
 const MAX_TASK = 20_000
 const POLL_WAIT_MAX = 10
 
+/**
+ * "Not there yet" is a fact the Forum may show as empty; every other read
+ * failure is unknown and must reach the caller instead of becoming a zero.
+ */
+function missingPath(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && (error as NodeJS.ErrnoException).code === 'ENOENT'
+}
+
+function readFailure(message: string, error: unknown): Error {
+  const detail = error instanceof Error ? error.message : String(error)
+
+  return new Error(`${message}: ${detail}`)
+}
+
 export interface BridgePaths {
   configDir: string
   repo: string
@@ -67,12 +81,13 @@ export interface StartInput {
 type ClientFactory = (spec: SpawnSpec) => Pick<McpStdioClient, 'callTool' | 'close'>
 type SystemctlRunner = (args: string[]) => Promise<string>
 
-export function defaultBridgePaths(env: NodeJS.ProcessEnv = process.env): BridgePaths {
+/** Env wins, then the folder chosen in SPQR setup, then the conventional location. */
+export function defaultBridgePaths(env: NodeJS.ProcessEnv = process.env, savedRepo: string | null = null): BridgePaths {
   const home = env.HOME || os.homedir()
 
   return {
     configDir: env.SPQR_CONFIG_DIR || path.join(home, '.config', 'spqr'),
-    repo: env.SPQR_REPO || path.join(home, 'Projects', 'SPQR', 'bridge')
+    repo: env.SPQR_REPO || savedRepo || path.join(home, 'Projects', 'SPQR', 'bridge')
   }
 }
 
@@ -95,7 +110,7 @@ export class BridgeService {
   private readonly runSystemctl: SystemctlRunner
 
   constructor(
-    private readonly paths: BridgePaths,
+    private paths: BridgePaths,
     stateDir: string,
     private readonly makeClient: ClientFactory = spec => new McpStdioClient(spec),
     systemctlRunner?: SystemctlRunner
@@ -114,15 +129,22 @@ export class BridgeService {
   }
 
   slots(): string[] {
+    let entries: string[]
+
     try {
-      return readdirSync(this.paths.configDir)
-        .filter(name => name.endsWith('.token'))
-        .map(name => name.slice(0, -'.token'.length))
-        .filter(name => SLOT_RE.test(name))
-        .sort()
-    } catch {
-      return []
+      entries = readdirSync(this.paths.configDir)
+    } catch (error) {
+      // No config dir yet means no slots are configured: a real empty.
+      if (missingPath(error)) {return []}
+
+      throw readFailure('SPQR slot list could not be read', error)
     }
+
+    return entries
+      .filter(name => name.endsWith('.token'))
+      .map(name => name.slice(0, -'.token'.length))
+      .filter(name => SLOT_RE.test(name))
+      .sort()
   }
 
   async status(): Promise<BridgeStatus> {
@@ -206,20 +228,35 @@ export class BridgeService {
   }
 
   forumRoomTeams(): ForumRoomTeams {
+    let raw: string
+
     try {
-      const value: unknown = JSON.parse(readFileSync(this.forumTeamsFile, 'utf8'))
+      raw = readFileSync(this.forumTeamsFile, 'utf8')
+    } catch (error) {
+      // No roster file yet means no room teams have been configured: a real empty.
+      if (missingPath(error)) {return {}}
 
-      if (!value || typeof value !== 'object' || Array.isArray(value)) {return {}}
-
-      return Object.fromEntries(Object.entries(value).flatMap(([roomId, members]) => {
-        if (!roomId || roomId.length > 128 || !Array.isArray(members)) {return []}
-        const valid = members.filter(member => this.isForumMember(member))
-
-        return valid.length ? [[roomId, valid]] : []
-      }))
-    } catch {
-      return {}
+      throw readFailure('SPQR forum team roster could not be read', error)
     }
+
+    let value: unknown
+
+    try {
+      value = JSON.parse(raw)
+    } catch (error) {
+      throw readFailure('SPQR forum team roster is not valid JSON', error)
+    }
+
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      throw new Error('SPQR forum team roster is not an object')
+    }
+
+    return Object.fromEntries(Object.entries(value).flatMap(([roomId, members]) => {
+      if (!roomId || roomId.length > 128 || !Array.isArray(members)) {return []}
+      const valid = members.filter(member => this.isForumMember(member))
+
+      return valid.length ? [[roomId, valid]] : []
+    }))
   }
 
   private async startTask(raw: unknown, forumRoomId?: string) {
@@ -287,18 +324,41 @@ export class BridgeService {
   }
 
   jobs(): StoredJob[] {
-    try {
-      const value = JSON.parse(readFileSync(this.jobsFile, 'utf8'))
+    let raw: string
 
-      return Array.isArray(value) ? value : []
-    } catch {
-      return []
+    try {
+      raw = readFileSync(this.jobsFile, 'utf8')
+    } catch (error) {
+      // No history yet means this desktop has never started a task: a real empty.
+      if (missingPath(error)) {return []}
+
+      throw readFailure('SPQR job history could not be read', error)
     }
+
+    let value: unknown
+
+    try {
+      value = JSON.parse(raw)
+    } catch (error) {
+      throw readFailure('SPQR job history is not valid JSON', error)
+    }
+
+    if (!Array.isArray(value)) {throw new Error('SPQR job history is not a list')}
+
+    return value
   }
 
   close() {
     for (const client of this.clients.values()) {client.close()}
     this.clients.clear()
+  }
+
+  /** SPQR setup chose a Bridge folder: drop connections made through the old one. */
+  setRepo(repo: string) {
+    if (repo === this.paths.repo) {return}
+
+    this.close()
+    this.paths = { ...this.paths, repo }
   }
 
   private slot(value: unknown): string {
@@ -327,18 +387,31 @@ export class BridgeService {
   }
 
   private remember(job: StoredJob) {
-    const jobs = this.jobs().filter(j => !(j.slot === job.slot && j.task_id === job.task_id))
+    const jobs = this.cachedJobs().filter(j => !(j.slot === job.slot && j.task_id === job.task_id))
     this.write([job, ...jobs].slice(0, MAX_JOBS))
   }
 
   private update(slot: string, taskId: string, view: { state?: string; terminal?: boolean }) {
-    const jobs = this.jobs()
+    const jobs = this.cachedJobs()
     const job = jobs.find(j => j.slot === slot && j.task_id === taskId)
 
     if (!job || (job.state === view.state && job.terminal === Boolean(view.terminal))) {return}
     job.state = view.state ?? job.state
     job.terminal = Boolean(view.terminal)
     this.write(jobs)
+  }
+
+  /**
+   * The cache as this process should rewrite it. A corrupt or unreadable cache
+   * is not authority and is replaced by the write that follows; `jobs()` stays
+   * the honest reader for anything the Forum displays.
+   */
+  private cachedJobs(): StoredJob[] {
+    try {
+      return this.jobs()
+    } catch {
+      return []
+    }
   }
 
   private write(jobs: StoredJob[]) {

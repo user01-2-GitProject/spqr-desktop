@@ -5,10 +5,17 @@ import type { ForumWorld } from './forum'
 import type { StationDocument } from './station'
 
 export const FORUM_STATION_SAVE_SCHEMA = 'spqr.forum.station'
-export const FORUM_STATION_SAVE_VERSION = 1
+export const FORUM_STATION_SAVE_VERSION = 3
 export const FORUM_STATION_HISTORY_LIMIT = 30
 
-const STORAGE_KEY = 'spqr.station.forum'
+/**
+ * Version 1 saves live here and this build never rewrites them, so an older
+ * build (Jimmy's live `dist` is one) still finds the layout it wrote.
+ */
+export const FORUM_STATION_STORAGE_KEY_V1 = 'spqr.station.forum'
+export const FORUM_STATION_STORAGE_KEY_V2 = 'spqr.station.forum.v2'
+/** Colosseum layouts never overwrite or load the incompatible Forum geometry. */
+export const FORUM_STATION_STORAGE_KEY = 'spqr.station.forum.v3'
 
 export interface ForumStationHistory {
   present: StationDocument
@@ -41,47 +48,49 @@ function initialHistory(): ForumStationHistory {
   return { present: cloneStation(FORUM_WORLD.station), past: [], future: [] }
 }
 
-function loadHistory(): { history: ForumStationHistory; migrated: boolean } {
-  if (typeof window === 'undefined') {return { history: initialHistory(), migrated: false }}
+function parseSave(raw: string | null): ForumStationHistory | null {
+  if (!raw) {return null}
+
+  let value: unknown
 
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY)
-
-    if (!raw) {return { history: initialHistory(), migrated: false }}
-    const value: unknown = JSON.parse(raw)
-
-    if (typeof value !== 'object' || value === null) {return { history: initialHistory(), migrated: false }}
-
-    const saved = value as Partial<ForumStationSave> & { station?: unknown }
-
-    if (saved.schema === FORUM_STATION_SAVE_SCHEMA && saved.version === FORUM_STATION_SAVE_VERSION) {
-      const present = validateStation(saved.present)
-      const past = Array.isArray(saved.past) ? saved.past.map(validateStation) : []
-      const future = Array.isArray(saved.future) ? saved.future.map(validateStation) : []
-
-      if (!present || past.some(station => !station) || future.some(station => !station)) {
-        return { history: initialHistory(), migrated: false }
-      }
-
-      return {
-        history: {
-          present,
-          past: past.filter((station): station is StationDocument => Boolean(station)).slice(-FORUM_STATION_HISTORY_LIMIT),
-          future: future.filter((station): station is StationDocument => Boolean(station)).slice(-FORUM_STATION_HISTORY_LIMIT)
-        },
-        migrated: false
-      }
-    }
-
-    // Pre-envelope development saves stored the station document directly.
-    const legacySchema = (value as Partial<StationDocument>).schema === 'starnet.station'
-    const legacy = legacySchema ? validateStation(value) : validateStation(saved.station)
-
-    return legacy
-      ? { history: { present: legacy, past: [], future: [] }, migrated: true }
-      : { history: initialHistory(), migrated: false }
+    value = JSON.parse(raw)
   } catch {
-    return { history: initialHistory(), migrated: false }
+    return null
+  }
+
+  if (typeof value !== 'object' || value === null) {return null}
+
+  const saved = value as { schema?: string; version?: number; present?: unknown; past?: unknown; future?: unknown }
+
+  if (saved.schema === FORUM_STATION_SAVE_SCHEMA && saved.version === FORUM_STATION_SAVE_VERSION) {
+    const present = validateStation(saved.present)
+    const past = Array.isArray(saved.past) ? saved.past.map(validateStation) : []
+    const future = Array.isArray(saved.future) ? saved.future.map(validateStation) : []
+
+    if (!present || past.some(station => !station) || future.some(station => !station)) {return null}
+
+    return {
+      present,
+      past: past.filter((station): station is StationDocument => Boolean(station)).slice(-FORUM_STATION_HISTORY_LIMIT),
+      future: future.filter((station): station is StationDocument => Boolean(station)).slice(-FORUM_STATION_HISTORY_LIMIT)
+    }
+  }
+
+  return null
+}
+
+function loadHistory(): { history: ForumStationHistory; shouldPersist: boolean; unplaced: string[] } {
+  if (typeof window === 'undefined') {return { history: initialHistory(), shouldPersist: false, unplaced: [] }}
+
+  try {
+    const current = parseSave(window.localStorage.getItem(FORUM_STATION_STORAGE_KEY))
+
+    return current
+      ? { history: current, shouldPersist: false, unplaced: [] }
+      : { history: initialHistory(), shouldPersist: false, unplaced: [] }
+  } catch {
+    return { history: initialHistory(), shouldPersist: false, unplaced: [] }
   }
 }
 
@@ -90,6 +99,19 @@ const loaded = loadHistory()
 export const $forumStationHistory = atom<ForumStationHistory>(loaded.history)
 export const $forumStation = computed($forumStationHistory, history => history.present)
 export const $forumWorld = computed($forumStation, station => createForumWorld(1, undefined, station))
+
+const $migrationUnplaced = atom<string[]>(loaded.unplaced)
+
+/**
+ * New fixtures the last migration could not place. It shrinks to nothing as
+ * they are placed, so the Colosseum status line can ask for space exactly while the
+ * problem exists.
+ */
+export const $forumUnplacedFixtures = computed([$migrationUnplaced, $forumStation], (unplaced, station) => {
+  const placed = new Set(station.props.map(prop => prop.type))
+
+  return unplaced.filter(type => !placed.has(type))
+})
 
 export function getForumWorld(): ForumWorld {
   return $forumWorld.get()
@@ -107,7 +129,7 @@ function persistHistory(history: ForumStationHistory): void {
       future: history.future
     }
 
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(save))
+    window.localStorage.setItem(FORUM_STATION_STORAGE_KEY, JSON.stringify(save))
   } catch {
     // The current session remains usable if browser storage is unavailable or full.
   }
@@ -115,7 +137,7 @@ function persistHistory(history: ForumStationHistory): void {
 
 $forumStationHistory.listen(persistHistory)
 
-if (loaded.migrated) {persistHistory(loaded.history)}
+if (loaded.shouldPersist) {persistHistory(loaded.history)}
 
 export function editForumStation(edit: (station: StationDocument) => StationDocument): ForumStationEditResult {
   const current = $forumStationHistory.get()
@@ -124,7 +146,7 @@ export function editForumStation(edit: (station: StationDocument) => StationDocu
     const next = edit(cloneStation(current.present))
     const validated = validateStation(next)
 
-    if (!validated) {return { ok: false, message: 'That edit would make the Forum layout invalid.' }}
+    if (!validated) {return { ok: false, message: 'That edit would make the Colosseum layout invalid.' }}
     if (JSON.stringify(validated) === JSON.stringify(current.present)) {return { ok: true }}
 
     $forumStationHistory.set({
@@ -135,7 +157,7 @@ export function editForumStation(edit: (station: StationDocument) => StationDocu
 
     return { ok: true }
   } catch {
-    return { ok: false, message: 'That edit would make the Forum layout invalid.' }
+    return { ok: false, message: 'That edit would make the Colosseum layout invalid.' }
   }
 }
 

@@ -3,48 +3,62 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 
-import { CommandPane } from './CommandPane'
+import { ForumMenu, PartyPane } from './CommandPane'
 import { $forumSealedRooms } from './game/doors'
+import { resetForumEntities, syncForumAgentRoster } from './game/entities'
 import { ForumLevelView } from './game/ForumLevelView'
 import { $forumStation, editForumStation, resetForumStation } from './game/model/forum-store'
 import { $forumCurrentRoom, $forumGameState, $forumNavigationRequest, $forumSelectedDestination, $forumTaskRoom, forumDestinationPoint, resetForumGame, routeForumTo } from './game/navigation'
 import { HomeView } from './HomeView'
+import { $bridgeBotCreateRequested } from './bridge/bots'
+
+const partyMocks = vi.hoisted(() => ({ revealPane: vi.fn(), raiseSpqrWindow: vi.fn() }))
+
+vi.mock('@hermes/plugin-sdk', async importOriginal => {
+  const original = await importOriginal<typeof import('@hermes/plugin-sdk')>()
+  return { ...original, host: { ...original.host, revealPane: partyMocks.revealPane } }
+})
+vi.mock('@/components/pane-shell/tree/spqr-floating-state', () => ({ raiseSpqrWindow: partyMocks.raiseSpqrWindow }))
 
 afterEach(() => {
   cleanup()
   resetForumGame()
+  resetForumEntities()
   $forumSealedRooms.set([])
   $forumNavigationRequest.set(null)
   resetForumStation()
   window.localStorage.clear()
+  $bridgeBotCreateRequested.set(false)
+  partyMocks.revealPane.mockClear()
+  partyMocks.raiseSpqrWindow.mockClear()
   vi.useRealTimers()
 })
 
-test('choosing a Forum room in the game menu routes Hermes in the main viewer', async () => {
-  render(<CommandPane />)
+test('choosing a Colosseum room in the game menu routes Hermes in the main viewer', async () => {
+  render(<ForumMenu />)
   render(<ForumLevelView />)
 
-  fireEvent.click(screen.getByRole('button', { name: 'Basilica' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Pulvinar' }))
 
-  await waitFor(() => expect(screen.getByText('LOCAL PREVIEW · Basilica')).toBeTruthy(), { timeout: 14_000 })
+  await waitFor(() => expect(screen.getByText('LOCAL PREVIEW · Pulvinar')).toBeTruthy(), { timeout: 14_000 })
   expect($forumCurrentRoom.get()).toBe('basilica')
   expect($forumNavigationRequest.get()).toBeNull()
 })
 
-test('the room menu seals non-trunk rooms and keeps the atrium open', () => {
-  render(<CommandPane />)
+test('the room menu seals non-trunk rooms and keeps the Harena (atrium) open', () => {
+  render(<ForumMenu />)
 
-  fireEvent.click(screen.getByRole('button', { name: 'Seal Basilica' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Seal Pulvinar' }))
 
   expect($forumSealedRooms.get()).toContain('basilica')
-  expect(screen.getByRole('button', { name: 'Unseal Basilica' }).getAttribute('aria-pressed')).toBe('true')
-  expect((screen.getByRole('button', { name: "Trunk Emperor's Court" }) as HTMLButtonElement).disabled).toBe(true)
+  expect(screen.getByRole('button', { name: 'Unseal Pulvinar' }).getAttribute('aria-pressed')).toBe('true')
+  expect((screen.getByRole('button', { name: 'Trunk Harena' }) as HTMLButtonElement).disabled).toBe(true)
 })
 
 test('newly added rooms appear in the menu, route through their derived seam, and can be sealed', async () => {
-  render(<CommandPane />)
+  render(<ForumMenu />)
   render(<ForumLevelView />)
-  fireEvent.click(screen.getByText('Edit Forum layout'))
+  fireEvent.click(screen.getByText('Edit Colosseum layout'))
   fireEvent.click(screen.getByRole('button', { name: 'Add room' }))
   const roomId = $forumStation.get().order.at(-1)
   const roomName = roomId ? $forumStation.get().rooms[roomId]?.name : null
@@ -61,7 +75,7 @@ test('newly added rooms appear in the menu, route through their derived seam, an
 
 test('removing a routed room clears stale travel and task context', () => {
   render(<ForumLevelView />)
-  fireEvent.click(screen.getByText('Edit Forum layout'))
+  fireEvent.click(screen.getByText('Edit Colosseum layout'))
   fireEvent.click(screen.getByRole('button', { name: 'Add room' }))
   const roomId = $forumStation.get().order.at(-1)
   const destination = roomId ? forumDestinationPoint(roomId) : null
@@ -90,42 +104,61 @@ test('the room menu keeps a room open while the local unit is inside it', () => 
 
   if (!basilica) {return}
   $forumGameState.set({ position: basilica, route: [], destination: null })
-  render(<CommandPane />)
+  render(<ForumMenu />)
 
-  expect((screen.getByRole('button', { name: 'Occupied Basilica' }) as HTMLButtonElement).disabled).toBe(true)
+  expect((screen.getByRole('button', { name: 'Occupied Pulvinar' }) as HTMLButtonElement).disabled).toBe(true)
 })
 
 test('navigation reports when a sealed room has no open route', () => {
   $forumSealedRooms.set(['basilica'])
-  render(<CommandPane />)
+  render(<ForumMenu />)
   render(<ForumLevelView />)
 
-  fireEvent.click(screen.getByRole('button', { name: 'Basilica' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Pulvinar' }))
 
   expect(screen.getByText(/No open route to that location/)).toBeTruthy()
 })
 
 test('the game Party does not open a Hermes-owned conversations pane', () => {
-  render(<CommandPane />)
+  render(<PartyPane />)
 
   expect(screen.queryByRole('button', { name: 'Noodles conversations' })).toBeNull()
 })
 
-test('the second-viewer selector opens a live Forum overview', () => {
+test('the Party reveals the provider-neutral SPQR bot creator', () => {
+  render(<PartyPane />)
+
+  fireEvent.click(screen.getByRole('button', { name: 'Create bot' }))
+
+  expect(partyMocks.revealPane).toHaveBeenCalledWith('spqr:bridge')
+  expect(partyMocks.raiseSpqrWindow).toHaveBeenCalledWith('spqr:bridge')
+  expect($bridgeBotCreateRequested.get()).toBe(true)
+})
+
+test('the Party shows each enabled SPQR agent exactly once', () => {
+  const ids = ['claude', 'codex', 'gemini', 'iggy', 'omp']
+  syncForumAgentRoster(ids.map(agentId => ({ slot: 'spqr-desktop', agentId })))
+  render(<PartyPane />)
+
+  expect(document.querySelectorAll('.spqr-hermes-agent')).toHaveLength(5)
+  ids.forEach(id => expect(screen.getByRole('button', { name: new RegExp(`^${id}`) })).toBeTruthy())
+})
+
+test('the second-viewer selector opens a live Colosseum overview', () => {
   render(<HomeView />)
 
   fireEvent.change(screen.getByRole('combobox', { name: 'Second viewer' }), { target: { value: 'forum-overview' } })
 
-  expect(screen.getByRole('complementary', { name: 'Forum overview second viewer' })).toBeTruthy()
-  expect(screen.getByRole('img', { name: 'Live Forum overview with rooms, current route, and active unit location' })).toBeTruthy()
+  expect(screen.getByRole('complementary', { name: 'Colosseum overview second viewer' })).toBeTruthy()
+  expect(screen.getByRole('img', { name: 'Live Colosseum overview with rooms, current route, and active unit location' })).toBeTruthy()
 })
 
 test('an in-progress route survives unmounting and resumes when Home returns', () => {
   vi.useFakeTimers()
-  render(<CommandPane />)
+  render(<ForumMenu />)
   const firstMount = render(<ForumLevelView />)
 
-  fireEvent.click(screen.getByRole('button', { name: 'Basilica' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Pulvinar' }))
   expect($forumGameState.get().route.length).toBeGreaterThan(0)
 
   act(() => vi.advanceTimersByTime(110))

@@ -19,7 +19,7 @@ vi.mock('electron', () => electron)
 
 test('the native preload exposes routed peer opening and default preference events with unsubscribe', async () => {
   await import('./preload')
-  const [name, bridge] = electron.contextBridge.exposeInMainWorld.mock.calls[0]
+  const [name, bridge] = electron.contextBridge.exposeInMainWorld.mock.calls.find(([exposed]) => exposed === 'hermesDesktop')!
   assert.equal(name, 'hermesDesktop')
   const route = { connectionId: 'remote-work', profile: 'work' }
 

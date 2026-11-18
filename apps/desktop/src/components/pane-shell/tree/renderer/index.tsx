@@ -23,9 +23,13 @@
 import { useStore } from '@nanostores/react'
 import { type ReactNode, useEffect } from 'react'
 
+import { $spqrLaunchSplashOpen, isSpqrProduct } from '@/store/spqr-launch-splash'
+import { $spqrOnboardingOpen } from '@/plugins/spqr/onboarding/store'
+
 import { useLayoutEditHotkey } from '../../edit-mode'
 import { publishWorkspaceGeometry } from '../../geometry'
 import { $layoutTree, trackActiveTreeGroup } from '../store'
+import { allPaneIds } from '../model'
 import { useTabKeyHints } from '../tab-key-hint-state'
 import { ZoneEditor } from '../zone-editor'
 
@@ -37,6 +41,9 @@ import { TreeNode } from './tree-node'
 
 export function LayoutTreeRoot({ children, titlebar = false }: { children?: ReactNode; titlebar?: boolean }) {
   const tree = useStore($layoutTree)
+  const splashOpen = useStore($spqrLaunchSplashOpen)
+  const onboardingOpen = useStore($spqrOnboardingOpen)
+  const spqr = isSpqrProduct()
 
   useLayoutEditHotkey(true)
   useTabKeyHints()
@@ -70,7 +77,7 @@ export function LayoutTreeRoot({ children, titlebar = false }: { children?: Reac
         }
       `}</style>
       <KeepAlivePanes>
-        {tree && (
+        {tree && !spqr && (
           <TreeNode
             leftEdge={titlebar}
             node={tree}
@@ -80,14 +87,15 @@ export function LayoutTreeRoot({ children, titlebar = false }: { children?: Reac
             topEdge={titlebar}
           />
         )}
-        {tree && <NarrowOverlays />}
+        {tree && !spqr && <NarrowOverlays />}
+        {tree && spqr && !splashOpen && !onboardingOpen && <FloatingPanes treePaneIds={allPaneIds(tree)} />}
       </KeepAlivePanes>
       {tree && (
         <>
           {/* Non-tiling panes: fixed cards above the tree, outside every zone. */}
-          <FloatingPanes />
-          <TreeEditBar />
-          <ZoneEditor />
+          {!spqr && <FloatingPanes />}
+          {!spqr && <TreeEditBar />}
+          {!spqr && <ZoneEditor />}
           {children}
         </>
       )}

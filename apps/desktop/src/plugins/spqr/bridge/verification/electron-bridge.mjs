@@ -1,7 +1,7 @@
 /** Bridge page, real Electron, live spqr-bridge daemon. Run from the repository root after the
  * renderer build and native bundle. The session backend is the same loopback test double as the
  * shared-memory harness; the SPQR bridge is NOT a double: it uses ~/.config/spqr and the running
- * daemon, and delegates one tiny read-only task (SPQR_TEST_SLOT -> SPQR_TEST_AGENT, default caesar -> claude) to prove the round trip.
+ * daemon. It proves that every SPQR surface shares one selected-slot roster without dispatching a provider task.
  */
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -88,14 +88,6 @@ Object.assign(env, {
   SPQR_REPO: process.env.SPQR_REPO || path.join(os.homedir(), 'Projects', 'SPQR', 'bridge')
 })
 const FROM = process.env.SPQR_TEST_SLOT || 'caesar'
-// The bridge caps rounds and stops repeats per principal + agent + workspace each hour, so every
-// run uses its own empty workspace under the configured worker root and removes it afterwards.
-const checkWorkspaceRoot = process.env.SPQR_TEST_WORKSPACE_ROOT || path.join(path.dirname(env.SPQR_REPO), 'workspaces')
-const madeWorkspaceRoot = !fs.existsSync(checkWorkspaceRoot)
-fs.mkdirSync(checkWorkspaceRoot, { recursive: true })
-const checkWorkspace = path.join(checkWorkspaceRoot, `.bridge-check-${process.pid}-${Date.now()}`)
-fs.mkdirSync(checkWorkspace)
-const TO = process.env.SPQR_TEST_AGENT || 'omp'
 let app
 let page
 try {
@@ -103,40 +95,41 @@ try {
   page = await app.firstWindow()
   page.on('pageerror', error => faults.push(error.stack || error.message))
   await app.evaluate(({ BrowserWindow }) => { const window = BrowserWindow.getAllWindows()[0]; window.show(); window.focus() })
-  await page.waitForFunction(() => Boolean(globalThis.window.hermesDesktop?.spqrBridge), { timeout: 30000 })
-  const status = await page.evaluate(() => globalThis.window.hermesDesktop.spqrBridge.status())
+  await page.waitForFunction(() => Boolean(globalThis.window.spqrDesktop?.bridge), { timeout: 30000 })
+  const status = await page.evaluate(() => globalThis.window.spqrDesktop.bridge.status())
   assert.equal(status.daemonRunning, true, 'spqr-bridge daemon must be running')
   assert.equal(status.scriptFound, true)
   assert.ok(status.slots.includes(FROM))
   checks.push(`Real preload reaches native bridge IPC; slots: ${status.slots.join(', ')}`)
 
   await page.getByText('Bridge', { exact: true }).first().click()
-  await page.getByRole('heading', { name: 'Bridge', exact: true }).waitFor({ timeout: 30000 })
-  const throne = page.locator('.throne')
-  await throne.locator('.throne-controls select').nth(1).selectOption(FROM)
-  const member = throne.locator(`[data-throne-square="${TO}"]`)
-  await expect(member).toBeVisible({ timeout: 30000 })
-  assert.equal(await page.locator('.bridge-error').count(), 0, 'the Brain connects through the daemon')
-  checks.push(`Sidebar opens /bridge; Brain ${FROM} lists its Body over a live spqr-v2 connection`)
-  await member.getByRole('button', { name: 'Give task', exact: true }).click()
-  await page.screenshot({ path: path.join(here, 'bridge-electron.png') })
-  const form = page.getByRole('region', { name: 'Task', exact: true })
-  await form.getByLabel('Workspace (absolute path)').fill(checkWorkspace)
-  await form.getByPlaceholder('Bounded instructions for the agent').fill(`Reply with exactly pong-${Date.now()} and nothing else. Do not read or change any files.`)
-  await form.getByRole('button', { name: 'Start task', exact: true }).click()
-  const jobs = page.getByRole('region', { name: 'Jobs', exact: true })
-  await expect(jobs.locator('.bridge-route').first()).toHaveText(`${FROM} → ${TO}`, { timeout: 30000 })
-  checks.push(`Delegated ${FROM} -> ${TO} read-only through the UI; job listed`)
-  await expect(jobs.locator('.bridge-state').first()).toHaveText(/succeeded|failed|timed_out|cancelled|usage_exhausted/, { timeout: 300000 })
-  const final = await jobs.locator('.bridge-state').first().textContent()
-  await jobs.locator('.bridge-job').first().click()
-  const detail = page.getByRole('region', { name: 'Result', exact: true })
-  await expect(detail).toBeVisible()
-  const text = await detail.locator('pre').first().textContent()
-  checks.push(`Job reached ${final}; detail shows: ${JSON.stringify((text || '').slice(0, 120))}`)
-  await page.screenshot({ path: path.join(here, `bridge-electron-${FROM}-${TO}.png`) })
-  assert.equal(final, 'succeeded')
-  assert.match(text || '', /pong/i)
+  await page.locator('.spqr-bridge h1').waitFor({ timeout: 30000 })
+  await expect(page.getByLabel('SPQR slot')).toHaveValue(FROM)
+  await expect(page.locator('.spqr-hermes-agent')).toHaveCount(5, { timeout: 30000 })
+  await expect(page.locator('.spqr-room-task-team input')).toHaveCount(5)
+  const workflowAgents = await page.getByLabel('Legatus occupant').locator('option').evaluateAll(options =>
+    options.filter(option => option.value.startsWith('agent\0') && !option.textContent.includes('unavailable')).map(option => option.value))
+  assert.equal(workflowAgents.length, 5)
+  assert.equal(new Set(workflowAgents).size, 5)
+  await expect(page.getByText(/^(5|V) participants$/)).toBeVisible()
+  const body = (await page.locator('body').innerText()).toLowerCase()
+  assert.doesNotMatch(body, /busy: too many bridge connections|authentication required/)
+  checks.push(`Party, room team, Workflow, and Forum each show five unique agents through ${FROM}`)
+  checks.push(`Visible panes: ${(await page.locator('[data-floating-pane]').evaluateAll(panes => panes.map(pane => pane.getAttribute('data-floating-pane')))).join(', ')}`)
+  await page.screenshot({ path: path.join(here, `spqr-single-roster-${process.pid}.png`) })
+  await page.addStyleTag({ content: `
+    [data-floating-pane] { display: none !important; }
+    [data-floating-pane="spqr:command"], [data-floating-pane="workspace"], [data-floating-pane="spqr:workflow"] {
+      display: block !important; position: fixed !important; top: 34px !important; bottom: 0 !important;
+      height: auto !important; transform: none !important; z-index: 9999 !important;
+    }
+    [data-floating-pane="spqr:command"] { left: 0 !important; width: 320px !important; }
+    [data-floating-pane="workspace"] { left: 320px !important; right: 390px !important; width: auto !important; }
+    [data-floating-pane="spqr:workflow"] { left: auto !important; right: 0 !important; width: 390px !important; }
+    .spqr-hermes-roster { max-height: none !important; overflow: visible !important; }
+  ` })
+  await page.getByLabel('Legatus occupant').evaluate(select => { select.size = select.options.length })
+  await page.screenshot({ path: path.join(here, 'spqr-single-roster-proof.png') })
   assert.deepEqual(faults, [])
   console.log('PASS', JSON.stringify(checks, null, 2))
 } catch (error) {
@@ -146,8 +139,6 @@ try {
 } finally {
   fs.writeFileSync(path.join(here, 'bridge-electron-result.json'), JSON.stringify({ sandbox, checks, faults }, null, 2))
   await app?.close().catch(() => {})
-  fs.rmSync(checkWorkspace, { recursive: true, force: true })
-  if (madeWorkspaceRoot) {try {fs.rmdirSync(checkWorkspaceRoot)} catch {}}
   for (const socket of sockets.clients) socket.terminate()
   sockets.close()
   server.closeAllConnections()

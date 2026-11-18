@@ -83,8 +83,18 @@
     { "id": "basilica-table", "type": "assembly-table", "rect": [18, -18, 8, 2], "blocksMovement": true },
     { "id": "archive-shelves", "type": "scroll-shelves", "rect": [-50, 15, 6, 2], "blocksMovement": true },
     { "id": "praetorium-table", "type": "command-table", "rect": [18, 15, 8, 2], "blocksMovement": true },
+    { "id": "clepsydra", "type": "clepsydra", "rect": [56, 20, 1, 1], "blocksMovement": true },
     { "id": "west-fountain", "type": "fountain", "rect": [-24, -5, 2, 2], "blocksMovement": true },
-    { "id": "east-fountain", "type": "fountain", "rect": [22, -5, 2, 2], "blocksMovement": true }
+    { "id": "east-fountain", "type": "fountain", "rect": [22, -5, 2, 2], "blocksMovement": true },
+    { "id": "vesta-hearth", "type": "vesta-hearth", "rect": [-10, -8, 3, 3], "blocksMovement": true },
+    { "id": "rostra", "type": "rostra", "rect": [8, -8, 3, 2], "blocksMovement": true },
+    { "id": "signa", "type": "signa", "rect": [52, 12, 3, 3], "blocksMovement": true },
+    { "id": "album", "type": "album", "rect": [54, -22, 2, 2], "blocksMovement": true },
+    { "id": "miliarium-aureum", "type": "miliarium-aureum", "rect": [-10, 5, 2, 2], "blocksMovement": true },
+    { "id": "signaculum", "type": "signaculum", "rect": [27, 16, 2, 1], "blocksMovement": true },
+    { "id": "capsae", "type": "capsae", "rect": [-14, 19, 2, 2], "blocksMovement": true },
+    { "id": "urna", "type": "urna", "rect": [-14, -22, 2, 2], "blocksMovement": true },
+    { "id": "acta-diurna", "type": "acta-diurna", "rect": [6, 6, 2, 2], "blocksMovement": true }
   ],
   "connections": [
     ["processional-entry", "north-gate"],

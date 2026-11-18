@@ -1,0 +1,1065 @@
+{
+  "version": 1,
+  "projection": {
+    "logicalTilePx": 12,
+    "isometricTilePx": [
+      24,
+      12
+    ],
+    "anchorConvention": "southern-footprint-corner; anchorX = 12 * footprintWidth, anchorY = pixelHeight - 1"
+  },
+  "files": [
+    {
+      "file": "statue-plinth-72x108-v1.png",
+      "pixelWidth": 72,
+      "pixelHeight": 108,
+      "anchorX": 36,
+      "anchorY": 107,
+      "logicalFootprint": [
+        3,
+        3
+      ],
+      "zoneRampUsed": {
+        "name": "Harena",
+        "colors": [
+          "#745338",
+          "#c99d62",
+          "#e3c48d"
+        ]
+      },
+      "drawLayer": 2,
+      "type": "statue-plinth"
+    },
+    {
+      "file": "council-table-120x90-v1.png",
+      "pixelWidth": 120,
+      "pixelHeight": 90,
+      "anchorX": 96,
+      "anchorY": 89,
+      "logicalFootprint": [
+        8,
+        2
+      ],
+      "zoneRampUsed": {
+        "name": "Podium and Pulvinar",
+        "colors": [
+          "#766b5d",
+          "#d7c8aa",
+          "#f0e4ca"
+        ]
+      },
+      "drawLayer": 2,
+      "type": "council-table"
+    },
+    {
+      "file": "assembly-table-120x90-v1.png",
+      "pixelWidth": 120,
+      "pixelHeight": 90,
+      "anchorX": 96,
+      "anchorY": 89,
+      "logicalFootprint": [
+        8,
+        2
+      ],
+      "zoneRampUsed": {
+        "name": "Podium and Pulvinar",
+        "colors": [
+          "#766b5d",
+          "#d7c8aa",
+          "#f0e4ca"
+        ]
+      },
+      "drawLayer": 2,
+      "type": "assembly-table"
+    },
+    {
+      "file": "scroll-shelves-96x108-v1.png",
+      "pixelWidth": 96,
+      "pixelHeight": 108,
+      "anchorX": 72,
+      "anchorY": 107,
+      "logicalFootprint": [
+        6,
+        2
+      ],
+      "zoneRampUsed": {
+        "name": "Ambulacra and Armamentarium",
+        "colors": [
+          "#59493a",
+          "#b69a73",
+          "#d7bd93"
+        ]
+      },
+      "drawLayer": 2,
+      "type": "scroll-shelves"
+    },
+    {
+      "file": "command-table-120x90-v1.png",
+      "pixelWidth": 120,
+      "pixelHeight": 90,
+      "anchorX": 96,
+      "anchorY": 89,
+      "logicalFootprint": [
+        8,
+        2
+      ],
+      "zoneRampUsed": {
+        "name": "Hypogeum",
+        "colors": [
+          "#241f1c",
+          "#4d4540",
+          "#96806d",
+          "#c19758"
+        ]
+      },
+      "drawLayer": 2,
+      "type": "command-table"
+    },
+    {
+      "file": "fountain-48x42-v1.png",
+      "pixelWidth": 48,
+      "pixelHeight": 42,
+      "anchorX": 24,
+      "anchorY": 41,
+      "logicalFootprint": [
+        2,
+        2
+      ],
+      "zoneRampUsed": {
+        "name": "Ambulacra and Armamentarium",
+        "colors": [
+          "#59493a",
+          "#b69a73",
+          "#d7bd93"
+        ]
+      },
+      "drawLayer": 2,
+      "type": "fountain"
+    },
+    {
+      "file": "vesta-hearth-cold-72x72-v1.png",
+      "pixelWidth": 72,
+      "pixelHeight": 72,
+      "anchorX": 36,
+      "anchorY": 71,
+      "logicalFootprint": [
+        3,
+        3
+      ],
+      "zoneRampUsed": {
+        "name": "Harena",
+        "colors": [
+          "#745338",
+          "#c99d62",
+          "#e3c48d"
+        ]
+      },
+      "drawLayer": 2,
+      "type": "vesta-hearth",
+      "state": "cold"
+    },
+    {
+      "file": "vesta-hearth-lit-72x72-v1.png",
+      "pixelWidth": 72,
+      "pixelHeight": 72,
+      "anchorX": 36,
+      "anchorY": 71,
+      "logicalFootprint": [
+        3,
+        3
+      ],
+      "zoneRampUsed": {
+        "name": "Harena",
+        "colors": [
+          "#745338",
+          "#c99d62",
+          "#e3c48d"
+        ]
+      },
+      "drawLayer": 2,
+      "type": "vesta-hearth",
+      "state": "lit"
+    },
+    {
+      "file": "vesta-hearth-unknown-72x72-v1.png",
+      "pixelWidth": 72,
+      "pixelHeight": 72,
+      "anchorX": 36,
+      "anchorY": 71,
+      "logicalFootprint": [
+        3,
+        3
+      ],
+      "zoneRampUsed": {
+        "name": "Harena",
+        "colors": [
+          "#745338",
+          "#c99d62",
+          "#e3c48d"
+        ]
+      },
+      "drawLayer": 2,
+      "type": "vesta-hearth",
+      "state": "unknown"
+    },
+    {
+      "file": "album-zero-48x60-v1.png",
+      "pixelWidth": 48,
+      "pixelHeight": 60,
+      "anchorX": 24,
+      "anchorY": 59,
+      "logicalFootprint": [
+        2,
+        2
+      ],
+      "zoneRampUsed": {
+        "name": "Hypogeum",
+        "colors": [
+          "#241f1c",
+          "#4d4540",
+          "#96806d",
+          "#c19758"
+        ]
+      },
+      "drawLayer": 2,
+      "type": "album",
+      "state": "zero"
+    },
+    {
+      "file": "album-one-48x60-v1.png",
+      "pixelWidth": 48,
+      "pixelHeight": 60,
+      "anchorX": 24,
+      "anchorY": 59,
+      "logicalFootprint": [
+        2,
+        2
+      ],
+      "zoneRampUsed": {
+        "name": "Hypogeum",
+        "colors": [
+          "#241f1c",
+          "#4d4540",
+          "#96806d",
+          "#c19758"
+        ]
+      },
+      "drawLayer": 2,
+      "type": "album",
+      "state": "one"
+    },
+    {
+      "file": "album-two-48x60-v1.png",
+      "pixelWidth": 48,
+      "pixelHeight": 60,
+      "anchorX": 24,
+      "anchorY": 59,
+      "logicalFootprint": [
+        2,
+        2
+      ],
+      "zoneRampUsed": {
+        "name": "Hypogeum",
+        "colors": [
+          "#241f1c",
+          "#4d4540",
+          "#96806d",
+          "#c19758"
+        ]
+      },
+      "drawLayer": 2,
+      "type": "album",
+      "state": "two"
+    },
+    {
+      "file": "album-many-48x60-v1.png",
+      "pixelWidth": 48,
+      "pixelHeight": 60,
+      "anchorX": 24,
+      "anchorY": 59,
+      "logicalFootprint": [
+        2,
+        2
+      ],
+      "zoneRampUsed": {
+        "name": "Hypogeum",
+        "colors": [
+          "#241f1c",
+          "#4d4540",
+          "#96806d",
+          "#c19758"
+        ]
+      },
+      "drawLayer": 2,
+      "type": "album",
+      "state": "many"
+    },
+    {
+      "file": "album-unknown-48x60-v1.png",
+      "pixelWidth": 48,
+      "pixelHeight": 60,
+      "anchorX": 24,
+      "anchorY": 59,
+      "logicalFootprint": [
+        2,
+        2
+      ],
+      "zoneRampUsed": {
+        "name": "Hypogeum",
+        "colors": [
+          "#241f1c",
+          "#4d4540",
+          "#96806d",
+          "#c19758"
+        ]
+      },
+      "drawLayer": 2,
+      "type": "album",
+      "state": "unknown"
+    },
+    {
+      "file": "clepsydra-full-24x60-v1.png",
+      "pixelWidth": 24,
+      "pixelHeight": 60,
+      "anchorX": 12,
+      "anchorY": 59,
+      "logicalFootprint": [
+        1,
+        1
+      ],
+      "zoneRampUsed": {
+        "name": "Hypogeum",
+        "colors": [
+          "#241f1c",
+          "#4d4540",
+          "#96806d",
+          "#c19758"
+        ]
+      },
+      "drawLayer": 2,
+      "type": "clepsydra",
+      "state": "full"
+    },
+    {
+      "file": "clepsydra-draining-1-24x60-v1.png",
+      "pixelWidth": 24,
+      "pixelHeight": 60,
+      "anchorX": 12,
+      "anchorY": 59,
+      "logicalFootprint": [
+        1,
+        1
+      ],
+      "zoneRampUsed": {
+        "name": "Hypogeum",
+        "colors": [
+          "#241f1c",
+          "#4d4540",
+          "#96806d",
+          "#c19758"
+        ]
+      },
+      "drawLayer": 2,
+      "type": "clepsydra",
+      "state": "draining-1"
+    },
+    {
+      "file": "clepsydra-draining-2-24x60-v1.png",
+      "pixelWidth": 24,
+      "pixelHeight": 60,
+      "anchorX": 12,
+      "anchorY": 59,
+      "logicalFootprint": [
+        1,
+        1
+      ],
+      "zoneRampUsed": {
+        "name": "Hypogeum",
+        "colors": [
+          "#241f1c",
+          "#4d4540",
+          "#96806d",
+          "#c19758"
+        ]
+      },
+      "drawLayer": 2,
+      "type": "clepsydra",
+      "state": "draining-2"
+    },
+    {
+      "file": "clepsydra-draining-3-24x60-v1.png",
+      "pixelWidth": 24,
+      "pixelHeight": 60,
+      "anchorX": 12,
+      "anchorY": 59,
+      "logicalFootprint": [
+        1,
+        1
+      ],
+      "zoneRampUsed": {
+        "name": "Hypogeum",
+        "colors": [
+          "#241f1c",
+          "#4d4540",
+          "#96806d",
+          "#c19758"
+        ]
+      },
+      "drawLayer": 2,
+      "type": "clepsydra",
+      "state": "draining-3"
+    },
+    {
+      "file": "clepsydra-empty-24x60-v1.png",
+      "pixelWidth": 24,
+      "pixelHeight": 60,
+      "anchorX": 12,
+      "anchorY": 59,
+      "logicalFootprint": [
+        1,
+        1
+      ],
+      "zoneRampUsed": {
+        "name": "Hypogeum",
+        "colors": [
+          "#241f1c",
+          "#4d4540",
+          "#96806d",
+          "#c19758"
+        ]
+      },
+      "drawLayer": 2,
+      "type": "clepsydra",
+      "state": "empty"
+    },
+    {
+      "file": "clepsydra-dry-24x60-v1.png",
+      "pixelWidth": 24,
+      "pixelHeight": 60,
+      "anchorX": 12,
+      "anchorY": 59,
+      "logicalFootprint": [
+        1,
+        1
+      ],
+      "zoneRampUsed": {
+        "name": "Hypogeum",
+        "colors": [
+          "#241f1c",
+          "#4d4540",
+          "#96806d",
+          "#c19758"
+        ]
+      },
+      "drawLayer": 2,
+      "type": "clepsydra",
+      "state": "dry"
+    },
+    {
+      "file": "clepsydra-unknown-24x60-v1.png",
+      "pixelWidth": 24,
+      "pixelHeight": 60,
+      "anchorX": 12,
+      "anchorY": 59,
+      "logicalFootprint": [
+        1,
+        1
+      ],
+      "zoneRampUsed": {
+        "name": "Hypogeum",
+        "colors": [
+          "#241f1c",
+          "#4d4540",
+          "#96806d",
+          "#c19758"
+        ]
+      },
+      "drawLayer": 2,
+      "type": "clepsydra",
+      "state": "unknown"
+    },
+    {
+      "file": "rostra-empty-60x90-v1.png",
+      "pixelWidth": 60,
+      "pixelHeight": 90,
+      "anchorX": 36,
+      "anchorY": 89,
+      "logicalFootprint": [
+        3,
+        2
+      ],
+      "zoneRampUsed": {
+        "name": "Podium and Pulvinar",
+        "colors": [
+          "#766b5d",
+          "#d7c8aa",
+          "#f0e4ca"
+        ]
+      },
+      "drawLayer": 2,
+      "type": "rostra",
+      "state": "empty"
+    },
+    {
+      "file": "rostra-occupied-60x90-v1.png",
+      "pixelWidth": 60,
+      "pixelHeight": 90,
+      "anchorX": 36,
+      "anchorY": 89,
+      "logicalFootprint": [
+        3,
+        2
+      ],
+      "zoneRampUsed": {
+        "name": "Podium and Pulvinar",
+        "colors": [
+          "#766b5d",
+          "#d7c8aa",
+          "#f0e4ca"
+        ]
+      },
+      "drawLayer": 2,
+      "type": "rostra",
+      "state": "occupied"
+    },
+    {
+      "file": "rostra-unknown-60x90-v1.png",
+      "pixelWidth": 60,
+      "pixelHeight": 90,
+      "anchorX": 36,
+      "anchorY": 89,
+      "logicalFootprint": [
+        3,
+        2
+      ],
+      "zoneRampUsed": {
+        "name": "Podium and Pulvinar",
+        "colors": [
+          "#766b5d",
+          "#d7c8aa",
+          "#f0e4ca"
+        ]
+      },
+      "drawLayer": 2,
+      "type": "rostra",
+      "state": "unknown"
+    },
+    {
+      "file": "signa-zero-72x84-v1.png",
+      "pixelWidth": 72,
+      "pixelHeight": 84,
+      "anchorX": 36,
+      "anchorY": 83,
+      "logicalFootprint": [
+        3,
+        3
+      ],
+      "zoneRampUsed": {
+        "name": "Hypogeum",
+        "colors": [
+          "#241f1c",
+          "#4d4540",
+          "#96806d",
+          "#c19758"
+        ]
+      },
+      "drawLayer": 2,
+      "type": "signa",
+      "state": "zero"
+    },
+    {
+      "file": "signa-one-72x84-v1.png",
+      "pixelWidth": 72,
+      "pixelHeight": 84,
+      "anchorX": 36,
+      "anchorY": 83,
+      "logicalFootprint": [
+        3,
+        3
+      ],
+      "zoneRampUsed": {
+        "name": "Hypogeum",
+        "colors": [
+          "#241f1c",
+          "#4d4540",
+          "#96806d",
+          "#c19758"
+        ]
+      },
+      "drawLayer": 2,
+      "type": "signa",
+      "state": "one"
+    },
+    {
+      "file": "signa-two-72x84-v1.png",
+      "pixelWidth": 72,
+      "pixelHeight": 84,
+      "anchorX": 36,
+      "anchorY": 83,
+      "logicalFootprint": [
+        3,
+        3
+      ],
+      "zoneRampUsed": {
+        "name": "Hypogeum",
+        "colors": [
+          "#241f1c",
+          "#4d4540",
+          "#96806d",
+          "#c19758"
+        ]
+      },
+      "drawLayer": 2,
+      "type": "signa",
+      "state": "two"
+    },
+    {
+      "file": "signa-three-72x84-v1.png",
+      "pixelWidth": 72,
+      "pixelHeight": 84,
+      "anchorX": 36,
+      "anchorY": 83,
+      "logicalFootprint": [
+        3,
+        3
+      ],
+      "zoneRampUsed": {
+        "name": "Hypogeum",
+        "colors": [
+          "#241f1c",
+          "#4d4540",
+          "#96806d",
+          "#c19758"
+        ]
+      },
+      "drawLayer": 2,
+      "type": "signa",
+      "state": "three"
+    },
+    {
+      "file": "signa-four-72x84-v1.png",
+      "pixelWidth": 72,
+      "pixelHeight": 84,
+      "anchorX": 36,
+      "anchorY": 83,
+      "logicalFootprint": [
+        3,
+        3
+      ],
+      "zoneRampUsed": {
+        "name": "Hypogeum",
+        "colors": [
+          "#241f1c",
+          "#4d4540",
+          "#96806d",
+          "#c19758"
+        ]
+      },
+      "drawLayer": 2,
+      "type": "signa",
+      "state": "four"
+    },
+    {
+      "file": "signa-five-72x84-v1.png",
+      "pixelWidth": 72,
+      "pixelHeight": 84,
+      "anchorX": 36,
+      "anchorY": 83,
+      "logicalFootprint": [
+        3,
+        3
+      ],
+      "zoneRampUsed": {
+        "name": "Hypogeum",
+        "colors": [
+          "#241f1c",
+          "#4d4540",
+          "#96806d",
+          "#c19758"
+        ]
+      },
+      "drawLayer": 2,
+      "type": "signa",
+      "state": "five"
+    },
+    {
+      "file": "signa-many-72x84-v1.png",
+      "pixelWidth": 72,
+      "pixelHeight": 84,
+      "anchorX": 36,
+      "anchorY": 83,
+      "logicalFootprint": [
+        3,
+        3
+      ],
+      "zoneRampUsed": {
+        "name": "Hypogeum",
+        "colors": [
+          "#241f1c",
+          "#4d4540",
+          "#96806d",
+          "#c19758"
+        ]
+      },
+      "drawLayer": 2,
+      "type": "signa",
+      "state": "many"
+    },
+    {
+      "file": "signa-unknown-72x84-v1.png",
+      "pixelWidth": 72,
+      "pixelHeight": 84,
+      "anchorX": 36,
+      "anchorY": 83,
+      "logicalFootprint": [
+        3,
+        3
+      ],
+      "zoneRampUsed": {
+        "name": "Hypogeum",
+        "colors": [
+          "#241f1c",
+          "#4d4540",
+          "#96806d",
+          "#c19758"
+        ]
+      },
+      "drawLayer": 2,
+      "type": "signa",
+      "state": "unknown"
+    },
+    {
+      "file": "miliarium-aureum-stone-48x66-v1.png",
+      "pixelWidth": 48,
+      "pixelHeight": 66,
+      "anchorX": 24,
+      "anchorY": 65,
+      "logicalFootprint": [
+        2,
+        2
+      ],
+      "zoneRampUsed": {
+        "name": "Harena",
+        "colors": [
+          "#745338",
+          "#c99d62",
+          "#e3c48d"
+        ]
+      },
+      "drawLayer": 2,
+      "type": "miliarium-aureum",
+      "state": "stone"
+    },
+    {
+      "file": "miliarium-aureum-unknown-48x66-v1.png",
+      "pixelWidth": 48,
+      "pixelHeight": 66,
+      "anchorX": 24,
+      "anchorY": 65,
+      "logicalFootprint": [
+        2,
+        2
+      ],
+      "zoneRampUsed": {
+        "name": "Harena",
+        "colors": [
+          "#745338",
+          "#c99d62",
+          "#e3c48d"
+        ]
+      },
+      "drawLayer": 2,
+      "type": "miliarium-aureum",
+      "state": "unknown"
+    },
+    {
+      "file": "signaculum-bare-36x48-v1.png",
+      "pixelWidth": 36,
+      "pixelHeight": 48,
+      "anchorX": 24,
+      "anchorY": 47,
+      "logicalFootprint": [
+        2,
+        1
+      ],
+      "zoneRampUsed": {
+        "name": "Hypogeum",
+        "colors": [
+          "#241f1c",
+          "#4d4540",
+          "#96806d",
+          "#c19758"
+        ]
+      },
+      "drawLayer": 2,
+      "type": "signaculum",
+      "state": "bare"
+    },
+    {
+      "file": "signaculum-sealed-36x48-v1.png",
+      "pixelWidth": 36,
+      "pixelHeight": 48,
+      "anchorX": 24,
+      "anchorY": 47,
+      "logicalFootprint": [
+        2,
+        1
+      ],
+      "zoneRampUsed": {
+        "name": "Hypogeum",
+        "colors": [
+          "#241f1c",
+          "#4d4540",
+          "#96806d",
+          "#c19758"
+        ]
+      },
+      "drawLayer": 2,
+      "type": "signaculum",
+      "state": "sealed"
+    },
+    {
+      "file": "signaculum-unknown-36x48-v1.png",
+      "pixelWidth": 36,
+      "pixelHeight": 48,
+      "anchorX": 24,
+      "anchorY": 47,
+      "logicalFootprint": [
+        2,
+        1
+      ],
+      "zoneRampUsed": {
+        "name": "Hypogeum",
+        "colors": [
+          "#241f1c",
+          "#4d4540",
+          "#96806d",
+          "#c19758"
+        ]
+      },
+      "drawLayer": 2,
+      "type": "signaculum",
+      "state": "unknown"
+    },
+    {
+      "file": "capsae-empty-48x66-v1.png",
+      "pixelWidth": 48,
+      "pixelHeight": 66,
+      "anchorX": 24,
+      "anchorY": 65,
+      "logicalFootprint": [
+        2,
+        2
+      ],
+      "zoneRampUsed": {
+        "name": "Ambulacra and Armamentarium",
+        "colors": [
+          "#59493a",
+          "#b69a73",
+          "#d7bd93"
+        ]
+      },
+      "drawLayer": 2,
+      "type": "capsae",
+      "state": "empty"
+    },
+    {
+      "file": "capsae-some-48x66-v1.png",
+      "pixelWidth": 48,
+      "pixelHeight": 66,
+      "anchorX": 24,
+      "anchorY": 65,
+      "logicalFootprint": [
+        2,
+        2
+      ],
+      "zoneRampUsed": {
+        "name": "Ambulacra and Armamentarium",
+        "colors": [
+          "#59493a",
+          "#b69a73",
+          "#d7bd93"
+        ]
+      },
+      "drawLayer": 2,
+      "type": "capsae",
+      "state": "some"
+    },
+    {
+      "file": "capsae-full-48x66-v1.png",
+      "pixelWidth": 48,
+      "pixelHeight": 66,
+      "anchorX": 24,
+      "anchorY": 65,
+      "logicalFootprint": [
+        2,
+        2
+      ],
+      "zoneRampUsed": {
+        "name": "Ambulacra and Armamentarium",
+        "colors": [
+          "#59493a",
+          "#b69a73",
+          "#d7bd93"
+        ]
+      },
+      "drawLayer": 2,
+      "type": "capsae",
+      "state": "full"
+    },
+    {
+      "file": "capsae-unknown-48x66-v1.png",
+      "pixelWidth": 48,
+      "pixelHeight": 66,
+      "anchorX": 24,
+      "anchorY": 65,
+      "logicalFootprint": [
+        2,
+        2
+      ],
+      "zoneRampUsed": {
+        "name": "Ambulacra and Armamentarium",
+        "colors": [
+          "#59493a",
+          "#b69a73",
+          "#d7bd93"
+        ]
+      },
+      "drawLayer": 2,
+      "type": "capsae",
+      "state": "unknown"
+    },
+    {
+      "file": "urna-empty-48x60-v1.png",
+      "pixelWidth": 48,
+      "pixelHeight": 60,
+      "anchorX": 24,
+      "anchorY": 59,
+      "logicalFootprint": [
+        2,
+        2
+      ],
+      "zoneRampUsed": {
+        "name": "Podium and Pulvinar",
+        "colors": [
+          "#766b5d",
+          "#d7c8aa",
+          "#f0e4ca"
+        ]
+      },
+      "drawLayer": 2,
+      "type": "urna",
+      "state": "empty"
+    },
+    {
+      "file": "urna-filled-48x60-v1.png",
+      "pixelWidth": 48,
+      "pixelHeight": 60,
+      "anchorX": 24,
+      "anchorY": 59,
+      "logicalFootprint": [
+        2,
+        2
+      ],
+      "zoneRampUsed": {
+        "name": "Podium and Pulvinar",
+        "colors": [
+          "#766b5d",
+          "#d7c8aa",
+          "#f0e4ca"
+        ]
+      },
+      "drawLayer": 2,
+      "type": "urna",
+      "state": "filled"
+    },
+    {
+      "file": "urna-unknown-48x60-v1.png",
+      "pixelWidth": 48,
+      "pixelHeight": 60,
+      "anchorX": 24,
+      "anchorY": 59,
+      "logicalFootprint": [
+        2,
+        2
+      ],
+      "zoneRampUsed": {
+        "name": "Podium and Pulvinar",
+        "colors": [
+          "#766b5d",
+          "#d7c8aa",
+          "#f0e4ca"
+        ]
+      },
+      "drawLayer": 2,
+      "type": "urna",
+      "state": "unknown"
+    },
+    {
+      "file": "acta-diurna-blank-48x72-v1.png",
+      "pixelWidth": 48,
+      "pixelHeight": 72,
+      "anchorX": 24,
+      "anchorY": 71,
+      "logicalFootprint": [
+        2,
+        2
+      ],
+      "zoneRampUsed": {
+        "name": "Ambulacra and Armamentarium",
+        "colors": [
+          "#59493a",
+          "#b69a73",
+          "#d7bd93"
+        ]
+      },
+      "drawLayer": 2,
+      "type": "acta-diurna",
+      "state": "blank"
+    },
+    {
+      "file": "acta-diurna-posted-48x72-v1.png",
+      "pixelWidth": 48,
+      "pixelHeight": 72,
+      "anchorX": 24,
+      "anchorY": 71,
+      "logicalFootprint": [
+        2,
+        2
+      ],
+      "zoneRampUsed": {
+        "name": "Ambulacra and Armamentarium",
+        "colors": [
+          "#59493a",
+          "#b69a73",
+          "#d7bd93"
+        ]
+      },
+      "drawLayer": 2,
+      "type": "acta-diurna",
+      "state": "posted"
+    },
+    {
+      "file": "acta-diurna-unknown-48x72-v1.png",
+      "pixelWidth": 48,
+      "pixelHeight": 72,
+      "anchorX": 24,
+      "anchorY": 71,
+      "logicalFootprint": [
+        2,
+        2
+      ],
+      "zoneRampUsed": {
+        "name": "Ambulacra and Armamentarium",
+        "colors": [
+          "#59493a",
+          "#b69a73",
+          "#d7bd93"
+        ]
+      },
+      "drawLayer": 2,
+      "type": "acta-diurna",
+      "state": "unknown"
+    }
+  ]
+}

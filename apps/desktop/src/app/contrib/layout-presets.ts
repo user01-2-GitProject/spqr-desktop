@@ -14,7 +14,7 @@ import { registerBundledPresets } from '@/components/pane-shell/tree/presets'
 // each one directly beside the file tree wherever that currently lives — so a
 // file double-click still slides a preview open as its own pane next to the
 // tree, never as a tab stacked into the files sidebar.
-export const DEFAULT_TREE = split(
+const HERMES_DEFAULT_TREE = split(
   'row',
   [
     group(['sessions'], { id: 'grp-sessions' }),
@@ -37,6 +37,23 @@ export const DEFAULT_TREE = split(
   [1, 3.4, 1.25],
   'spl-root'
 )
+
+/** SPQR supplies Workflow and Library columns as plugin panes. Files owns the
+ *  middle tooling column; preview tiles split beneath it when opened. */
+export const SPQR_DEFAULT_TREE = split(
+  'row',
+  [
+    group(['sessions'], { id: 'grp-sessions' }),
+    group(['workspace'], { id: 'grp-main' }),
+    group(['files'], { id: 'grp-files' })
+  ],
+  [1, 3.4, 1.25],
+  'spl-root'
+)
+
+export const DEFAULT_TREE = window.hermesDesktop?.deepLinkSchemes?.includes('spqr')
+  ? SPQR_DEFAULT_TREE
+  : HERMES_DEFAULT_TREE
 
 // Focus is one column of attention: files and review are tabs BEHIND the chat,
 // the terminal a collapsed rail under it — opening the terminal must never
@@ -97,6 +114,13 @@ const QUAD_TREE = split(
 )
 
 export function registerLayoutPresets() {
+  if (window.hermesDesktop?.deepLinkSchemes?.includes('spqr')) {
+    return registerBundledPresets([
+      { id: 'default', title: 'Default', order: 0, tree: SPQR_DEFAULT_TREE, tier: 'simple' },
+      { id: DEMO_LAYOUT_ID, listed: false, title: 'Demo', order: 40, tree: DEMO_TREE }
+    ])
+  }
+
   // Simple is always the Basic arrangement; its one choice is which side the
   // sidebar sits. The decks are Advanced — arranging tooling is the point.
   return registerBundledPresets([

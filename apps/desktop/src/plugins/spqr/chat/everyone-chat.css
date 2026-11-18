@@ -1,0 +1,23 @@
+.spqr-everyone-chat { display: grid; grid-template-rows: auto auto 1fr auto auto; height: 100%; min-height: 0; padding: .625rem; gap: .5rem; }
+.spqr-everyone-chat header { display: flex; justify-content: space-between; gap: .5rem; color: var(--ui-text-secondary); }
+.spqr-everyone-chat header strong { color: var(--dt-midground, var(--dt-ring)); font-family: var(--spqr-display); text-transform: uppercase; letter-spacing: .12em; }
+.spqr-everyone-chat header span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spqr-forum-recipients { display: flex; flex-wrap: wrap; gap: .35rem; }
+.spqr-forum-recipients button { border: 1px solid var(--dt-border); border-radius: 999px; padding: .15rem .6rem; background: transparent; color: var(--ui-text-secondary); font-size: .75rem; }
+.spqr-forum-recipients button[aria-pressed='true'] { border-color: var(--dt-midground, var(--dt-ring)); background: color-mix(in srgb, var(--dt-primary) 70%, transparent); color: var(--ui-text-primary); }
+.spqr-forum-recipients button:disabled { opacity: .45; }
+.spqr-forum-recipients .spqr-forum-clear { margin-left: auto; border-style: dashed; }
+.spqr-everyone-log { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; gap: .5rem; }
+.spqr-everyone-log > p { margin: auto; color: var(--ui-text-tertiary); text-align: center; }
+.spqr-everyone-log article { display: flex; flex-direction: column; max-width: 85%; border: 1px solid var(--dt-border); border-radius: .5rem; padding: .5rem; background: color-mix(in srgb, var(--dt-card) 72%, transparent); }
+.spqr-everyone-log article[data-kind='you'] { align-self: flex-end; background: color-mix(in srgb, var(--dt-primary) 45%, transparent); }
+.spqr-everyone-log article[data-kind='imperator'] { border-color: var(--dt-midground, var(--dt-ring)); }
+.spqr-everyone-log article[data-state='pending'] span { color: var(--ui-text-tertiary); font-style: italic; }
+.spqr-everyone-log article[data-state='failed'] span { color: var(--ui-text-danger, #e5484d); }
+.spqr-everyone-log article b { color: var(--dt-midground, var(--dt-ring)); font-size: .75rem; }
+.spqr-everyone-log article span { white-space: pre-wrap; overflow-wrap: anywhere; }
+.spqr-forum-notice { margin: 0; color: var(--ui-text-warning, var(--ui-text-secondary)); font-size: .75rem; }
+.spqr-everyone-chat form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .5rem; }
+.spqr-everyone-chat textarea { resize: none; border: 1px solid var(--dt-border); border-radius: .5rem; padding: .5rem; background: var(--ui-bg-editor); color: var(--ui-text-primary); }
+.spqr-everyone-chat form button { border-radius: .5rem; padding: 0 1rem; background: var(--dt-primary); color: var(--ui-text-primary); }
+.spqr-everyone-chat form button:disabled { opacity: .5; }

@@ -35,6 +35,7 @@ import {
   registerPaneCloser,
   removeTreePane,
   revealTreePane,
+  setSpqrWindowHidden,
   undismissTreePanes
 } from '@/components/pane-shell/tree/store'
 import {
@@ -1362,6 +1363,8 @@ export const host = {
       return
     }
 
+    // An explicit show overrides a window the user hid earlier.
+    setSpqrWindowHidden(id, false)
     revealTreePane(id)
   },
 

@@ -1,21 +1,26 @@
 // @vitest-environment jsdom
 
-import { host } from '@hermes/plugin-sdk'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { atom } from 'nanostores'
+import { describe, expect, it, vi } from 'vitest'
+
+const hostMocks = vi.hoisted(() => ({ paneVisibility: vi.fn(() => atom(false)), revealPane: vi.fn(), undismissPane: vi.fn() }))
+
+vi.mock('@hermes/plugin-sdk', async importOriginal => {
+  const original = await importOriginal<typeof import('@hermes/plugin-sdk')>()
+
+  return { ...original, host: { ...original.host, ...hostMocks } }
+})
 
 import plugin from './plugin'
 
 vi.mock('./numerals', () => ({ startRomanNumerals: vi.fn() }))
 
-afterEach(() => {
-  cleanup()
-  vi.restoreAllMocks()
-})
+const registeredSettings: Array<{ id: string; render: () => React.ReactNode; title: string }> = []
 
 function registerPlugin() {
-  const contributions: Array<{ area: string; data?: unknown; id: string; render?: () => React.ReactNode }> = []
-
+  registeredSettings.length = 0
+  const contributions: Array<{ area: string; data?: unknown; id: string; render?: () => React.ReactNode; title?: string }> = []
   const ctx = {
     i18n: {
       onLocaleChange: vi.fn(),
@@ -24,10 +29,9 @@ function registerPlugin() {
     },
     register: (contribution: (typeof contributions)[number]) => {
       contributions.push(contribution)
-
       return () => undefined
     },
-    registerSettingsPage: vi.fn()
+    registerSettingsPage: (page: (typeof registeredSettings)[number]) => registeredSettings.push(page)
   }
 
   plugin.register(ctx as never)
@@ -36,41 +40,148 @@ function registerPlugin() {
 }
 
 describe('SPQR functional navigation', () => {
-  it('registers only the two finished panes', () => {
+  it('registers a re-runnable SPQR setup Settings page', () => {
+    registerPlugin()
+
+    expect(registeredSettings.find(page => page.id === 'setup')?.title).toBe('SPQR setup')
+  })
+
+  it('labels the command pane as PARTY', () => {
+    expect(registerPlugin().find(contribution => contribution.id === 'command')?.title).toBe('PARTY')
+  })
+
+  it('registers the requested SPQR layout', () => {
     const panes = registerPlugin().filter(contribution => contribution.area === 'panes')
 
-    expect(panes.map(pane => pane.id)).toEqual(['command', 'commons', 'workflow', 'chats'])
+    // `spqr:graph` is the Obsidian-style graph card added 2026-11-11 (a classic
+    // floating-placement pane, so it has no dock). Outside the SPQR product the
+    // Bridge window is not registered — see the product-gated test below.
+    expect(panes.map(pane => pane.id)).toEqual(['command', 'workflow', 'everyone', 'chats', 'feynman', 'spqr:graph', 'settings'])
     expect(panes.map(pane => pane.data)).toMatchObject([
       { dock: { enforce: true, pane: 'sessions', pos: 'center' } },
-      { dock: { pane: 'hermes-bots:pane', pos: 'bottom' } },
-      { dock: { enforce: true, pane: 'sessions', pos: 'center' } },
-      { dock: { enforce: true, pane: 'files', pos: 'right' } }
+      { dock: { enforce: true, pane: 'workspace', pos: 'right' } },
+      { dock: { enforce: true, pane: 'workspace', pos: 'bottom' }, hideOnly: true },
+      { dock: { enforce: true, pane: 'files', pos: 'right' } },
+      { dock: { enforce: true, pane: 'spqr:chats', pos: 'bottom' } },
+      { placement: 'floating' },
+      { placement: 'floating' }
     ])
   })
 
-  it('uses one functional titlebar and restores only finished panes', () => {
-    const navigate = vi.spyOn(host, 'navigate')
-    const revealPane = vi.spyOn(host, 'revealPane')
-    const titlebar = registerPlugin().find(contribution => contribution.id === 'titlebar')
+  // SPQR starts with the windows the user left: registration must not undo a
+  // Workflow Close. The titlebar door below is how the user brings it back.
+  it('does not un-close Workflow on registration', () => {
+    registerPlugin()
 
-    render(titlebar?.render?.())
+    expect(hostMocks.undismissPane).not.toHaveBeenCalledWith('spqr:workflow')
+  })
 
-    expect(screen.queryByRole('button', { name: 'Home' })).toBeNull()
-    expect(screen.getByText('SPQR').tagName).toBe('SPAN')
+  it('provides one titlebar door that reveals [PERSON_NAME]', async () => {
+    const contribution = registerPlugin().find(item => item.id === 'workflow-button')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Forum' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Workflow' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Library of Alexandria' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Panels' }))
+    expect(contribution?.area).toBe('titleBar.left')
+    render(contribution?.render?.())
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Workflow' }), { button: 0, ctrlKey: false })
+    await waitFor(() => screen.getByRole('menuitem', { name: 'Show Workflow' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Show Workflow' }))
+    expect(hostMocks.revealPane).toHaveBeenCalledWith('spqr:workflow')
+  })
 
-    expect(navigate).toHaveBeenNthCalledWith(1, '/bridge')
-    expect(navigate).toHaveBeenNthCalledWith(2, '/bridge-console')
-    expect(navigate).toHaveBeenNthCalledWith(3, '/shared-memory')
-    expect(revealPane).toHaveBeenCalledWith('spqr:command')
-    expect(revealPane).toHaveBeenCalledWith('spqr:commons')
-    expect(revealPane).toHaveBeenCalledWith('spqr:workflow')
-    expect(revealPane).toHaveBeenCalledWith('spqr:chats')
-    expect(revealPane).not.toHaveBeenCalledWith('spqr:upper')
-    expect(revealPane).not.toHaveBeenCalledWith('spqr:lower')
+  // Feynman is its own window now, so it needs its own door: the Library door
+  // must not be the only way to bring the terminal back after closing it.
+  it('provides one titlebar door that reveals [PERSON_NAME]', async () => {
+    const contribution = registerPlugin().find(item => item.id === 'feynman-button')
+
+    expect(contribution?.area).toBe('titleBar.left')
+    render(contribution?.render?.())
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Feynman' }), { button: 0, ctrlKey: false })
+    await waitFor(() => screen.getByRole('menuitem', { name: 'Show Feynman' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Show Feynman' }))
+    expect(hostMocks.revealPane).toHaveBeenCalledWith('spqr:feynman')
+  })
+
+  it('registers the Bridge console as its own window, with a titlebar door, in the SPQR product only', async () => {
+    expect(registerPlugin().find(item => item.id === 'bridge')).toBeUndefined()
+    expect(registerPlugin().find(item => item.id === 'bridge-button')?.area).toBe('titleBar.left')
+
+    const spqrDesktop = window.spqrDesktop
+    window.spqrDesktop = { identity: 'spqr' } as Window['spqrDesktop']
+
+    try {
+      const contributions = registerPlugin()
+      const pane = contributions.find(item => item.id === 'bridge')
+      const button = contributions.find(item => item.id === 'bridge-button')
+
+      expect(pane).toMatchObject({ area: 'panes', title: 'Bridge', data: { hideOnly: true, placement: 'main' } })
+      // Hidden means unmounted: a closed Bridge window must not keep polling the daemon.
+      expect((pane?.data as { lifecycleKeepAlive?: boolean }).lifecycleKeepAlive).toBeUndefined()
+      render(button?.render?.())
+      fireEvent.pointerDown(screen.getByRole('button', { name: 'Bridge' }), { button: 0, ctrlKey: false })
+      await waitFor(() => screen.getByRole('menuitem', { name: 'Show Bridge' }))
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Show Bridge' }))
+      expect(hostMocks.revealPane).toHaveBeenCalledWith('spqr:bridge')
+    } finally {
+      window.spqrDesktop = spqrDesktop
+    }
+  })
+
+  it('registers independent non-Hermes settings windows but excludes Gateway and Billing', () => {
+    const spqrDesktop = window.spqrDesktop
+    window.spqrDesktop = { identity: 'spqr' } as Window['spqrDesktop']
+    try {
+      const ids = registerPlugin().filter(item => item.area === 'panes').map(item => item.id)
+      expect(ids).toContain('settings-config-appearance')
+      expect(ids).toContain('settings-keybinds')
+      expect(ids).toContain('settings-plugin-library')
+      expect(ids).not.toContain('settings-gateway')
+      expect(ids).not.toContain('settings-billing')
+    } finally {
+      window.spqrDesktop = spqrDesktop
+    }
+  })
+
+  it('gives every SPQR window its own header door, so a hidden window is never lost', () => {
+    const ids = registerPlugin().map(item => item.id)
+
+    for (const id of ['home-button', 'rooms-button', 'party-button', 'forum-button', 'bridge-button', 'workflow-button', 'chat-button', 'library-button', 'feynman-button', 'graph-button', 'bots-button', 'settings-button']) {
+      expect(ids).toContain(id)
+    }
+  })
+
+  it('Show all brings every window back from the header', () => {
+    const contribution = registerPlugin().find(item => item.id === 'show-all-button')
+
+    render(contribution?.render?.())
+    fireEvent.click(screen.getByRole('button', { name: 'Show all' }))
+    expect(hostMocks.revealPane).toHaveBeenCalledWith('spqr:command')
+    expect(hostMocks.revealPane).toHaveBeenCalledWith('spqr:spqr:graph')
+    expect(hostMocks.revealPane).not.toHaveBeenCalledWith('spqr:settings')
+  })
+
+  it('does not register a Windows dropdown menu (all tiles are individual buttons)', () => {
+    expect(registerPlugin().find(item => item.id === 'windows-menu')).toBeUndefined()
+  })
+
+  it('renders each titlebar door as an individual clickable button (no dropdowns)', () => {
+    const contributions = registerPlugin()
+    const buttons = contributions.filter(item => item.id.endsWith('-button')).map(item => item.id)
+    expect(buttons).toEqual([
+      'home-button',
+      'rooms-button',
+      'party-button',
+      'graph-button',
+      'bots-button',
+      'forum-button',
+      'bridge-button',
+      'workflow-button',
+      'chat-button',
+      'library-button',
+      'feynman-button',
+      'settings-button',
+      'show-all-button'
+    ])
+    // None of them may be a dropdown/menu contribution
+    const menus = contributions.filter(item => item.id === 'windows-menu')
+    expect(menus).toHaveLength(0)
   })
 })

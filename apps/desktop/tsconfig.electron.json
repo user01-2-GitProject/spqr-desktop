@@ -26,7 +26,9 @@
     "../shared/src/ansi.ts",
     "../shared/src/data-url-read-max.ts",
     "../shared/src/translucency.ts",
-    "src/plugins/spqr/native/**/*.ts"
+    "src/plugins/spqr/native/**/*.ts",
+    "src/plugins/spqr/setup-api.ts",
+    "src/plugins/spqr/memory/types.ts"
   ],
   "exclude": ["electron/**/*.e2e.mts"]
 }

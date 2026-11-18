@@ -19,6 +19,7 @@ export const LAYOUT_KEYS = {
   shares: 'hermes.desktop.paneShare.v1',
   sharePartners: 'hermes.desktop.paneSharePartners.v1',
   hiddenTabs: 'hermes.desktop.hiddenStripTabs.v1',
+  hiddenWindows: 'hermes.desktop.hiddenSpqrWindows.v1',
   placed: 'hermes.desktop.userPlacedPanes.v1',
   flipped: 'hermes.desktop.panesFlipped',
   collapsed: 'hermes.desktop.collapsedTreeSides.v1'

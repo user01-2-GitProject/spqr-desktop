@@ -2,12 +2,11 @@
   --spqr-display: 'Cinzel', 'Times New Roman', Times, serif;
 }
 
-/* SPQR display face: the empty-chat wordmark, the titlebar mark and headers. */
+/* SPQR display face: the empty-chat wordmark and headers. */
 p.wordmark,
 h1,
 h2,
-h3,
-[data-slot='spqr_titlebar_mark'] {
+h3 {
   font-family: var(--spqr-display);
 }
 
@@ -254,7 +253,11 @@ p.wordmark {
   padding-top: 0.625rem;
 }
 
-.spqr-chats {
+/* The Library and the Feynman terminal are two separate far-edge windows. Each
+   one fills its own window; the shared heading style keeps them reading as a
+   matched pair even though nothing stacks them any more. */
+.spqr-library,
+.spqr-feynman {
   display: flex;
   height: 100%;
   min-height: 0;
@@ -262,26 +265,20 @@ p.wordmark {
   font-size: 0.8125rem;
 }
 
-.spqr-chats section {
+.spqr-library section,
+.spqr-feynman section {
   display: flex;
+  flex: 1 1 0;
   min-height: 0;
   flex-direction: column;
 }
 
-.spqr-chats section + section {
-  border-top: 1px solid var(--dt-border);
-}
-
-.spqr-chats-map {
+.spqr-library-map {
   flex: 1 1 0;
 }
 
-.spqr-chats-feynman {
-  flex: 1 1 0;
-  min-height: 0;
-}
-
-.spqr-chats h4 {
+.spqr-library h4,
+.spqr-feynman h4 {
   margin: 0;
   padding: 0.5rem 0.75rem 0.375rem;
   font-family: var(--spqr-display);

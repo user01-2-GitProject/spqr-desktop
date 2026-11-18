@@ -1,29 +1,39 @@
 import './command.css'
 
+import { Button, host } from '@hermes/plugin-sdk'
 import { useStore } from '@nanostores/react'
+import { useEffect } from 'react'
 
-import { $forumActiveEntityId, $forumEntities, forumRoomIdAt, selectForumEntity } from './game/entities'
+import { raiseSpqrWindow } from '@/components/pane-shell/tree/spqr-floating-state'
+
+import { requestBridgeBotCreation } from './bridge/bots'
+import { useSpqrRoster } from './bridge/roster'
+import type { BridgeApi } from './bridge/types'
+import { $forumActiveEntityId, $forumEntities, forumRoomIdAt, selectForumEntity, syncForumAgentRoster } from './game/entities'
 import { $forumSealedRooms, canSealForumRoom, setForumRoomSealed } from './game/doors'
 import { FORUM_LOCATION_NAMES } from './game/model/forum'
 import { $forumWorld } from './game/model/forum-store'
 import { $forumCurrentRoom, navigateToForumRoom } from './game/navigation'
 
-/** The left SPQR pane is the game's room menu and character roster. */
-export function CommandPane() {
+export function PartyPane() {
+  const api = window.spqrDesktop?.bridge as BridgeApi | undefined
+  const roster = useSpqrRoster(api)
   const entities = useStore($forumEntities)
   const activeEntityId = useStore($forumActiveEntityId)
-  const sealedRooms = useStore($forumSealedRooms)
-  const soloRoom = useStore($forumCurrentRoom)
   const forumWorld = useStore($forumWorld)
-  const destinations = Object.entries(forumWorld.zoneIdByDesignId)
-    .filter(([, zoneId]) => forumWorld.presentationByZone[zoneId]?.kind !== 'corridor')
-    .map(([id, zoneId]) => ({ id, name: forumWorld.presentationByZone[zoneId]?.name ?? id, role: forumWorld.presentationByZone[zoneId]?.role ?? 'editable room' }))
   const availableEntities = entities.filter(entity => entity.available)
-  const activeEntity = availableEntities.find(entity => entity.id === activeEntityId)
-  const currentRoom = activeEntity ? forumRoomIdAt(activeEntity.position) : null
+  useEffect(() => {
+    if (!roster.status) {return}
+    syncForumAgentRoster(roster.agents.filter(agent => agent.enabled).map(agent => ({ slot: agent.slot, agentId: agent.id })))
+  }, [roster.agents, roster.status])
+  const createBot = () => {
+    host.revealPane('spqr:bridge')
+    raiseSpqrWindow('spqr:bridge')
+    requestBridgeBotCreation()
+  }
 
   return (
-    <nav aria-label="Game menu" className="spqr-cmd" data-slot="spqr_command">
+    <nav aria-label="Party menu" className="spqr-cmd" data-slot="spqr_command">
       <section aria-label="Party" className="spqr-cmd-hermes" data-slot="spqr_hermes">
         <h4>Party</h4>
         {availableEntities.length
@@ -33,7 +43,7 @@ export function CommandPane() {
               const roomZoneId = roomId ? forumWorld.zoneIdByDesignId[roomId] : undefined
               const roomName = roomId
                 ? forumWorld.presentationByZone[roomZoneId ?? '']?.name ?? FORUM_LOCATION_NAMES[roomId] ?? roomId
-                : 'Forum'
+                : 'Colosseum'
 
               return <button
                 aria-pressed={entity.id === activeEntityId}
@@ -49,10 +59,31 @@ export function CommandPane() {
             })}
           </div>
           : <p className="spqr-hermes-empty">Enable an agent in SPQR Bridge to add a unit.</p>}
+        <div className="px-2 pb-2">
+          <Button className="w-full" onClick={createBot} size="sm" variant="outline">Create bot</Button>
+        </div>
       </section>
+    </nav>
+  )
+}
 
-      <section aria-label="Forum destinations" className="spqr-cmd-destinations">
-        <h4>Forum</h4>
+export function ForumMenu() {
+  const entities = useStore($forumEntities)
+  const activeEntityId = useStore($forumActiveEntityId)
+  const sealedRooms = useStore($forumSealedRooms)
+  const soloRoom = useStore($forumCurrentRoom)
+  const forumWorld = useStore($forumWorld)
+  const destinations = Object.entries(forumWorld.zoneIdByDesignId)
+    .filter(([, zoneId]) => forumWorld.presentationByZone[zoneId]?.kind !== 'corridor')
+    .map(([id, zoneId]) => ({ id, name: forumWorld.presentationByZone[zoneId]?.name ?? id, role: forumWorld.presentationByZone[zoneId]?.role ?? 'editable room' }))
+  const availableEntities = entities.filter(entity => entity.available)
+  const activeEntity = availableEntities.find(entity => entity.id === activeEntityId)
+  const currentRoom = activeEntity ? forumRoomIdAt(activeEntity.position) : null
+
+  return (
+    <nav aria-label="Colosseum menu" className="spqr-cmd" data-slot="spqr_forum_menu">
+      <section aria-label="Colosseum destinations" className="spqr-cmd-destinations">
+        <h4>Colosseum</h4>
         <div className="spqr-cmd-scroll">
           {destinations.map(room => {
             const isSealed = sealedRooms.includes(room.id)
@@ -83,7 +114,7 @@ export function CommandPane() {
                   className="spqr-cmd-room-toggle"
                   disabled={!canToggle}
                   onClick={() => setForumRoomSealed(room.id, !isSealed)}
-                  title={!canSealForumRoom(room.id) ? 'The Forum atrium stays open as the trunk room' : occupied && !isSealed ? 'Move every unit out before sealing this room' : `${isSealed ? 'Open' : 'Seal'} room airlock`}
+                  title={!canSealForumRoom(room.id) ? 'The central room stays open as the trunk room' : occupied && !isSealed ? 'Move every unit out before sealing this room' : `${isSealed ? 'Open' : 'Seal'} room airlock`}
                   type="button"
                 >
                   {isSealed ? 'Unseal' : !canSealForumRoom(room.id) ? 'Trunk' : occupied ? 'Occupied' : 'Seal'}

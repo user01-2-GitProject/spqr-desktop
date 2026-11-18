@@ -27,6 +27,7 @@ import {
   removeTreePane,
   resetLayoutTree,
   revealTreePane,
+  setSpqrWindowHidden,
   setStripTabHidden,
   targetZoneTabStripVisible,
   togglePaneVisible,
@@ -40,6 +41,7 @@ import { registry } from '@/contrib/registry'
 import { discoverRuntimePlugins } from '@/contrib/runtime-loader'
 import { LocalizedTabTitle, translateNow } from '@/i18n'
 import { NEW_SESSION_TITLE, sessionTitle as storedSessionTitle } from '@/lib/chat-runtime'
+import { ForumMenu } from '@/plugins/spqr/CommandPane'
 import {
   Download,
   FileText,
@@ -124,6 +126,8 @@ import { FilesPane, LogsPane, ReviewPaneContent } from './panes'
 import { ContribWiring, WiredPane } from './wiring'
 import { WorkspacePageHeaderHostContext } from './workspace-page-header'
 
+const SPQR_DESKTOP = window.hermesDesktop?.deepLinkSchemes?.includes('spqr') ?? false
+
 /**
  * Stripped-down app root (bb/contrib-areas) on the layout TREE model, mounting
  * the REAL app surfaces. The title bar and status bar sit OUTSIDE the grid
@@ -195,7 +199,7 @@ registry.registerMany([
     area: 'panes',
     // String fallback only (menus, drag ghosts); the tab itself renders
     // `tabTitle` below so the strip follows `display.language` once it loads.
-    title: translateNow('sidebar.sessions'),
+    title: SPQR_DESKTOP ? 'ROOMS' : translateNow('sidebar.sessions'),
     // Collapsible: leaves the grid on narrow viewports (edge overlay instead).
     // dock: where a RE-ADOPTED pane lands (healed from a stale dismissal) —
     // its default-ish spot beside main, not a random same-placement stack.
@@ -207,13 +211,13 @@ registry.registerMany([
       // Standing chrome: no close gestures at all — the tab is shown/hidden
       // (zone menu Show/Hide rows + the auto-registered ⌘K toggle below).
       hideOnly: true,
-      tabTitle: () => <LocalizedTabTitle select={t => t.sidebar.sessions} />,
-      tabTitleText: () => translateNow('sidebar.sessions'),
+      tabTitle: () => SPQR_DESKTOP ? 'ROOMS' : <LocalizedTabTitle select={t => t.sidebar.sessions} />,
+      tabTitleText: () => SPQR_DESKTOP ? 'ROOMS' : translateNow('sidebar.sessions'),
       width: `${SIDEBAR_DEFAULT_WIDTH}px`,
       minWidth: `${SIDEBAR_DEFAULT_WIDTH}px`,
       maxWidth: `${SIDEBAR_MAX_WIDTH}px`
     },
-    render: () => <WiredPane part="sidebar" />
+    render: () => SPQR_DESKTOP ? <ForumMenu /> : <WiredPane part="sidebar" />
   },
   {
     id: 'workspace',
@@ -232,6 +236,7 @@ registry.registerMany([
   {
     id: 'terminal',
     area: 'panes',
+    enabled: !SPQR_DESKTOP,
     // Register-time sample; the tab renders `tabTitle` (see sessions).
     title: translateNow('sidebar.terminal'),
     // height sizes the fixed track (a single-pane zone declaring a height is a
@@ -599,18 +604,22 @@ bindPaneVisibility(
 // hides; PTYs stay alive while collapsed (see PersistentTerminal). Simple has
 // no terminal: where chrome is off a closed one hides, rail and all, and ⌃`
 // is the door for the session.
-bindToolPaneCollapse(
-  'terminal',
-  $terminalTakeover,
-  () => setTerminalTakeover(false),
-  () => setTerminalTakeover(true),
-  $showsAdvancedChrome
-)
+if (!SPQR_DESKTOP) {
+  bindToolPaneCollapse(
+    'terminal',
+    $terminalTakeover,
+    () => setTerminalTakeover(false),
+    () => setTerminalTakeover(true),
+    $showsAdvancedChrome
+  )
+}
 // Without the statusbar, the rail is the only way to switch profiles or gateways.
 $profiles.subscribe(profiles => setModeContext({ profileCount: profiles.length }))
 $connectionsRegistry.subscribe(registry => setModeContext({ connectionCount: registry?.connections.length ?? 0 }))
 // ⌘K door onto the same pane the keybind and statusbar pill flip.
-registry.register(terminalPaletteToggle)
+if (!SPQR_DESKTOP) {
+  registry.register(terminalPaletteToggle)
+}
 
 // Logs are ⌘K-ONLY chrome: the pane contribution EXISTS only while $logsOpen
 // is on. Off (the default) keeps logs out of the registry and the tree
@@ -728,6 +737,7 @@ registry.register(
             get: () => isPaneVisible(pane.id),
             set: visible => {
               if (visible) {
+                setSpqrWindowHidden(pane.id, false)
                 revealTreePane(pane.id)
               } else {
                 setStripTabHidden(pane.id, true)

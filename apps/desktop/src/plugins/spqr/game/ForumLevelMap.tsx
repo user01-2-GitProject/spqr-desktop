@@ -1,11 +1,18 @@
 import { useStore } from '@nanostores/react'
+import { useMemo } from 'react'
 
 import { $forumActiveEntityId, $forumEntities } from './entities'
 import { $forumWorld } from './model/forum-store'
 import { ForumEntityOverlay } from './ForumEntityOverlay'
 import { $forumGameState } from './navigation'
+import { buildForumIsoScene } from './render/forum-iso-scene'
+import { createIsoMetrics, isoTileCenter } from './render/iso'
 
-/** Small schematic rendered from the same projected geometry used by the level model. */
+/**
+ * The overview: the same projected geometry as the level, drawn small. This is
+ * the Forum's minimap, so it shares the isometric projection rather than
+ * presenting a second, contradicting view of the same world.
+ */
 export function ForumLevelMap() {
   const forumWorld = useStore($forumWorld)
   const { projection, presentationByZone } = forumWorld
@@ -13,110 +20,111 @@ export function ForumLevelMap() {
   const entities = useStore($forumEntities)
   const availableEntities = entities.filter(entity => entity.available)
   const activeEntityId = useStore($forumActiveEntityId)
-  const { cols, rows, zones, allRects, doorSeams, worldToLocal } = projection
-  const spawn = worldToLocal(forumWorld.spawn)
+  const metrics = useMemo(() => createIsoMetrics({ tileSize: projection.tileSize }), [projection.tileSize])
+  const scene = useMemo(
+    () => buildForumIsoScene(projection, presentationByZone, metrics),
+    [projection, presentationByZone, metrics]
+  )
+  const spawnAt = isoTileCenter(metrics, projection.worldToLocal(forumWorld.spawn))
+  const unitAt = isoTileCenter(metrics, projection.worldToLocal(gameState.position))
+  const showLocalPreview = !availableEntities.length
 
   return (
     <svg
-      aria-label="Live Forum overview with rooms, current route, and active unit location"
+      aria-label="Live Colosseum overview with rooms, current route, and active unit location"
       className="spqr-forum-map-svg"
       role="img"
-      viewBox={`0 0 ${cols} ${rows}`}
+      viewBox={scene.viewBox}
     >
-      <rect fill="#171817" height={rows} width={cols} x={0} y={0} />
-      {allRects.map(rect => {
-        const visual = presentationByZone[rect.zoneId]
-        const isCorridor = visual?.kind === 'corridor'
-
-        return (
-          <rect
-            fill={visual?.floorPalette[0] ?? '#82745b'}
-            height={rect.y2 - rect.y1 + 1}
-            key={`${rect.zoneId}:${rect.x1},${rect.y1}`}
-            rx={0.12}
-            stroke={visual?.wallPalette[0] ?? '#514638'}
-            strokeWidth={isCorridor ? 0.14 : 0.18}
-            width={rect.x2 - rect.x1 + 1}
-            x={rect.x1}
-            y={rect.y1}
-          />
-        )
-      })}
-      {doorSeams.map(([from, to]) => {
-        const horizontalSeam = from.y !== to.y
-        const x = horizontalSeam ? from.x : Math.min(from.x, to.x) + 1
-        const y = horizontalSeam ? Math.min(from.y, to.y) + 1 : from.y
+      <rect fill="#171817" height={scene.height} width={scene.width} x={scene.minX} y={scene.minY} />
+      {scene.floors.map(floor => (
+        <path
+          d={floor.path}
+          fill={floor.fill}
+          key={`floor:${floor.zoneId}:${floor.path.slice(0, 24)}`}
+          stroke={floor.stroke}
+          strokeWidth={1}
+          vectorEffect="non-scaling-stroke"
+        />
+      ))}
+      {scene.walls.filter(wall => wall.kind === 'back').map(wall => {
+        const [from, to] = wall.base
 
         return (
           <line
-            key={`seam:${from.x},${from.y}:${to.x},${to.y}`}
-            stroke="#f0c86e"
-            strokeOpacity={0.78}
-            strokeWidth={0.12}
-            x1={x}
-            x2={x + (horizontalSeam ? 1 : 0)}
-            y1={y}
-            y2={y + (horizontalSeam ? 0 : 1)}
+            key={`wall:${wall.zoneId}:${wall.face}:${from.x},${from.y}`}
+            stroke={presentationByZone[wall.zoneId]?.wallPalette[0] ?? '#b7a27a'}
+            strokeWidth={1.5}
+            vectorEffect="non-scaling-stroke"
+            x1={from.x}
+            x2={to.x}
+            y1={from.y}
+            y2={to.y}
           />
         )
       })}
-      {Object.entries(zones).map(([zoneId, bounds]) => {
-        const visual = presentationByZone[zoneId]
-
-        if (!visual || visual.kind === 'corridor') {return null}
-        const width = bounds.x2 - bounds.x1 + 1
-        const height = bounds.y2 - bounds.y1 + 1
-        const x = (bounds.x1 + bounds.x2 + 1) / 2
-        const y = (bounds.y1 + bounds.y2 + 1) / 2
-
-        return (
-          <text
-            dominantBaseline="middle"
-            fill="#fff0d0"
-            fontFamily="ui-monospace, monospace"
-            fontSize={0.85}
-            key={`label:${zoneId}`}
-            paintOrder="stroke"
-            stroke="#241b16"
-            strokeWidth={0.12}
-            textAnchor="middle"
-            textLength={Math.min(width - 0.6, visual.name.length * 0.62)}
-            x={x}
-            y={y}
-          >
-            {visual.name.toUpperCase()}
-          </text>
-        )
-      })}
-      {!availableEntities.length && <>
-        <circle cx={spawn.x + 0.5} cy={spawn.y + 0.5} fill="#8d302e" r={0.34} stroke="#f4dfae" strokeWidth={0.12} />
-        <circle cx={spawn.x + 0.5} cy={spawn.y + 0.5} fill="#f4dfae" r={0.1} />
-      </>}
-      {!availableEntities.length && gameState.route.length > 0 && (
-        <polyline
-          fill="none"
-          points={[gameState.position, ...gameState.route]
-            .map(point => worldToLocal(point))
-            .map(point => `${point.x + 0.5},${point.y + 0.5}`)
-            .join(' ')}
+      {scene.seams.map(seam => (
+        <line
+          key={`seam:${seam.key}`}
           stroke="#f0c86e"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          strokeOpacity={0.85}
-          strokeWidth={0.35}
+          strokeOpacity={0.78}
+          strokeWidth={1.5}
+          vectorEffect="non-scaling-stroke"
+          x1={seam.from.x}
+          x2={seam.to.x}
+          y1={seam.from.y}
+          y2={seam.to.y}
         />
-      )}
-      {!availableEntities.length && gameState.destination && (() => {
-        const point = worldToLocal(gameState.destination)
+      ))}
+      {scene.labels.map(label => (
+        <text
+          dominantBaseline="middle"
+          fill="#fff0d0"
+          fontFamily="ui-monospace, monospace"
+          fontSize={12}
+          key={`label:${label.zoneId}`}
+          paintOrder="stroke"
+          stroke="#241b16"
+          strokeWidth={3}
+          textAnchor="middle"
+          x={label.at.x}
+          y={label.at.y}
+        >
+          {label.name.toUpperCase()}
+        </text>
+      ))}
+      {showLocalPreview && <>
+        <circle cx={spawnAt.x} cy={spawnAt.y} fill="#8d302e" r={8} stroke="#f4dfae" strokeWidth={2} vectorEffect="non-scaling-stroke" />
+        <circle cx={spawnAt.x} cy={spawnAt.y} fill="#f4dfae" r={3} />
+        {gameState.route.length > 0 && (
+          <polyline
+            fill="none"
+            points={[gameState.position, ...gameState.route]
+              .map(point => isoTileCenter(metrics, projection.worldToLocal(point)))
+              .map(point => `${point.x},${point.y}`)
+              .join(' ')}
+            stroke="#f0c86e"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeOpacity={0.85}
+            strokeWidth={4}
+            vectorEffect="non-scaling-stroke"
+          />
+        )}
+        {gameState.destination && (() => {
+          const at = isoTileCenter(metrics, projection.worldToLocal(gameState.destination))
 
-        return <circle cx={point.x + 0.5} cy={point.y + 0.5} fill="none" r={0.8} stroke="#f0c86e" strokeWidth={0.3} />
-      })()}
-      {!availableEntities.length && (() => {
-        const point = worldToLocal(gameState.position)
-
-        return <circle cx={point.x + 0.5} cy={point.y + 0.5} fill="#f4c451" r={0.7} stroke="#fff5d9" strokeWidth={0.25} />
-      })()}
-      <ForumEntityOverlay activeEntityId={activeEntityId} entities={availableEntities} projection={projection} scale="overview" />
+          return <circle cx={at.x} cy={at.y} fill="none" r={14} stroke="#f0c86e" strokeWidth={3} vectorEffect="non-scaling-stroke" />
+        })()}
+        <circle cx={unitAt.x} cy={unitAt.y} fill="#f4c451" r={11} stroke="#fff5d9" strokeWidth={3} vectorEffect="non-scaling-stroke" />
+      </>}
+      <ForumEntityOverlay
+        activeEntityId={activeEntityId}
+        entities={availableEntities}
+        metrics={metrics}
+        projection={projection}
+        scale="overview"
+      />
     </svg>
   )
 }

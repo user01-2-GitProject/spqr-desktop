@@ -112,7 +112,7 @@ test('a failed solo route clears the previous destination and restores current-r
 })
 
 test('restores the solo unit at a nearby tile when its saved tile is newly blocked', async () => {
-  const blockedPosition = { x: -4, y: -2 }
+  const blockedPosition = { x: -14, y: -6 }
 
   window.localStorage.setItem('spqr.game.forum-v2', JSON.stringify({
     position: blockedPosition,

@@ -9,6 +9,9 @@ import {
   $forumStation,
   $forumStationHistory,
   $forumWorld,
+  FORUM_STATION_STORAGE_KEY,
+  FORUM_STATION_STORAGE_KEY_V1,
+  FORUM_STATION_STORAGE_KEY_V2,
   editForumStation,
   redoForumStationEdit,
   resetForumStation,
@@ -36,14 +39,25 @@ test('persists the canonical station and keeps prop edits undoable and redoable'
   expect($forumStation.get().props.find(item => item.id === prop.id)?.x).toBe(prop.x + 1)
   expect($forumWorld.get().projection.props.find(item => item.id === prop.id)?.x).toBe(prop.x + 1 - $forumWorld.get().projection.origin.x)
 
-  const saved = JSON.parse(window.localStorage.getItem('spqr.station.forum') ?? 'null')
+  const saved = JSON.parse(window.localStorage.getItem(FORUM_STATION_STORAGE_KEY) ?? 'null')
 
-  expect(saved).toMatchObject({ schema: 'spqr.forum.station', version: 1 })
+  expect(saved).toMatchObject({ schema: 'spqr.forum.station', version: 3 })
   expect(saved.past).toHaveLength(1)
   expect(undoForumStationEdit()).toBe(true)
   expect($forumStation.get()).toEqual(initial)
   expect(redoForumStationEdit()).toBe(true)
   expect($forumStation.get().props.find(item => item.id === prop.id)?.x).toBe(prop.x + 1)
+})
+
+test('never writes the old Forum keys', () => {
+  const station = $forumStation.get()
+
+  editForumStation(current => ({ ...current, props: current.props.map(prop => prop.id === 'west-fountain' ? { ...prop, x: prop.x + 1 } : prop) }))
+
+  expect(window.localStorage.getItem(FORUM_STATION_STORAGE_KEY_V1)).toBeNull()
+  expect(window.localStorage.getItem(FORUM_STATION_STORAGE_KEY_V2)).toBeNull()
+  expect(window.localStorage.getItem(FORUM_STATION_STORAGE_KEY)).not.toBeNull()
+  expect(station.props.some(prop => prop.id === 'west-fountain')).toBe(true)
 })
 
 test('rejects invalid station edits without adding history or replacing the saved map', () => {
@@ -140,22 +154,18 @@ test('rejects corridors below the Forum minimum clear width', () => {
   expect($forumStation.get()).toEqual(station)
 })
 
-test('migrates a pre-envelope station save and retains its geometry', async () => {
-  const legacyStation = structuredClone(FORUM_WORLD.station)
-  const movedProp = legacyStation.props.find(prop => prop.id === 'west-fountain')
-
-  expect(movedProp).toBeTruthy()
-
-  if (!movedProp) {return}
-  movedProp.x += 1
-  window.localStorage.setItem('spqr.station.forum', JSON.stringify(legacyStation))
+test('starts from the authored Colosseum and leaves incompatible Forum saves untouched', async () => {
+  const v1 = JSON.stringify({ schema: 'spqr.forum.station', version: 1, present: FORUM_WORLD.station, past: [], future: [] })
+  const v2 = JSON.stringify({ schema: 'spqr.forum.station', version: 2, present: FORUM_WORLD.station, past: [], future: [] })
+  window.localStorage.setItem(FORUM_STATION_STORAGE_KEY_V1, v1)
+  window.localStorage.setItem(FORUM_STATION_STORAGE_KEY_V2, v2)
   vi.resetModules()
 
   const restored = await import('./forum-store')
-  const saved = JSON.parse(window.localStorage.getItem('spqr.station.forum') ?? 'null')
 
-  expect(restored.$forumStation.get().props.find(prop => prop.id === movedProp.id)?.x).toBe(movedProp.x)
-  expect(saved).toMatchObject({ schema: 'spqr.forum.station', version: 1 })
-  expect(saved.past).toEqual([])
-  expect(saved.future).toEqual([])
+  expect(restored.$forumWorld.get().design.name).toBe('The Colosseum')
+  expect(restored.$forumStation.get()).toEqual(FORUM_WORLD.station)
+  expect(window.localStorage.getItem(FORUM_STATION_STORAGE_KEY_V1)).toBe(v1)
+  expect(window.localStorage.getItem(FORUM_STATION_STORAGE_KEY_V2)).toBe(v2)
+  expect(window.localStorage.getItem(FORUM_STATION_STORAGE_KEY)).toBeNull()
 })

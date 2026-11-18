@@ -21,12 +21,14 @@ import { cn } from '@/lib/utils'
 
 import { $layoutEditMode } from '../../edit-mode'
 import { hiddenPaneProps, PaneGroupContext, PaneLifecycleContext, PaneVisibleContext } from '../../pane-visibility'
+import { raiseSpqrWindow } from '../spqr-floating-state'
 import { $collapsedTreeSides, $treePaneEpochs, paneRootSide } from '../store'
 
 import { paneChrome } from './track-model'
 
 interface Placement {
   anchor: string
+  fixedRect?: { height: number; left: number; top: number; width: number; z: number }
   groupId: string
   headerVisible: boolean
   visible: boolean
@@ -81,11 +83,8 @@ export function KeepAlivePanes({ children }: { children: ReactNode }) {
     })
   }, [panes])
 
-  return (
-    <PlacementContext value={place}>
-      {children}
-      {/* Map insertion order never follows tree order: React must not move a
-          surviving guest host when panes or groups are rearranged. */}
+  const hosts = (
+    <>
       {[...placements].map(([id, placement]) => {
         const pane = panes.find(candidate => candidate.id === id)
 
@@ -95,8 +94,22 @@ export function KeepAlivePanes({ children }: { children: ReactNode }) {
 
         return <KeepAlivePaneHost epoch={epochs[id] ?? 0} key={id} pane={pane} placement={placement} />
       })}
+    </>
+  )
+  const content = (
+    <PlacementContext value={place}>
+      {children}
+      {/* Map insertion order never follows tree order: React must not move a
+          surviving guest host when panes or groups are rearranged. */}
+      {hosts}
     </PlacementContext>
   )
+
+  // SPQR cards and their stable hosts must share one bounded stacking context
+  // so a host can sit above its own body surface but below the next window.
+  return window.hermesDesktop?.deepLinkSchemes?.includes('spqr')
+    ? <div className="pointer-events-none fixed inset-0 z-45">{content}</div>
+    : content
 }
 
 interface KeepAlivePaneHostProps {
@@ -143,7 +156,8 @@ const KeepAlivePaneHost = memo(function KeepAlivePaneHost({ pane, placement, epo
       aria-hidden={!placement.visible || undefined}
       // Local stacking contains guest chrome below tree sashes/edit/drop veils.
       className={cn(
-        'absolute overflow-auto',
+        placement.fixedRect ? 'fixed overflow-auto' : 'absolute overflow-auto',
+        placement.fixedRect && placement.visible && 'pointer-events-auto',
         placement.overlay ? 'z-40' : 'z-0',
         !placement.visible && 'pointer-events-none invisible'
       )}
@@ -153,15 +167,27 @@ const KeepAlivePaneHost = memo(function KeepAlivePaneHost({ pane, placement, epo
       data-zone-header={placement.headerVisible || undefined}
       inert={!placement.visible || undefined}
       onMouseLeave={placement.onMouseLeave}
+      // A kept-alive body renders beside its floating window's card, not inside it,
+      // so the card's own raise never sees a click here. Raise the same way the
+      // titlebar does; panes that are not floating windows ignore the event.
+      onPointerDownCapture={placement.visible ? () => raiseSpqrWindow(pane.id) : undefined}
       ref={ref}
       style={
-        {
-          positionAnchor: placement.anchor,
-          left: 'anchor(left)',
-          top: 'anchor(top)',
-          width: placement.visible ? 'anchor-size(width)' : 'var(--pane-kept-width, 0px)',
-          height: placement.visible ? 'anchor-size(height)' : 'var(--pane-kept-height, 0px)'
-        } as CSSProperties
+        placement.fixedRect
+          ? {
+              left: placement.fixedRect.left,
+              top: placement.fixedRect.top,
+              width: placement.fixedRect.width,
+              height: placement.fixedRect.height,
+              zIndex: placement.fixedRect.z
+            }
+          : {
+              positionAnchor: placement.anchor,
+              left: 'anchor(left)',
+              top: 'anchor(top)',
+              width: placement.visible ? 'anchor-size(width)' : 'var(--pane-kept-width, 0px)',
+              height: placement.visible ? 'anchor-size(height)' : 'var(--pane-kept-height, 0px)'
+            } as CSSProperties
       }
     >
       <PaneGroupContext value={placement.groupId}>
@@ -181,6 +207,7 @@ export const useStablePaneHosts = () => useContext(PlacementContext) !== null
 
 interface KeepAlivePaneSlotProps extends Omit<Placement, 'anchor'> {
   paneId: string
+  floatingZ?: number
 }
 
 /** The tree owns placement, never the body. Slots may freely unmount or move. */
@@ -190,22 +217,37 @@ export function KeepAlivePaneSlot({
   headerVisible,
   visible,
   overlay,
-  onMouseLeave
+  onMouseLeave,
+  floatingZ
 }: KeepAlivePaneSlotProps) {
   const place = useContext(PlacementContext)
   const sides = useStore($collapsedTreeSides)
   const editing = useStore($layoutEditMode)
   const side = paneRootSide(paneId)
-  const shown = visible && (overlay || editing || side === null || !sides.has(side))
+  const shown = visible && (floatingZ !== undefined || overlay || editing || side === null || !sides.has(side))
   const id = useId()
   const anchor = `--pane-${id.replace(/[^a-zA-Z0-9_-]/g, '-')}`
+  const ref = useRef<HTMLDivElement>(null)
+  const [fixedRect, setFixedRect] = useState<Placement['fixedRect']>()
+  const measure = useCallback(() => {
+    if (floatingZ === undefined || !ref.current) {
+      return
+    }
+
+    const rect = ref.current.getBoundingClientRect()
+    const next = { left: rect.left, top: rect.top, width: rect.width, height: rect.height, z: floatingZ }
+    setFixedRect(current => current && Object.entries(next).every(([key, value]) => current[key as keyof typeof next] === value) ? current : next)
+  }, [floatingZ])
+
+  useResizeObserver(() => measure(), ref)
+  useLayoutEffect(measure)
 
   useLayoutEffect(
-    () => place?.(paneId, { anchor, groupId, headerVisible, visible: shown, overlay, onMouseLeave }),
-    [place, paneId, anchor, groupId, headerVisible, shown, overlay, onMouseLeave]
+    () => place?.(paneId, { anchor, fixedRect, groupId, headerVisible, visible: shown, overlay, onMouseLeave }),
+    [place, paneId, anchor, fixedRect, groupId, headerVisible, shown, overlay, onMouseLeave]
   )
 
   return (
-    <div aria-hidden className="pointer-events-none absolute inset-0" style={{ anchorName: anchor } as CSSProperties} />
+    <div aria-hidden className="pointer-events-none absolute inset-0" ref={ref} style={{ anchorName: anchor } as CSSProperties} />
   )
 }

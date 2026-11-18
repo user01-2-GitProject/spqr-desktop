@@ -1,15 +1,21 @@
 /**
- * Floating panes — the tree's non-tiling placement.
+ * Floating pane presentation.
  *
- * `placement: 'floating'` opts a pane OUT of the layout tree: it never becomes
- * a track, never takes width from a zone, and never appears in a tab strip.
- * The tree renders it as a fixed card above itself, draggable by its header,
- * with position + collapse persisted per pane id. The geometry rules live in
- * floating-rect.ts.
+ * Classic `placement: 'floating'` contributions remain standalone HUD cards.
+ * In SPQR the layout tree still owns pane existence and visibility, while this
+ * layer presents every tree pane as a movable, resizable window. Keep-alive
+ * bodies stay in their stable hosts; only their CSS anchors move.
  */
 
 import { useStore } from '@nanostores/react'
-import { type PointerEvent as ReactPointerEvent, useCallback, useEffect, useRef } from 'react'
+import {
+  type PointerEvent as ReactPointerEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState
+} from 'react'
 
 import { HUD_SURFACE } from '@/app/floating-hud'
 import { TITLEBAR_HEIGHT } from '@/app/shell/titlebar'
@@ -19,213 +25,623 @@ import { ContribBoundary, ContribRender } from '@/contrib/react/boundary'
 import { useContributions } from '@/contrib/react/use-contributions'
 import type { Contribution } from '@/contrib/types'
 import { LAYOUT_KEYS } from '@/lib/layout-persistence'
-import { Codecs } from '@/lib/persisted'
+import type { Codec } from '@/lib/persisted'
 import { cn } from '@/lib/utils'
 import { modeLayout } from '@/store/interface-mode'
 
 import { hiddenPaneProps, PaneLifecycleContext, PaneVisibleContext } from '../../pane-visibility'
-import { $hiddenTreePanes } from '../store'
-
+import { $hiddenTreePanes, closeTreePane, setSpqrWindowHidden, setTreePaneHidden } from '../store'
+import { $spqrFloatingVisible, $spqrFloatingWindowIds, SPQR_OVERLAY_WINDOW_IDS, SPQR_STABLE_WINDOW_IDS } from '../spqr-floating-state'
 import {
   anchoredRect,
   clampFloatingRect,
+  clampWindowRect,
+  defaultSpqrRects,
   FLOATING_PLACEMENT,
   floatingPx,
   type FloatingRect,
   type FloatingViewport,
-  reflowRect
+  moveFloatingRect,
+  reflowRect,
+  type ResizeEdge,
+  resizeFloatingRect
 } from './floating-rect'
+import { KeepAlivePaneSlot, useStablePaneHosts } from './keep-alive-panes'
 import { PaneBody } from './pane-body'
 import { paneChrome } from './track-model'
 
-const DEFAULT_SIZE = { width: 240, height: 180 }
+const DEFAULT_SIZE = { width: 320, height: 240 }
+const DEFAULT_MINIMUM = { width: 160, height: 120 }
+// app/shell/statusbar-controls.tsx uses Tailwind h-5 (20px).
+const STATUSBAR_HEIGHT = 20
 
-interface StoredRect {
-  x: number
-  y: number
+interface StoredRect extends Partial<FloatingRect> {
   collapsed?: boolean
+  z?: number
 }
 
-const $positions = modeLayout.atom<Record<string, StoredRect>>(
+interface FloatingState {
+  version: 3
+  rects: Record<string, StoredRect>
+}
+
+/** The far-right windows the Library/Feynman split re-tiled. A v2 rect for
+ *  `spqr:chats` is the OLD stacked column, which would land exactly on top of
+ *  the new Feynman window; both are re-tiled once, together. */
+const SPLIT_WINDOWS: readonly string[] = ['spqr:chats', 'spqr:feynman']
+
+const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
+
+function normalizeRanks(rects: Record<string, StoredRect>): Record<string, StoredRect> {
+  const ordered = Object.entries(rects).sort(([, a], [, b]) => (a.z ?? 0) - (b.z ?? 0))
+
+  return Object.fromEntries(ordered.map(([id, rect], z) => [id, { ...rect, z }]))
+}
+
+/**
+ * Back-to-front order of the rendered windows. A window with a saved rank keeps
+ * it; one without (a pane that did not exist when the arrangement was saved)
+ * is new, and a new window opens in FRONT — never hidden behind the rest.
+ * Among unranked windows (a first launch has no ranks at all), `overlays` — the
+ * windows that open over the default tile — sit in front of the tile windows.
+ */
+export function stackingOrder(
+  windowIds: readonly string[],
+  rects: Record<string, StoredRect>,
+  overlays: ReadonlySet<string> = new Set()
+): string[] {
+  const ranked = (id: string) => finite(rects[id]?.z)
+
+  return windowIds
+    .map((id, index) => ({ id, index }))
+    .sort((a, b) => {
+      if (ranked(a.id) && ranked(b.id)) {
+        return rects[a.id]!.z! - rects[b.id]!.z! || a.index - b.index
+      }
+
+      if (ranked(a.id) !== ranked(b.id)) {
+        return ranked(a.id) ? -1 : 1
+      }
+
+      if (overlays.has(a.id) !== overlays.has(b.id)) {
+        return overlays.has(a.id) ? 1 : -1
+      }
+
+      return a.index - b.index
+    })
+    .map(entry => entry.id)
+}
+
+/**
+ * New ranks with `paneId` brought forward, or null when nothing changes.
+ * `soft` (a tree activation, not a pointer or a titlebar door) stops short of
+ * overlay windows that still have no rank: those stay unranked, and therefore
+ * in front, until the user orders them by touching one.
+ */
+export function raisedRanks(
+  windowIds: readonly string[],
+  rects: Record<string, StoredRect>,
+  paneId: string,
+  overlays: ReadonlySet<string> = new Set(),
+  soft = false
+): Record<string, StoredRect> | null {
+  const untouched = soft && !overlays.has(paneId)
+    ? new Set(windowIds.filter(id => overlays.has(id) && !finite(rects[id]?.z)))
+    : new Set<string>()
+  const ordered = stackingOrder(windowIds, rects, overlays)
+    .filter(id => id !== paneId && !untouched.has(id))
+    .concat(paneId)
+
+  if (ordered.at(-1) === paneId && rects[paneId]?.z === ordered.length - 1) {
+    return null
+  }
+
+  const next = { ...rects }
+  ordered.forEach((id, z) => {
+    next[id] = { ...next[id], z }
+  })
+
+  return next
+}
+
+const floatingCodec: Codec<FloatingState> = {
+  decode(raw) {
+    const parsed = JSON.parse(raw) as unknown
+    const described = parsed && typeof parsed === 'object' && !Array.isArray(parsed) && 'rects' in parsed
+      ? parsed as { rects?: unknown, version?: unknown }
+      : { rects: parsed }
+    const source = described.rects
+    const rects: Record<string, StoredRect> = {}
+
+    if (source && typeof source === 'object' && !Array.isArray(source)) {
+      for (const [id, value] of Object.entries(source)) {
+        if (!value || typeof value !== 'object') {
+          continue
+        }
+
+        const entry = value as StoredRect
+        const rect: StoredRect = {}
+
+        if (finite(entry.x)) {rect.x = entry.x}
+        if (finite(entry.y)) {rect.y = entry.y}
+        if (finite(entry.width) && entry.width > 0) {rect.width = entry.width}
+        if (finite(entry.height) && entry.height > 0) {rect.height = entry.height}
+        if (finite(entry.z)) {rect.z = entry.z}
+        if (entry.collapsed === true) {rect.collapsed = true}
+        rects[id] = rect
+      }
+    }
+
+    // v3 split the Library and the Feynman terminal into two windows. Their
+    // shared v2 rect describes a column that no longer exists, so the first
+    // read after the upgrade drops ONLY those two windows' geometry (their
+    // stacking rank and collapse state survive) and everything else keeps the
+    // exact place the user left it. Bounded on the version, so a later drag is
+    // never mistaken for legacy state.
+    if (!(finite(described.version) && described.version >= 3)) {
+      for (const id of SPLIT_WINDOWS) {
+        const rect = rects[id]
+
+        if (rect) {
+          delete rect.x
+          delete rect.y
+          delete rect.width
+          delete rect.height
+        }
+      }
+    }
+
+    return { version: 3, rects: normalizeRanks(rects) }
+  },
+  encode: value => JSON.stringify(value)
+}
+
+const $floatingState = modeLayout.atom<FloatingState>(
   LAYOUT_KEYS.floating,
-  () => ({}),
-  Codecs.json(value =>
-    value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, StoredRect>) : {}
-  ),
+  () => ({ version: 3, rects: {} }),
+  floatingCodec,
   true
 )
 
-const viewportNow = (): FloatingViewport => ({
-  width: window.innerWidth,
-  height: window.innerHeight,
-  top: TITLEBAR_HEIGHT
-})
+function persistFloatingState(state = $floatingState.get()) {
+  modeLayout.write(LAYOUT_KEYS.floating, floatingCodec.encode(state))
+}
 
-function FloatingPane({ pane }: { pane: Contribution }) {
-  const chrome = paneChrome(pane)
-  const anchor = chrome.anchor ?? 'top-right'
+function viewportNow(): FloatingViewport {
+  return {
+    width: window.innerWidth,
+    height: window.innerHeight,
+    top: TITLEBAR_HEIGHT,
+    bottom: STATUSBAR_HEIGHT
+  }
+}
 
-  const size = {
-    width: floatingPx(chrome.width, DEFAULT_SIZE.width),
-    height: floatingPx(chrome.height, DEFAULT_SIZE.height)
+function hasStoredGeometry(rect: StoredRect | undefined): rect is FloatingRect & StoredRect {
+  return !!rect && finite(rect.x) && finite(rect.y) && finite(rect.width) && finite(rect.height)
+}
+
+function effectiveRect(stored: StoredRect | undefined, fallback: FloatingRect, viewport: FloatingViewport) {
+  if (!stored || (!finite(stored.x) && !finite(stored.y))) {
+    return clampWindowRect(fallback, viewport)
   }
 
-  const stored = useStore($positions)[pane.id]
-  const rect = { ...anchoredRect(anchor, size, viewportNow()), ...stored }
+  return clampWindowRect({
+    x: finite(stored.x) ? stored.x : fallback.x,
+    y: finite(stored.y) ? stored.y : fallback.y,
+    width: finite(stored.width) ? stored.width : fallback.width,
+    height: finite(stored.height) ? stored.height : fallback.height
+  }, viewport)
+}
+
+function publishSet(store: { get(): ReadonlySet<string>; set(value: ReadonlySet<string>): void }, next: ReadonlySet<string>) {
+  const current = store.get()
+
+  if (current.size === next.size && [...current].every(id => next.has(id))) {
+    return
+  }
+
+  store.set(next)
+}
+
+function isDynamicWindow(id: string) {
+  return ['session-tile:', 'preview-tile:', 'route-tile:'].some(prefix => id.startsWith(prefix))
+}
+
+type Interaction = {
+  edges?: ReadonlySet<ResizeEdge>
+  pointerX: number
+  pointerY: number
+  start: FloatingRect
+}
+
+const handles: readonly [string, readonly ResizeEdge[], string][] = [
+  ['n', ['n'], 'top-0 left-2 right-2 h-2 cursor-n-resize'],
+  ['s', ['s'], 'bottom-0 left-2 right-2 h-2 cursor-s-resize'],
+  ['w', ['w'], 'left-0 top-2 bottom-2 w-2 cursor-w-resize'],
+  ['e', ['e'], 'right-0 top-2 bottom-2 w-2 cursor-e-resize'],
+  ['nw', ['n', 'w'], 'left-0 top-0 h-3 w-3 cursor-nw-resize'],
+  ['ne', ['n', 'e'], 'right-0 top-0 h-3 w-3 cursor-ne-resize'],
+  ['sw', ['s', 'w'], 'left-0 bottom-0 h-3 w-3 cursor-sw-resize'],
+  ['se', ['s', 'e'], 'right-0 bottom-0 h-3 w-3 cursor-se-resize']
+]
+
+interface FloatingPaneProps {
+  pane: Contribution
+  rect: FloatingRect
+  otherRects: readonly FloatingRect[]
+  spqr: boolean
+  viewport: FloatingViewport
+  windowIds: readonly string[]
+  overlays: ReadonlySet<string>
+  /** Bounded back-to-front rank among the rendered windows (see stackingOrder). */
+  z: number
+}
+
+function FloatingPane({ pane, rect, otherRects, spqr, viewport, windowIds, overlays, z }: FloatingPaneProps) {
+  const chrome = paneChrome(pane)
+  const state = useStore($floatingState)
+  const stored = state.rects[pane.id]
   const collapsed = stored?.collapsed ?? false
-  const drag = useRef<{ x: number; y: number } | null>(null)
-  const viewport = useRef<FloatingViewport>(viewportNow())
+  const interaction = useRef<Interaction | null>(null)
+  const stableHosts = useStablePaneHosts()
+  const title = chrome.tabTitle?.() ?? pane.title ?? pane.id
+  const titleText = chrome.tabTitleText?.() ?? pane.title ?? pane.id
+  const minimum = {
+    width: floatingPx(chrome.minWidth, DEFAULT_MINIMUM.width),
+    height: floatingPx(chrome.minHeight, DEFAULT_MINIMUM.height)
+  }
 
-  const setRect = useCallback(
-    (update: (current: FloatingRect) => FloatingRect) => {
-      const positions = $positions.get()
-      const current = positions[pane.id]
+  const update = useCallback((next: FloatingRect, extra?: StoredRect) => {
+    const current = $floatingState.get()
+    $floatingState.set({
+      version: 3,
+      rects: {
+        ...current.rects,
+        [pane.id]: { ...current.rects[pane.id], ...next, ...extra }
+      }
+    })
+  }, [pane.id])
 
-      const next = update({
-        ...anchoredRect(anchor, { width: size.width, height: size.height }, viewport.current),
-        ...current
-      })
+  const raise = useCallback((soft = false) => {
+    const current = $floatingState.get()
+    const rects = raisedRanks(windowIds, current.rects, pane.id, overlays, soft)
 
-      $positions.set({ ...positions, [pane.id]: { x: next.x, y: next.y, collapsed: current?.collapsed } })
-    },
-    [pane.id, anchor, size.width, size.height]
-  )
+    if (!rects) {
+      return
+    }
 
-  const persist = useCallback(
-    (next: FloatingRect, nextCollapsed: boolean) => {
-      const positions = { ...$positions.get(), [pane.id]: { x: next.x, y: next.y, collapsed: nextCollapsed } }
-      $positions.set(positions)
-      modeLayout.write(LAYOUT_KEYS.floating, JSON.stringify(positions))
-    },
-    [pane.id]
-  )
-
-  // Track the viewport so an edge-anchored pane rides its edge on resize.
-  // The previous-size read lives in the handler (not a useEffect body): it's
-  // window geometry, not a mirrored reactive value.
-  const handleResize = useCallback(() => {
-    const next = viewportNow()
-
-    setRect(current => reflowRect(current, anchor, viewport.current, next))
-    viewport.current = next
-  }, [anchor, setRect])
+    const next = { version: 3 as const, rects }
+    $floatingState.set(next)
+    persistFloatingState(next)
+  }, [overlays, pane.id, windowIds])
 
   useEffect(() => {
-    window.addEventListener('resize', handleResize)
+    const onRaise = (event: Event) => {
+      if ((event as CustomEvent).detail === pane.id) {
+        raise(event.type === 'spqr:floating-activate')
+      }
+    }
 
-    return () => window.removeEventListener('resize', handleResize)
-  }, [handleResize])
+    window.addEventListener('spqr:floating-raise', onRaise)
+    window.addEventListener('spqr:floating-activate', onRaise)
 
-  const onPointerDown = useCallback((event: ReactPointerEvent<HTMLElement>) => {
-    if ((event.target as HTMLElement).closest('[data-floating-no-drag]')) {
+    return () => {
+      window.removeEventListener('spqr:floating-raise', onRaise)
+      window.removeEventListener('spqr:floating-activate', onRaise)
+    }
+  }, [pane.id, raise])
+
+  const begin = (event: ReactPointerEvent<HTMLElement>, edges?: readonly ResizeEdge[]) => {
+    if (!edges && (event.target as HTMLElement).closest('[data-floating-no-drag]')) {
       return
     }
 
     event.currentTarget.setPointerCapture(event.pointerId)
-    drag.current = { x: event.clientX, y: event.clientY }
+    interaction.current = {
+      edges: edges ? new Set(edges) : undefined,
+      pointerX: event.clientX,
+      pointerY: event.clientY,
+      start: rect
+    }
     event.preventDefault()
-  }, [])
+  }
 
-  const onPointerMove = useCallback(
-    (event: ReactPointerEvent<HTMLElement>) => {
-      const from = drag.current
+  const move = (event: ReactPointerEvent<HTMLElement>) => {
+    const active = interaction.current
 
-      if (!from) {
-        return
-      }
+    if (!active) {
+      return
+    }
 
-      drag.current = { x: event.clientX, y: event.clientY }
+    const dx = event.clientX - active.pointerX
+    const dy = event.clientY - active.pointerY
+    const next = active.edges
+      ? resizeFloatingRect(active.start, active.edges, dx, dy, minimum, viewport, otherRects, !event.altKey)
+      : spqr
+        ? moveFloatingRect(active.start, dx, dy, viewport, otherRects, !event.altKey)
+        : clampFloatingRect({ ...active.start, x: active.start.x + dx, y: active.start.y + dy }, viewport)
 
-      setRect(current =>
-        clampFloatingRect(
-          { ...current, x: current.x + event.clientX - from.x, y: current.y + event.clientY - from.y },
-          viewport.current
-        )
-      )
-    },
-    [setRect]
-  )
+    update(next)
+  }
 
-  const onPointerUp = useCallback(
-    (event: ReactPointerEvent<HTMLElement>) => {
-      if (!drag.current) {
-        return
-      }
+  const end = (event: ReactPointerEvent<HTMLElement>) => {
+    if (!interaction.current) {
+      return
+    }
 
-      drag.current = null
-      event.currentTarget.releasePointerCapture?.(event.pointerId)
-      persist({ ...rect, ...$positions.get()[pane.id] }, collapsed)
-    },
-    [pane.id, rect, collapsed, persist]
-  )
+    interaction.current = null
+    event.currentTarget.releasePointerCapture?.(event.pointerId)
+    persistFloatingState()
+  }
 
-  const toggleCollapsed = () => persist(rect, !collapsed)
+  const toggleCollapsed = () => {
+    update(rect, { collapsed: !collapsed })
+    queueMicrotask(() => persistFloatingState())
+  }
+
+  const hide = () => {
+    if (isDynamicWindow(pane.id)) {
+      closeTreePane(pane.id)
+    } else if (spqr) {
+      // Remembered across launches: SPQR starts with the windows the user left.
+      setSpqrWindowHidden(pane.id, true)
+    } else {
+      setTreePaneHidden(pane.id, true)
+    }
+
+    if (pane.id.startsWith('spqr:settings-')) {
+      window.dispatchEvent(new CustomEvent('spqr:settings-window-hidden', { detail: pane.id }))
+    }
+
+    persistFloatingState()
+  }
+
+  const body = stableHosts && chrome.lifecycleKeepAlive
+    ? (
+      <div className="relative min-h-0 flex-1 overflow-hidden">
+        <KeepAlivePaneSlot
+          floatingZ={z * 2 + 1}
+          groupId={`floating:${pane.id}`}
+          headerVisible
+          paneId={pane.id}
+          visible={!collapsed}
+        />
+      </div>
+    )
+    : (!collapsed || chrome.lifecycleKeepAlive) && (
+      <PaneBody hidden={collapsed}>
+        <div className="h-full overflow-auto" inert={collapsed || undefined} {...hiddenPaneProps(collapsed)}>
+          <PaneLifecycleContext value={collapsed ? 'hot-hidden' : 'visible'}>
+            <PaneVisibleContext value={!collapsed}>
+              <ContribBoundary id={pane.id}>{pane.render && <ContribRender render={pane.render} />}</ContribBoundary>
+            </PaneVisibleContext>
+          </PaneLifecycleContext>
+        </div>
+      </PaneBody>
+    )
 
   return (
     <div
-      className={cn('pointer-events-auto fixed z-45 flex flex-col overflow-hidden', HUD_SURFACE)}
+      className={cn('pointer-events-auto fixed flex flex-col overflow-hidden', HUD_SURFACE)}
       data-floating-pane={pane.id}
+      // A pointer is always a full raise; never forward the event as `soft`.
+      onPointerDownCapture={() => raise()}
       style={{
         left: rect.x,
         top: rect.y,
-        width: size.width,
-        height: collapsed ? undefined : size.height
+        width: rect.width,
+        height: collapsed ? undefined : rect.height,
+        zIndex: z * 2
       }}
     >
-      {/* Header IS the drag handle — the floating equivalent of a tab strip. */}
       <header
         className="flex shrink-0 cursor-grab items-center justify-between gap-2 px-2.5 py-1.5 text-[0.6875rem] text-(--ui-text-secondary) select-none"
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
+        onPointerDown={event => begin(event)}
+        onPointerMove={move}
+        onPointerUp={end}
         style={{ touchAction: 'none' }}
       >
-        <span className="truncate font-medium">{pane.title ?? pane.id}</span>
-        <button
-          className="rounded p-0.5 text-(--ui-text-quaternary) transition-colors hover:text-(--ui-text-primary)"
-          data-floating-no-drag=""
-          onClick={toggleCollapsed}
-          type="button"
-        >
-          <Codicon name={collapsed ? 'chevron-up' : 'chevron-down'} size="0.75rem" />
-        </button>
+        <span className="truncate font-medium">{title}</span>
+        <span className="flex items-center" data-floating-no-drag="">
+          {spqr && (
+            <button
+              aria-label={`Hide ${titleText}`}
+              className="rounded p-0.5 hover:text-(--ui-text-primary)"
+              onClick={hide}
+              type="button"
+            >
+              <Codicon name="eye-closed" size="0.75rem" />
+            </button>
+          )}
+          <button
+            aria-label={`Collapse ${titleText}`}
+            className="rounded p-0.5 hover:text-(--ui-text-primary)"
+            onClick={toggleCollapsed}
+            type="button"
+          >
+            <Codicon name={collapsed ? 'chevron-up' : 'chevron-down'} size="0.75rem" />
+          </button>
+        </span>
       </header>
-
-      {(!collapsed || chrome.lifecycleKeepAlive) && (
-        <PaneBody hidden={collapsed}>
-          <div className="h-full overflow-auto" inert={collapsed || undefined} {...hiddenPaneProps(collapsed)}>
-            <PaneLifecycleContext value={collapsed ? 'hot-hidden' : 'visible'}>
-              <PaneVisibleContext value={!collapsed}>
-                <ContribBoundary id={pane.id}>{pane.render && <ContribRender render={pane.render} />}</ContribBoundary>
-              </PaneVisibleContext>
-            </PaneLifecycleContext>
-          </div>
-        </PaneBody>
-      )}
+      {body}
+      {spqr && !collapsed && handles.map(([name, edges, classes]) => (
+        <div
+          aria-label={`Resize ${name}`}
+          className={`absolute ${classes}`}
+          data-floating-no-drag=""
+          data-resize-handle={name}
+          key={name}
+          onPointerDown={event => begin(event, edges)}
+          onPointerMove={move}
+          onPointerUp={end}
+          style={{ touchAction: 'none' }}
+        />
+      ))}
     </div>
   )
 }
 
-/** Every `placement: 'floating'` contribution, rendered above the tree. */
-export function FloatingPanes() {
+export function FloatingPanes({ treePaneIds }: { treePaneIds?: readonly string[] } = {}) {
   const panes = useContributions('panes')
   const hidden = useStore($hiddenTreePanes)
-
+  const state = useStore($floatingState)
   const onboardingActive = useOnboardingChatActive()
+  const stableHosts = useStablePaneHosts()
+  const spqr = treePaneIds !== undefined
+  const [viewport, setViewport] = useState(viewportNow)
+  const treeIds = useMemo(() => new Set(treePaneIds), [treePaneIds])
+  const floating = useMemo(
+    () => panes.filter(pane =>
+      // In SPQR every tree pane is a window, and so is a pane authored as a
+      // classic floating card: it never enters the tree, but it must not vanish.
+      (!onboardingActive || pane.id === 'spqr:settings-keys') &&
+      !hidden.has(pane.id) &&
+      (paneChrome(pane).placement === FLOATING_PLACEMENT || (spqr && treeIds.has(pane.id)))
+    ),
+    [hidden, onboardingActive, panes, spqr, treeIds]
+  )
+  const windowIds = useMemo(() => floating.map(pane => pane.id), [floating])
+  // Classic floating cards keep their authored corner + size (anchoredRect
+  // below); only tree panes take part in the SPQR default arrangement.
+  const defaults = useMemo(
+    () => spqr
+      ? defaultSpqrRects(floating.filter(pane => paneChrome(pane).placement !== FLOATING_PLACEMENT).map(pane => pane.id), viewport)
+      : {},
+    [floating, spqr, viewport]
+  )
+  const overlays = useMemo(
+    () => new Set([
+      ...SPQR_OVERLAY_WINDOW_IDS,
+      ...floating.filter(pane => paneChrome(pane).placement === FLOATING_PLACEMENT).map(pane => pane.id)
+    ]),
+    [floating]
+  )
+  const ranks = useMemo(
+    () => Object.fromEntries(stackingOrder(windowIds, state.rects, overlays).map((id, rank) => [id, rank])),
+    [overlays, state.rects, windowIds]
+  )
+  const rects = useMemo(() => Object.fromEntries(floating.map(pane => {
+    const chrome = paneChrome(pane)
+    const authored = {
+      width: floatingPx(chrome.width, DEFAULT_SIZE.width),
+      height: floatingPx(chrome.height, DEFAULT_SIZE.height)
+    }
+    let fallback = defaults[pane.id] ?? anchoredRect(chrome.anchor ?? 'top-right', authored, viewport)
+    if (pane.id.startsWith('spqr:settings-')) {
+      const index = floating.filter(item => item.id.startsWith('spqr:settings-')).findIndex(item => item.id === pane.id)
+      fallback = clampWindowRect({ ...fallback, x: fallback.x + index * 28, y: fallback.y + index * 28 }, viewport)
+    }
 
-  const floating = onboardingActive
-    ? []
-    : panes.filter(pane => paneChrome(pane).placement === FLOATING_PLACEMENT && !hidden.has(pane.id))
+    return [pane.id, effectiveRect(state.rects[pane.id], fallback, viewport)]
+  })), [defaults, floating, state.rects, viewport])
+
+  useEffect(() => {
+    const resize = () => {
+      const nextViewport = viewportNow()
+
+      // SPQR windows keep the rectangle the user gave them. A smaller app
+      // window only clamps what is DRAWN (effectiveRect); writing the clamp
+      // back would permanently squeeze a saved arrangement every time the
+      // app window shrinks, and growing it again could never undo that.
+      if (!spqr) {
+        const current = $floatingState.get()
+        const nextRects = Object.fromEntries(Object.entries(current.rects).map(([id, rect]) => [
+          id,
+          hasStoredGeometry(rect) ? { ...rect, ...clampWindowRect(rect, nextViewport) } : rect
+        ]))
+        const next = { version: 3 as const, rects: nextRects }
+
+        $floatingState.set(next)
+        persistFloatingState(next)
+      }
+
+      setViewport(nextViewport)
+    }
+
+    window.addEventListener('resize', resize)
+    return () => window.removeEventListener('resize', resize)
+  }, [spqr])
+
+  const visibleKey = floating
+    .filter(pane => !state.rects[pane.id]?.collapsed)
+    .map(pane => pane.id)
+    .sort()
+    .join('\0')
+  const menuIds = useMemo(() => {
+    const registered = new Set(panes.map(pane => pane.id))
+
+    return new Set([
+      ...(treePaneIds ?? []),
+      ...SPQR_STABLE_WINDOW_IDS.filter(id => registered.has(id)),
+      ...panes.filter(pane => paneChrome(pane).placement === FLOATING_PLACEMENT).map(pane => pane.id)
+    ])
+  }, [panes, treePaneIds])
+  const menuKey = [...menuIds].sort().join('\0')
+
+  useEffect(() => {
+    if (!spqr) {
+      return
+    }
+
+    publishSet($spqrFloatingVisible, new Set(visibleKey ? visibleKey.split('\0') : []))
+  }, [spqr, visibleKey])
+
+  useEffect(() => {
+    if (!spqr) {
+      return
+    }
+
+    publishSet($spqrFloatingWindowIds, new Set(menuKey ? menuKey.split('\0') : []))
+  }, [menuKey, spqr])
+
+  useEffect(() => () => {
+    if (spqr) {
+      publishSet($spqrFloatingVisible, new Set())
+      publishSet($spqrFloatingWindowIds, new Set())
+    }
+  }, [spqr])
+
+  useEffect(() => {
+    if (!spqr) {
+      return
+    }
+
+    const reset = () => {
+      const next = { version: 3 as const, rects: {} }
+      $floatingState.set(next)
+      persistFloatingState(next)
+    }
+
+    window.addEventListener('spqr:floating-reset', reset)
+    return () => window.removeEventListener('spqr:floating-reset', reset)
+  }, [spqr])
 
   if (floating.length === 0) {
     return null
   }
 
   return (
-    <>
+    <div
+      // With stable hosts the windows must join the hosts' stacking context
+      // (the z-45 wrapper in KeepAlivePanes) so each host can interleave with
+      // the windows around it. `position: fixed` always forms a stacking
+      // context, even without a z-index, so this wrapper generates no box.
+      className={spqr && stableHosts ? 'contents' : 'pointer-events-none fixed inset-0 z-45'}
+      data-spqr-window-layer={spqr || undefined}
+    >
       {floating.map(pane => (
-        <FloatingPane key={`${pane.source ?? 'core'}:${pane.id}`} pane={pane} />
+        <FloatingPane
+          key={pane.id}
+          otherRects={windowIds.filter(id => id !== pane.id).map(id => rects[id]!)}
+          pane={pane}
+          rect={rects[pane.id]!}
+          spqr={spqr}
+          viewport={viewport}
+          overlays={overlays}
+          windowIds={windowIds}
+          z={ranks[pane.id] ?? 0}
+        />
       ))}
-    </>
+    </div>
   )
 }

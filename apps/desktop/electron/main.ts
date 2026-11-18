@@ -43,6 +43,9 @@ import {
 import type { Session } from 'electron'
 
 import { registerBridgeIpc } from '../src/plugins/spqr/native/bridge-ipc'
+import { BridgeService, defaultBridgePaths } from '../src/plugins/spqr/native/bridge-service'
+import { registerSetupIpc } from '../src/plugins/spqr/native/setup-ipc'
+import { readSetupSettings } from '../src/plugins/spqr/native/setup-settings'
 import { memoryRendererUrlMatches, registerMemoryIpc } from '../src/plugins/spqr/native/memory-ipc'
 import { startSpqrEngine } from '../spqr-engine/server.mjs'
 
@@ -12616,7 +12619,7 @@ function spawnBrowserWindow(tabId) {
     height: BROWSER_WINDOW_HEIGHT,
     minWidth: BROWSER_WINDOW_MIN_WIDTH,
     minHeight: BROWSER_WINDOW_MIN_HEIGHT,
-    title: 'Hermes',
+    title: APP_NAME,
     titleBarStyle: 'hidden',
     titleBarOverlay: getTitleBarOverlayOptions(),
     trafficLightPosition: IS_MAC ? WINDOW_BUTTON_POSITION : undefined,
@@ -12728,7 +12731,7 @@ function createInstanceWindow(
     ...nextInstanceBounds(source),
     minWidth: WINDOW_MIN_WIDTH,
     minHeight: WINDOW_MIN_HEIGHT,
-    title: 'Hermes',
+    title: APP_NAME,
     titleBarStyle: 'hidden',
     titleBarOverlay: getTitleBarOverlayOptions(),
     trafficLightPosition: IS_MAC ? WINDOW_BUTTON_POSITION : undefined,
@@ -13813,7 +13816,7 @@ function createWindow() {
     ),
     minWidth: WINDOW_MIN_WIDTH,
     minHeight: WINDOW_MIN_HEIGHT,
-    title: 'Hermes',
+    title: APP_NAME,
     // Frameless title bar on every platform so the renderer can paint the
     // "hide sidebar" button (and other left-side titlebar tools) flush with
     // the top edge — matching the macOS layout where the traffic lights sit
@@ -17369,11 +17372,28 @@ registerMemoryIpc(ipcMain, path.join(app.getPath('userData'), 'shared-memory'), 
 })
 
 // SPQR bridge: one stdio connection per slot to the shared spqr-bridge daemon.
+// It starts on the Bridge folder chosen in SPQR setup (SPQR_REPO still wins).
 const spqrBridge = registerBridgeIpc(ipcMain, path.join(app.getPath('userData'), 'spqr-bridge'), event => {
   if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame) {return false}
 
   return memoryRendererUrlMatches(event.senderFrame.url, DEV_SERVER || pathToFileURL(resolveRendererIndex()).toString())
-})
+}, new BridgeService(defaultBridgePaths(process.env, readSetupSettings(app.getPath('userData')).bridgeRepo), path.join(app.getPath('userData'), 'spqr-bridge')))
+
+// SPQR first-launch setup (Bridge install/start/connect, Library folder) and the read-only Library.
+registerSetupIpc(
+  ipcMain,
+  {
+    userData: app.getPath('userData'),
+    dialog,
+    windowFor: event => BrowserWindow.fromWebContents(event.sender),
+    onRepoChanged: repo => spqrBridge.setRepo(repo)
+  },
+  event => {
+    if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame) {return false}
+
+    return memoryRendererUrlMatches(event.senderFrame.url, DEV_SERVER || pathToFileURL(resolveRendererIndex()).toString())
+  }
+)
 
 app.on('will-quit', () => spqrBridge.close())
 
@@ -17854,6 +17874,11 @@ ipcMain.handle('hermes:vscode-theme:search', async (_event, query) => searchMark
 // ---------------------------------------------------------------------------
 const { protocol: APP_PROTOCOL, acceptedSchemes: DEEPLINK_SCHEMES } = appProtocolConfig(PRODUCT_IDENTITY.spqr, Boolean(DEV_SERVER))
 ipcMain.on('hermes:deep-link-schemes', event => { event.returnValue = DEEPLINK_SCHEMES })
+ipcMain.on('hermes:window-visible', event => {
+  const win = BrowserWindow.fromWebContents(event.sender)
+
+  event.returnValue = Boolean(win && !win.isDestroyed() && win.isVisible())
+})
 let _pendingDeepLink = null
 let _rendererReadyForDeepLink = false
 // Set by sendOpenUpdatesRequested() when the renderer cannot hear it yet.

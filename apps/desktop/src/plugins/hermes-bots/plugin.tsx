@@ -446,33 +446,15 @@ export default {
       // `title` is sampled at register (module import, before the locale has
       // loaded) — the tab renders `tabTitle` below so BOTS follows the locale.
       title: translateNow('common.bots'),
-      // dock: SPQR's home layout puts BOTS at the BOTTOM of the left column —
-      // its own band under SESSIONS and over the chat dock, not a tab beside
-      // sessions. A bottom split keeps SESSIONS in its own zone with its own
-      // strip, so nothing stacked in the band can hide it; the band is also a
-      // plain row, so a lone BOTS pane never auto-hides the sessions header.
-      // enforce: standing invariant, not a one-shot migration — the pane
-      // re-homes under the sessions zone at EVERY boot it isn't already
-      // there, whatever tokens or user placement an older install persisted
-      // (the retired 'sessions-tab-v1' heal burned its token even when its
-      // guards skipped the move). An intra-session drag still sticks until
-      // the next launch (the invariant runs at adoption time only — see
-      // enforceDockedPanes in the tree store).
-      // collapsible: the band ships with the sessions column, so it must LEAVE
-      // the grid with that column below the sidebar-collapse breakpoint. The
-      // band collapses alone without this flag, keeping a stranded BOTS tab
-      // on screen; the narrow edge overlay mirrors the zone's tab strip, so
-      // the pane stays reachable while collapsed.
+      // Bots belongs with the SPQR group chat at the bottom; the enforced
+      // center dock keeps both in one tab strip across persisted layouts.
       data: {
-        placement: 'left',
-        width: '260px',
-        collapsible: true,
-        hideOnly: true,
+        placement: 'main',
         tabTitle: () => <LocalizedTabTitle select={t => t.common.bots} />,
         tabTitleText: () => translateNow('common.bots'),
         dock: {
-          pane: 'sessions',
-          pos: 'bottom',
+          pane: 'spqr:everyone',
+          pos: 'center',
           enforce: true
         }
       },

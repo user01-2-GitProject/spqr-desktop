@@ -387,3 +387,18 @@ it('uses the same live guest when a collapsible pane moves into the narrow overl
   expect(page.dataset.visible).toBe('true')
   expect(disconnected).not.toContain(page)
 })
+
+it('asks its floating window to come forward when its kept-alive body is clicked', () => {
+  registerPane('live')
+  setTree(group(['live'], { id: 'original' }))
+  render(<LayoutTreeRoot />)
+  const raised: unknown[] = []
+  const onRaise = (event: Event) => raised.push((event as CustomEvent).detail)
+  window.addEventListener('spqr:floating-raise', onRaise)
+
+  fireEvent.pointerDown(guest()!.querySelector('input')!)
+  window.removeEventListener('spqr:floating-raise', onRaise)
+
+  expect(raised).toEqual(['live'])
+  expect(mounts.get('live')).toBe(1)
+})

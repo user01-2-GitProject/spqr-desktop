@@ -1,0 +1,104 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { afterEach, expect, test } from 'vitest'
+
+import { BridgeService } from './bridge-service'
+
+const roots: string[] = []
+
+function sandbox() {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'spqr-bridge-service-'))
+  roots.push(root)
+  const configDir = path.join(root, 'config')
+  const stateDir = path.join(root, 'state')
+  const repo = path.join(root, 'bridge')
+  mkdirSync(configDir, { recursive: true })
+  mkdirSync(stateDir, { recursive: true })
+
+  return {
+    root,
+    configDir,
+    stateDir,
+    jobsFile: path.join(stateDir, 'jobs.json'),
+    teamsFile: path.join(stateDir, 'forum-room-teams.json'),
+    service: new BridgeService({ configDir, repo }, stateDir)
+  }
+}
+
+afterEach(() => {
+  for (const root of roots.splice(0)) {rmSync(root, { recursive: true, force: true })}
+})
+
+const storedJob = (taskId: string) => ({
+  slot: 'codex',
+  task_id: taskId,
+  agent_id: 'a',
+  task: '',
+  workspace: '/w',
+  access: 'read_only',
+  created_at: 1,
+  state: 'running',
+  terminal: false
+})
+
+test('reads job history, treating only a missing file as empty', () => {
+  const { jobsFile, service } = sandbox()
+
+  expect(service.jobs()).toEqual([])
+  writeFileSync(jobsFile, '[]')
+  expect(service.jobs()).toEqual([])
+  writeFileSync(jobsFile, JSON.stringify([storedJob('t1')]))
+  expect(service.jobs().map(job => job.task_id)).toEqual(['t1'])
+})
+
+test('refuses to turn an unreadable job history into an empty list', () => {
+  const { jobsFile, service } = sandbox()
+
+  writeFileSync(jobsFile, '{"truncated":')
+  expect(() => service.jobs()).toThrow(/not valid JSON/)
+
+  writeFileSync(jobsFile, '{"not":"a list"}')
+  expect(() => service.jobs()).toThrow(/not a list/)
+
+  // A path that exists but cannot be read as a file is a read failure, not "none".
+  rmSync(jobsFile)
+  mkdirSync(jobsFile)
+  expect(() => service.jobs()).toThrow(/could not be read/)
+})
+
+test('reads forum room teams, treating only a missing file as empty', () => {
+  const { teamsFile, service } = sandbox()
+
+  expect(service.forumRoomTeams()).toEqual({})
+  writeFileSync(teamsFile, JSON.stringify({ curia: [{ slot: 'codex', agentId: 'a' }] }))
+  expect(service.forumRoomTeams().curia).toEqual([{ slot: 'codex', agentId: 'a' }])
+})
+
+test('refuses to turn an unreadable room roster into an empty roster', () => {
+  const { teamsFile, service } = sandbox()
+
+  writeFileSync(teamsFile, 'not json')
+  expect(() => service.forumRoomTeams()).toThrow(/not valid JSON/)
+
+  writeFileSync(teamsFile, '[]')
+  expect(() => service.forumRoomTeams()).toThrow(/not an object/)
+})
+
+test('lists slots, treating only a missing config dir as no slots', () => {
+  const { configDir, root, service } = sandbox()
+
+  writeFileSync(path.join(configDir, 'codex.token'), '')
+  writeFileSync(path.join(configDir, 'caesar.token'), '')
+  writeFileSync(path.join(configDir, 'notes.txt'), '')
+  expect(service.slots()).toEqual(['caesar', 'codex'])
+
+  const missing = new BridgeService({ configDir: path.join(root, 'nope'), repo: root }, path.join(root, 'state'))
+  expect(missing.slots()).toEqual([])
+
+  // A config path that exists but is not a directory is a read failure.
+  const file = path.join(root, 'config-file')
+  writeFileSync(file, '')
+  const broken = new BridgeService({ configDir: file, repo: root }, path.join(root, 'state'))
+  expect(() => broken.slots()).toThrow(/could not be read/)
+})

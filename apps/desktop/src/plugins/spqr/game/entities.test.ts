@@ -224,7 +224,7 @@ test('restores a bot roster when a saved position is newly blocked by a prop', a
   expect(entity).toBeTruthy()
 
   if (!entity) {return}
-  const blockedPosition = { x: -4, y: -2 }
+  const blockedPosition = { x: -14, y: -6 }
   window.localStorage.setItem('spqr.game.forum-entities-v1', JSON.stringify({
     version: 1,
     entities: [{ ...entity, position: blockedPosition, route: [], destination: null }],
