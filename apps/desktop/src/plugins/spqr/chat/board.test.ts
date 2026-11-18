@@ -189,3 +189,13 @@ test('a huge topic file drops its oldest posts instead of failing', () => {
   expect(markdown).toContain('[earlier posts cut')
   expect(markdown.endsWith('q'.repeat(100) + '\n')).toBe(true)
 })
+
+test('trimming a full board keeps the newest posts of every topic, even quiet ones', () => {
+  const quiet = topic('quiet', Array.from({ length: 8 }, (_, i) => post(`q${i}`, 'codex', 'a'.repeat(1_000), i)))
+  const busy = Array.from({ length: 10 }, (_, t) => topic(`b${t}`, Array.from({ length: 30 }, (_, i) => post(`b${t}-${i}`, 'omp', 'w'.repeat(20_000), 1_000 + t * 100 + i))))
+  updateForumBoard(() => ({ topics: [quiet, ...busy], readBy: {} }))
+  const kept = $forumBoard.get().topics.find(t => t.id === 'quiet')!.posts.map(p => p.id)
+
+  expect(kept).toEqual(['q3', 'q4', 'q5', 'q6', 'q7'])
+  expect(localStorage.getItem(FORUM_BOARD_KEY)!.length).toBeLessThanOrEqual(BOARD_STORE_CHARS)
+})

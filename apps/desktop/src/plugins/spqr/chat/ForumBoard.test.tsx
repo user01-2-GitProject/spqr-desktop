@@ -33,6 +33,8 @@ function bridge(replies: Record<string, string>, held: string[] = []) {
 }
 
 beforeEach(() => {
+  // The person is looking at SPQR unless a test says otherwise (jsdom reports no focus).
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true)
   localStorage.clear()
   $runningTopics.set({})
   updateForumBoard(() => ({ topics: [{ id: 'topic-general', slug: 'general', title: 'General', posts: [], updatedAt: 0 }], readBy: {} }))
@@ -168,4 +170,19 @@ test('a failed save shows in the Forum', async () => {
 
   expect(await screen.findByRole('alert')).toBeTruthy()
   act(() => $forumSaveError.set(''))
+})
+
+test('replies that land while SPQR is in the background stay unread until it is focused again', async () => {
+  const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(false)
+  render(<ForumBoard api={bridge({ codex: 'Back.' }).api} />)
+  await screen.findByRole('button', { name: 'codex' })
+  await type('@codex ping')
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+
+  await screen.findByText('Back.')
+  expect(forumUnreadCount($forumBoard.get())).toBe(1)
+
+  focus.mockReturnValue(true)
+  act(() => {window.dispatchEvent(new Event('focus'))})
+  await waitFor(() => expect(forumUnreadCount($forumBoard.get())).toBe(0))
 })

@@ -63,11 +63,23 @@ export function ForumBoard({ api = window.spqrDesktop?.bridge, visible = true }:
   const topic = board.topics.find(t => t.id === openId) ?? board.topics[0]
   const newestAt = topic?.posts.at(-1)?.at ?? 0
 
-  // Reading a topic marks it read, but only while the Forum is on screen.
+  // Reading a topic marks it read, but only while the Forum is on screen and SPQR has focus;
+  // coming back to SPQR acknowledges what arrived meanwhile.
+  const [focused, setFocused] = useState(() => document.hasFocus())
   useEffect(() => {
-    if (visible && topic && newestAt) {updateForumBoard(b => markRead(b, JIMMY, topic.id, newestAt))}
+    const refresh = () => setFocused(document.hasFocus())
+    window.addEventListener('focus', refresh)
+    window.addEventListener('blur', refresh)
+    return () => {
+      window.removeEventListener('focus', refresh)
+      window.removeEventListener('blur', refresh)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (visible && focused && document.hasFocus() && topic && newestAt) {updateForumBoard(b => markRead(b, JIMMY, topic.id, newestAt))}
     logEnd.current?.scrollIntoView?.({ block: 'end' })
-  }, [topic?.id, newestAt, visible])
+  }, [topic?.id, newestAt, visible, focused])
 
   const available = roster.agents.filter(agent => agent.enabled).map(agent => agent.id)
   const workspace = roster.status?.forumWorkspace ?? ''

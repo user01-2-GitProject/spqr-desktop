@@ -254,3 +254,29 @@ test('a reply slower than the wait limit stays pending and lands when it finishe
   expect(codexWhenPuqStarted).toBe('pending')
   await vi.waitFor(() => expect(posts().find(p => p.author === 'codex')).toMatchObject({ state: 'done', text: 'late answer' }))
 })
+
+test('Stop discards the queued wakes; the next post does not bring them back', async () => {
+  const bridge = fakeBridge({ codex: ['codex reply'], omp: ['omp reply'] })
+  bridge.hold('task-1')
+  const first = postToTopic(deps(bridge.api), 't1', '@codex @puq first', [])
+  await vi.waitFor(() => expect(bridge.started).toHaveLength(1))
+  stopTopic('t1')
+  bridge.release('task-1')
+  await first
+  await postToTopic(deps(bridge.api), 't1', '@omp only you', [])
+
+  expect(bridge.started.map(s => s.agent_id)).toEqual(['codex', 'omp'])
+})
+
+test('an unreachable Bridge marks the waiting reply instead of leaving it silent', async () => {
+  const bridge = fakeBridge({ codex: ['late'] })
+  vi.mocked(bridge.api.get).mockRejectedValue(new Error('connect ECONNREFUSED bridge.sock'))
+  updateForumBoard(board => ({ ...board, topics: [{ ...topic, posts: [
+    { id: 'p', author: 'codex', kind: 'agent', text: 'codex is replying…', state: 'pending', at: 1, taskId: 'task-9', slot: 'caesar' }
+  ] }] }))
+  await resumePendingPosts(bridge.api)
+
+  expect(posts()[0]).toMatchObject({ state: 'pending', taskId: 'task-9' })
+  expect(posts()[0]!.text).toContain('The Bridge could not be reached')
+  expect(posts()[0]!.text).toContain('ECONNREFUSED')
+})

@@ -29,6 +29,7 @@ import { IMPERATOR } from './forum'
 
 /** Agents talking in the Forum stand on the Podium (the senatorial terrace). */
 const FORUM_ROOM = ACTION_ROOMS['convene-curia']
+const unreachableLine = 'The Bridge could not be reached; this reply will be collected when SPQR next starts'
 export const FORGOTTEN_LINE = 'No reply: the Bridge no longer has this task.'
 export const CAP_LINE = `Agents have replied ${AGENT_WAKE_MAX} times; waiting for you.`
 
@@ -129,7 +130,15 @@ async function watchTask(api: BridgeApi, topicId: string, post: Pick<ForumPost, 
     } catch (error) {
       if (error instanceof TaskStillRunning) {continue}
 
-      if (bridgeErrorText(error).includes('unknown_task')) {await finish(api, topicId, post.id, { text: FORGOTTEN_LINE, state: 'failed' })}
+      const reason = bridgeErrorText(error)
+
+      if (reason.includes('unknown_task')) {
+        await finish(api, topicId, post.id, { text: FORGOTTEN_LINE, state: 'failed' })
+      } else {
+        // Keep it pending (with its task id) so the next launch can still collect the reply.
+        console.warn('[spqr forum] could not reach the Bridge for a pending reply', error)
+        patch(topicId, post.id, { text: `${unreachableLine} (${reason})` })
+      }
 
       return
     }
@@ -232,8 +241,8 @@ export async function postToTopic(deps: RunnerDeps, topicId: string, text: strin
       }
     }
 
-    // Superseded by a newer post: hand the agents not yet reached to the next chain.
-    if (!current() && queue.length) {leftovers.set(topicId, [...queue, ...(leftovers.get(topicId) ?? [])])}
+    // Superseded by a newer post (not stopped): hand the agents not yet reached to the next chain.
+    if (!current() && newest.get(topicId) !== generation && queue.length) {leftovers.set(topicId, [...queue, ...(leftovers.get(topicId) ?? [])])}
   }).finally(() => {
     if (newest.get(topicId) === generation) {setRunning(topicId, null)}
   })
@@ -242,9 +251,10 @@ export async function postToTopic(deps: RunnerDeps, topicId: string, text: strin
   return chain
 }
 
-/** End the topic's chain after the current turn. */
+/** End the topic's chain after the current turn and drop the wakes it had queued. */
 export function stopTopic(topicId: string) {
   generations.set(topicId, (generations.get(topicId) ?? 0) + 1)
+  leftovers.delete(topicId)
 }
 
 

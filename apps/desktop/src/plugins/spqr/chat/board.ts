@@ -21,6 +21,8 @@ export const MAX_POSTS_PER_TOPIC = 300
 /** A post is stored at most this long; the board as a whole at most BOARD_STORE_CHARS. */
 export const STORE_CHARS = 20_000
 export const BOARD_STORE_CHARS = 2_000_000
+/** Posts each topic keeps when the board is trimmed to fit. */
+export const KEEP_PER_TOPIC = 5
 /** Other topics an agent's unread digest lists by name. */
 export const DIGEST_TOPICS = 5
 /** Topic files stay under the main process's 2,000,000-character limit. */
@@ -126,11 +128,15 @@ function bound(board: ForumBoard): { board: ForumBoard; json: string } {
   let json = JSON.stringify({ ...board, topics })
 
   if (json.length > BOARD_STORE_CHARS) {
-    const sized = topics.flatMap(t => t.posts.map(p => ({ id: p.id, at: p.at, size: JSON.stringify(p).length + 1 }))).sort((a, b) => a.at - b.at)
+    // Oldest first, but every topic keeps its newest KEEP_PER_TOPIC posts unless even those don't fit.
+    const size = (p: ForumPost) => ({ id: p.id, at: p.at, size: JSON.stringify(p).length + 1 })
+    const byAge = (a: { at: number }, b: { at: number }) => a.at - b.at
+    const older = topics.flatMap(t => t.posts.slice(0, -KEEP_PER_TOPIC).map(size)).sort(byAge)
+    const kept = topics.flatMap(t => t.posts.slice(-KEEP_PER_TOPIC).map(size)).sort(byAge)
     const drop = new Set<string>()
     let excess = json.length - BOARD_STORE_CHARS
 
-    for (const post of sized) {
+    for (const post of [...older, ...kept]) {
       if (excess <= 0) {break}
       drop.add(post.id)
       excess -= post.size
@@ -215,11 +221,11 @@ export function unreadDigest(reader: string, board: ForumBoard, exceptTopicId: s
 }
 
 export function forumUnreadCount(board: ForumBoard): number {
-  return board.topics.reduce((sum, t) => sum + unreadPosts(board, JIMMY, t, 'Jimmy').filter(p => p.kind !== 'you').length, 0)
+  return board.topics.reduce((sum, t) => sum + unreadPosts(board, JIMMY, t, 'Jimmy').length, 0)
 }
 
 export function topicUnread(board: ForumBoard, t: ForumTopic): boolean {
-  return unreadPosts(board, JIMMY, t, 'Jimmy').some(p => p.kind !== 'you')
+  return unreadPosts(board, JIMMY, t, 'Jimmy').length > 0
 }
 
 export function agentContext(agent: string, t: ForumTopic, board: ForumBoard): string {
