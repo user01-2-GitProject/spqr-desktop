@@ -6,6 +6,7 @@ export interface BridgeStatus {
   scriptFound: boolean
   slots: string[]
   defaultWorkspace?: string
+  forumWorkspace?: string
 }
 
 export interface BridgeAgent {
@@ -90,4 +91,5 @@ export interface BridgeApi {
   get(input: { slot: string; task_id: string; wait_seconds?: number }): Promise<BridgeTask>
   cancel(input: { slot: string; task_id: string }): Promise<BridgeTask>
   jobs(): Promise<StoredJob[]>
+  writeForumTopic(input: { slug: string; markdown: string }): Promise<{ path: string }>
 }

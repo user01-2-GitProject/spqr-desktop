@@ -24,7 +24,8 @@ import { isSpqrProduct } from '@/store/spqr-launch-splash'
 
 import { BridgeView } from './bridge/BridgeView'
 import { registerBridgeLocales } from './bridge/i18n'
-import { EveryoneChat } from './chat/EveryoneChat'
+import { $forumBoard, forumUnreadCount } from './chat/board'
+import { ForumBoard } from './chat/ForumBoard'
 import { FeynmanColumn, LibraryColumn } from './Columns'
 import { PartyPane } from './CommandPane'
 import { ObsidianGraph } from '@/app/graph/obsidian-graph'
@@ -60,9 +61,21 @@ function SpqrMarker() {
   )
 }
 
+/** The Forum pane stays mounted while hidden; it only marks posts read while on screen. */
+function ForumBoardPane() {
+  return <ForumBoard visible={useStore(host.paneVisibility('spqr:everyone'))} />
+}
+
+/** The Forum's door carries Jimmy's unread count. */
+function ForumMenu() {
+  const unread = forumUnreadCount(useStore($forumBoard))
+
+  return <WindowMenu badge={unread} label="Forum" paneId="spqr:everyone" />
+}
+
 /** A titlebar door onto one SPQR window: clicking reveals it; its dropdown
  *  menu offers hide/show for that specific window. */
-function WindowMenu({ label, paneId }: { label: string; paneId: string }) {
+function WindowMenu({ label, paneId, badge = 0 }: { label: string; paneId: string; badge?: number }) {
   const shown = useStore(host.paneVisibility(paneId))
 
   const toggle = (event: Event) => {
@@ -84,7 +97,7 @@ function WindowMenu({ label, paneId }: { label: string; paneId: string }) {
           className="rounded px-2 py-0.5 text-[0.75rem] text-(--ui-text-secondary) hover:bg-(--ui-bg-tertiary) hover:text-(--ui-text-primary) [-webkit-app-region:no-drag]"
           type="button"
         >
-          {label}
+          {badge ? `${label} · ${badge}` : label}
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start">
@@ -207,7 +220,7 @@ const plugin: HermesPlugin = {
       id: 'chat-button',
       area: TITLEBAR_AREAS.left,
       order: 20.4,
-      render: () => <WindowMenu label="Forum" paneId="spqr:everyone" />
+      render: () => <ForumMenu />
     })
     ctx.register({
       id: 'library-button',
@@ -305,7 +318,7 @@ const plugin: HermesPlugin = {
         lifecycleKeepAlive: true,
         dock: { pane: 'workspace', pos: 'bottom', enforce: true }
       },
-      render: () => <EveryoneChat />
+      render: () => <ForumBoardPane />
     })
 
     // The far-edge column of the home sketch, now two windows instead of one

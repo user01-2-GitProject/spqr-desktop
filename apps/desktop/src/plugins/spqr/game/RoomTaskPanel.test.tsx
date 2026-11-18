@@ -51,6 +51,7 @@ function fakeApi(overrides: Partial<BridgeApi> = {}): BridgeApi {
     get: vi.fn(),
     cancel: vi.fn(),
     jobs: vi.fn(async () => []),
+    writeForumTopic: vi.fn(async () => ({ path: '/w/forum/t.md' })),
     ...overrides,
     startForumTask: overrides.startForumTask ?? vi.fn(async input => (overrides.start ?? start)(input))
   }
