@@ -185,3 +185,17 @@ describe('SPQR functional navigation', () => {
     expect(menus).toHaveLength(0)
   })
 })
+
+describe('Forum titlebar button', () => {
+  it('shows how many agent posts Jimmy has not read', async () => {
+    const { updateForumBoard } = await import('./chat/board')
+    updateForumBoard(() => ({ topics: [{ id: 't', slug: 't', title: 'T', updatedAt: 2, posts: [
+      { id: 'a', author: 'codex', kind: 'agent', text: 'one', state: 'done', at: 1 },
+      { id: 'b', author: 'puq', kind: 'agent', text: 'two', state: 'done', at: 2 }
+    ] }], readBy: {} }))
+    const button = registerPlugin().find(c => c.id === 'chat-button')!
+    render(<>{button.render!()}</>)
+
+    expect(screen.getByRole('button', { name: 'Forum · 2' })).toBeTruthy()
+  })
+})

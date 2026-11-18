@@ -1,0 +1,35 @@
+.spqr-forum-board { display: grid; grid-template-columns: minmax(8rem, 12rem) minmax(0, 1fr); height: 100%; min-height: 0; gap: .625rem; padding: .625rem; }
+.spqr-forum-board aside { display: flex; flex-direction: column; gap: .5rem; min-height: 0; border-right: 1px solid var(--dt-border); padding-right: .625rem; }
+.spqr-forum-board aside strong { color: var(--dt-midground, var(--dt-ring)); font-family: var(--spqr-display); text-transform: uppercase; letter-spacing: .12em; }
+.spqr-forum-board aside ul { flex: 1; min-height: 0; overflow-y: auto; margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: .2rem; }
+.spqr-forum-board aside li button { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: .35rem; border-radius: .375rem; padding: .3rem .45rem; background: transparent; color: var(--ui-text-secondary); text-align: left; font-size: .8rem; }
+.spqr-forum-board aside li button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spqr-forum-board aside li button[aria-current='true'] { background: color-mix(in srgb, var(--dt-primary) 55%, transparent); color: var(--ui-text-primary); }
+.spqr-forum-dot { flex: none; width: .5rem; height: .5rem; border-radius: 999px; background: var(--dt-midground, var(--dt-ring)); }
+.spqr-forum-board aside form { display: grid; gap: .3rem; }
+.spqr-forum-board aside input { border: 1px solid var(--dt-border); border-radius: .375rem; padding: .3rem .45rem; background: var(--ui-bg-editor); color: var(--ui-text-primary); font-size: .8rem; }
+.spqr-forum-board aside form button { border-radius: .375rem; padding: .25rem; background: var(--dt-primary); color: var(--ui-text-primary); font-size: .75rem; }
+.spqr-forum-board aside form button:disabled { opacity: .5; }
+.spqr-forum-topic { display: grid; grid-template-rows: auto auto 1fr auto; min-height: 0; gap: .5rem; }
+.spqr-forum-topic header { display: flex; align-items: baseline; gap: .5rem; color: var(--ui-text-secondary); }
+.spqr-forum-topic header h3 { margin: 0; color: var(--ui-text-primary); font-size: .9rem; }
+.spqr-forum-topic header span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .75rem; }
+.spqr-forum-topic header button { border: 1px solid var(--dt-border); border-radius: .375rem; padding: 0 .6rem; background: transparent; color: var(--ui-text-primary); font-size: .75rem; }
+.spqr-forum-recipients { display: flex; flex-wrap: wrap; gap: .35rem; }
+.spqr-forum-recipients button { border: 1px solid var(--dt-border); border-radius: 999px; padding: .15rem .6rem; background: transparent; color: var(--ui-text-secondary); font-size: .75rem; }
+.spqr-forum-recipients button[aria-pressed='true'] { border-color: var(--dt-midground, var(--dt-ring)); background: color-mix(in srgb, var(--dt-primary) 70%, transparent); color: var(--ui-text-primary); }
+.spqr-forum-recipients button:disabled { opacity: .45; }
+.spqr-forum-log { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; gap: .5rem; }
+.spqr-forum-log > p { margin: auto; color: var(--ui-text-tertiary); text-align: center; }
+.spqr-forum-log article { display: flex; flex-direction: column; border: 1px solid var(--dt-border); border-radius: .5rem; padding: .5rem; background: color-mix(in srgb, var(--dt-card) 72%, transparent); }
+.spqr-forum-log article[data-kind='you'] { background: color-mix(in srgb, var(--dt-primary) 45%, transparent); }
+.spqr-forum-log article[data-kind='imperator'] { border-color: var(--dt-midground, var(--dt-ring)); }
+.spqr-forum-log article[data-kind='system'] { border-style: dashed; color: var(--ui-text-tertiary); font-size: .75rem; }
+.spqr-forum-log article[data-state='pending'] span { color: var(--ui-text-tertiary); font-style: italic; }
+.spqr-forum-log article[data-state='failed'] span { color: var(--ui-text-tertiary); }
+.spqr-forum-log article b { color: var(--dt-midground, var(--dt-ring)); font-size: .75rem; }
+.spqr-forum-log article span { white-space: pre-wrap; overflow-wrap: anywhere; }
+.spqr-forum-topic form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .5rem; }
+.spqr-forum-topic textarea { resize: none; border: 1px solid var(--dt-border); border-radius: .5rem; padding: .5rem; background: var(--ui-bg-editor); color: var(--ui-text-primary); }
+.spqr-forum-topic form button { border-radius: .5rem; padding: 0 1rem; background: var(--dt-primary); color: var(--ui-text-primary); }
+.spqr-forum-topic form button:disabled { opacity: .5; }
