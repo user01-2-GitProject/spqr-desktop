@@ -18,6 +18,10 @@ import type { WorkflowLayout, WorkflowOccupant } from './layout'
 export const DELEGATOR_ID = 'delegator'
 /** Deep enough for an Imperator → Adiutor → helper chain, shallow enough to bound usage. */
 export const MAX_DELEGATION_DEPTH = 3
+/** A worker's report as passed up a vine; the Bridge caps a whole context at 20,000 characters. */
+export const REPORT_CHARS = 4_000
+
+const clipReport = (text: string) => text.length > REPORT_CHARS ? `${text.slice(0, REPORT_CHARS)}\n[… report cut at ${REPORT_CHARS} characters]` : text
 
 export interface DelegationNode {
   positionId: string
@@ -115,7 +119,7 @@ export function delegationContext(input: {
   if (reports.length) {
     parts.push(
       'The positions connected to you by grapevines worked on this task first. Their reports:',
-      ...reports.map(report => `--- ${report.label} (${report.agentId})${report.ok ? '' : ' FAILED'} ---\n${report.text}`),
+      ...reports.map(report => `--- ${report.label} (${report.agentId})${report.ok ? '' : ' FAILED'} ---\n${clipReport(report.text)}`),
       'Combine their work into one final answer to the task. Say plainly where a report failed or disagrees.'
     )
   }

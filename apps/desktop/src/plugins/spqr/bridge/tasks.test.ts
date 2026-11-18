@@ -79,3 +79,19 @@ test('retains a cancelled task error as shared readable detail', async () => {
   expect($spqrTasks.get().jobs[0]).toMatchObject({ state: 'cancelled', terminal: true })
   expect($spqrTasks.get().details[spqrTaskKey('caesar', 'live-2')]?.error).toBe('Stopped by user.')
 })
+
+test('a start that finishes after the slot changed stays out of the new slot\'s list', async () => {
+  const api = fakeApi()
+  let finish!: (value: Awaited<ReturnType<BridgeApi['start']>>) => void
+  vi.mocked(api.start).mockImplementation(() => new Promise(resolve => {finish = resolve}))
+
+  const pending = startSpqrTask(api, { agent_id: 'puq', task: 'Slow start', workspace: '/r', access: 'read_only' })
+  await vi.waitFor(() => expect(api.start).toHaveBeenCalled())
+  await loadSpqrTasks(api, 'augustus')
+  finish({ task_id: 'old-slot-1', agent_id: 'puq', state: 'queued', terminal: false })
+  const started = await pending
+
+  expect(started.job).toMatchObject({ slot: 'caesar', task_id: 'old-slot-1' })
+  expect($spqrTasks.get().slot).toBe('augustus')
+  expect($spqrTasks.get().jobs.some(job => job.task_id === 'old-slot-1')).toBe(false)
+})

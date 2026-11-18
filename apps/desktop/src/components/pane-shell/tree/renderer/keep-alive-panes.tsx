@@ -21,6 +21,7 @@ import { cn } from '@/lib/utils'
 
 import { $layoutEditMode } from '../../edit-mode'
 import { hiddenPaneProps, PaneGroupContext, PaneLifecycleContext, PaneVisibleContext } from '../../pane-visibility'
+import { raiseSpqrWindow } from '../spqr-floating-state'
 import { $collapsedTreeSides, $treePaneEpochs, paneRootSide } from '../store'
 
 import { paneChrome } from './track-model'
@@ -166,6 +167,10 @@ const KeepAlivePaneHost = memo(function KeepAlivePaneHost({ pane, placement, epo
       data-zone-header={placement.headerVisible || undefined}
       inert={!placement.visible || undefined}
       onMouseLeave={placement.onMouseLeave}
+      // A kept-alive body renders beside its floating window's card, not inside it,
+      // so the card's own raise never sees a click here. Raise the same way the
+      // titlebar does; panes that are not floating windows ignore the event.
+      onPointerDownCapture={placement.visible ? () => raiseSpqrWindow(pane.id) : undefined}
       ref={ref}
       style={
         placement.fixedRect

@@ -1,7 +1,7 @@
 import { expect, test, vi } from 'vitest'
 
 import type { BridgeApi } from '../bridge/types'
-import { TaskStillRunning, taskOutcome, waitForBridgeTask } from './runtime'
+import { clipContext, MAX_CONTEXT_CHARS, TaskStillRunning, taskOutcome, waitForBridgeTask } from './runtime'
 
 test('waits until the task ends', async () => {
   const get = vi.fn()
@@ -35,4 +35,14 @@ test('a bare Bridge error gets the agent\'s own error line', () => {
   const stderr = '691 |  throw new Error(...)\nerror: Failed to load pi_natives native addon for linux-x64 (modern).\n\nTried: ...'
   expect(taskOutcome({ task_id: 't', agent_id: 'puq', state: 'failed', terminal: true, error: 'exit 1: malformed_output: empty output', stderr_tail: stderr }))
     .toEqual({ ok: false, text: 'exit 1: malformed_output: empty output (error: Failed to load pi_natives native addon for linux-x64 (modern).)' })
+})
+
+test('an oversized context keeps its start and end and fits the Bridge limit', () => {
+  const context = 'ROLE\n' + 'r'.repeat(30_000) + '\nCLOSING RULE'
+  const clipped = clipContext(context)
+
+  expect(clipped.length).toBeLessThanOrEqual(MAX_CONTEXT_CHARS)
+  expect(clipped.startsWith('ROLE')).toBe(true)
+  expect(clipped.endsWith('CLOSING RULE')).toBe(true)
+  expect(clipContext('small')).toBe('small')
 })

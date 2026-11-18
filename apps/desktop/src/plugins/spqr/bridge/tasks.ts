@@ -173,7 +173,7 @@ export function spqrTaskRoom(job: Pick<StoredJob, 'slot' | 'task_id' | 'forum_ro
   return job.forum_room_id ?? readTaskRooms()[spqrTaskKey(job.slot, job.task_id)] ?? null
 }
 
-function remember(input: StartInput, view: BridgeTask, forumRoomId?: string, roomId?: string): StartedSpqrTask {
+function remember(input: StartInput, view: BridgeTask, startedIn: number, forumRoomId?: string, roomId?: string): StartedSpqrTask {
   if (forumRoomId ?? roomId) {rememberTaskRoom(input.slot, view.task_id, (forumRoomId ?? roomId)!)}
   const current = $spqrTasks.get()
   const job: StoredJob = {
@@ -188,6 +188,11 @@ function remember(input: StartInput, view: BridgeTask, forumRoomId?: string, roo
     terminal: view.terminal,
     ...(forumRoomId ? { forum_room_id: forumRoomId } : {})
   }
+
+  // The slot changed while the Bridge was starting this task: it belongs to the old
+  // slot's list, which the shared poller no longer follows. The caller still gets it.
+  if (startedIn !== generation || current.slot !== input.slot) {return { job, view }}
+
   const jobs = [job, ...current.jobs.filter(item => item.slot !== job.slot || item.task_id !== job.task_id)]
   publish({
     ...current,
@@ -212,11 +217,12 @@ async function selectedSlot(api: BridgeApi): Promise<string> {
 export async function startSpqrTask(api: BridgeApi, input: Omit<StartInput, 'slot'>, roomId?: string): Promise<StartedSpqrTask> {
   const slot = await selectedSlot(api)
   const request = { ...input, slot }
+  const startedIn = generation
 
   try {
-    return remember(request, await api.start(request), undefined, roomId)
+    return remember(request, await api.start(request), startedIn, undefined, roomId)
   } catch (error) {
-    $spqrTasks.set({ ...$spqrTasks.get(), error: message(error) })
+    if (startedIn === generation) {$spqrTasks.set({ ...$spqrTasks.get(), error: message(error) })}
     throw error
   }
 }
@@ -224,11 +230,12 @@ export async function startSpqrTask(api: BridgeApi, input: Omit<StartInput, 'slo
 export async function startSpqrForumTask(api: BridgeApi, input: Omit<ForumTaskInput, 'slot'>): Promise<StartedSpqrTask> {
   const slot = await selectedSlot(api)
   const request = { ...input, slot }
+  const startedIn = generation
 
   try {
-    return remember(request, await api.startForumTask(request), input.room_id)
+    return remember(request, await api.startForumTask(request), startedIn, input.room_id)
   } catch (error) {
-    $spqrTasks.set({ ...$spqrTasks.get(), error: message(error) })
+    if (startedIn === generation) {$spqrTasks.set({ ...$spqrTasks.get(), error: message(error) })}
     throw error
   }
 }

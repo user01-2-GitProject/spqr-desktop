@@ -10,6 +10,10 @@ import { atom } from 'nanostores'
 export const MAX_FORUM_AGENTS = 3
 /** Earlier messages an agent is shown, newest last. */
 export const FORUM_HISTORY_TURNS = 12
+/** Characters of conversation an agent is shown. The Bridge refuses a context over
+ *  20,000 characters, and the Imperator's context also carries persona and reports. */
+export const FORUM_HISTORY_CHARS = 8_000
+const TURN_CHARS = 2_000
 export const IMPERATOR = 'imperator'
 export const FORUM_TRANSCRIPT_KEY = 'spqr:forum:transcript:v1'
 export const FORUM_RECIPIENTS_KEY = 'spqr:forum:recipients:v1'
@@ -107,10 +111,17 @@ export function planForumMessage(text: string, selected: readonly string[], avai
 
 /** What an agent is told: who it is, and the recent conversation. */
 export function forumContext(self: string, history: readonly ForumMessage[]): string {
-  const turns = history
-    .filter(message => message.state === 'sent' || message.state === 'done')
-    .slice(-FORUM_HISTORY_TURNS)
-    .map(message => `${message.author}: ${message.text}`)
+  const turns: string[] = []
+  let used = 0
+
+  for (const message of history.filter(item => item.state === 'sent' || item.state === 'done').slice(-FORUM_HISTORY_TURNS).reverse()) {
+    const text = message.text.length > TURN_CHARS ? `${message.text.slice(0, TURN_CHARS)} […]` : message.text
+    const turn = `${message.author}: ${text}`
+
+    if (used + turn.length > FORUM_HISTORY_CHARS) {break}
+    turns.unshift(turn)
+    used += turn.length + 2
+  }
 
   return [
     `You are ${self}, taking part in the SPQR Forum: a group chat between Jimmy and his agents.`,

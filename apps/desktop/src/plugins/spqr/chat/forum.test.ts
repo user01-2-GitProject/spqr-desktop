@@ -44,3 +44,15 @@ test('a reply still pending when SPQR closed loads as failed, not as forever pen
   localStorage.setItem(FORUM_TRANSCRIPT_KEY, '{broken')
   expect(loadForumTranscript()).toEqual([])
 })
+
+test('a long conversation stays inside the Bridge context limit', () => {
+  const history: ForumMessage[] = Array.from({ length: 12 }, (_, index) => ({
+    id: String(index), author: 'codex', kind: 'agent', text: `${index}:` + 'x'.repeat(5_000), state: 'done', at: index
+  }))
+  history.push({ id: 'last', author: 'Jimmy', kind: 'you', text: 'short question', state: 'sent', at: 99 })
+  const context = forumContext('omp', history)
+
+  expect(context.length).toBeLessThan(9_000)
+  expect(context).toContain('Jimmy: short question')
+  expect(context).toContain('[…]')
+})
