@@ -16,7 +16,12 @@ import {
   unplugWorkflowVine
 } from './layout'
 import { useWorkflowDiscovery } from './discovery'
+import { $workflowDelegations, delegationTree, DELEGATOR_ID, type DelegationNode } from './delegation'
+import { DelegationPanel } from './DelegationPanel'
+import { bridgeErrorText, delegateThroughBridge } from './runtime'
 import { $workflowLayout, updateWorkflowLayout } from './store'
+import { EMPEROR_EVENT, loadEmperor } from '../bridge/emperors'
+import { useSpqrRoster } from '../bridge/roster'
 
 const keyOf = (occupant: WorkflowOccupant) => occupant.botId ? `bot\0${occupant.botId}` : `agent\0${occupant.slot}\0${occupant.agentId}`
 const roleOf = (positionId: string) => positionId === 'delegator' ? 'Legatus' : 'Adiutor'
@@ -35,6 +40,18 @@ export function WorkflowPane({ api = window.spqrDesktop?.bridge }: { api?: Bridg
   const discovery = useWorkflowDiscovery(api)
   const available = discovery.data?.occupants ?? []
   const [bots, setBots] = useState<BridgeBot[]>(loadBridgeBots)
+  const roster = useSpqrRoster(api)
+  const delegations = useStore($workflowDelegations)
+  const [task, setTask] = useState('')
+  const [giving, setGiving] = useState(false)
+  const [giveError, setGiveError] = useState('')
+  const [emperor, setEmperor] = useState(loadEmperor)
+
+  useEffect(() => {
+    const refresh = () => setEmperor(loadEmperor())
+    window.addEventListener(EMPEROR_EVENT, refresh)
+    return () => window.removeEventListener(EMPEROR_EVENT, refresh)
+  }, [])
 
   useEffect(() => {
     const refresh = (event?: Event) => setBots((event as CustomEvent<BridgeBot[]> | undefined)?.detail ?? loadBridgeBots())
@@ -61,6 +78,30 @@ export function WorkflowPane({ api = window.spqrDesktop?.bridge }: { api?: Bridg
 
     return replaceWorkflowVine(current, existing?.id ?? createWorkflowVineId(), source, target)
   })
+  const workspace = roster.status?.defaultWorkspace || (roster.status?.repo ? `${roster.status.repo}/workspaces` : '')
+  const tree = delegationTree(layout, DELEGATOR_ID)
+  const legatus = layout.positions[DELEGATOR_ID]?.occupant
+  const legatusReady = Boolean(legatus && roster.agents.some(agent => agent.id === legatus.agentId && agent.enabled))
+  const helpers = tree ? flatten(tree).slice(1) : []
+  const give = async () => {
+    if (!api || !task.trim() || !legatusReady || !workspace || giving) {return}
+    setGiving(true)
+    setGiveError('')
+    const text = task
+    setTask('')
+
+    try {
+      const finished = await delegateThroughBridge(DELEGATOR_ID, text, { api, layout, workspace, emperor, bots })
+
+      if (finished.state === 'failed') {setGiveError(finished.error ?? 'The task failed.')}
+    } catch (error) {
+      setGiveError(bridgeErrorText(error))
+      setTask(text)
+    } finally {
+      setGiving(false)
+    }
+  }
+
   return (
     <section aria-label="Workflow positions" className="spqr-workflow-pane" data-slot="spqr_workflow_pane">
       <header>
@@ -120,10 +161,45 @@ export function WorkflowPane({ api = window.spqrDesktop?.bridge }: { api?: Bridg
           )
         })}
       </div>
+      <form aria-label="Give the Legatus a task" className="spqr-workflow-give" onSubmit={event => {event.preventDefault(); void give()}}>
+        <label htmlFor="spqr-workflow-task">Give the Legatus a task</label>
+        <textarea
+          id="spqr-workflow-task"
+          onChange={event => setTask(event.target.value)}
+          placeholder={legatus ? `Task for ${legatus.agentId}…` : 'Put an agent in the Legatus position first'}
+          rows={2}
+          value={task}
+        />
+        <p>
+          {!legatus
+            ? 'The Legatus position is empty.'
+            : !legatusReady
+              ? `${legatus.agentId} is not available in the Bridge right now.`
+              : helpers.length
+                ? `Goes first to ${helpers.map(node => `${node.label} (${node.occupant.agentId})`).join(', ')}; ${legatus.agentId} combines their reports.`
+                : `${legatus.agentId} works on it alone (no grapevines from the Legatus).`}
+        </p>
+        <button disabled={!task.trim() || !legatusReady || !workspace || giving || !api} type="submit">{giving ? 'Working…' : 'Give task'}</button>
+        {giveError && <p className="bridge-error" role="alert">{giveError}</p>}
+      </form>
+      {delegations.length > 0 && (
+        <div aria-label="Recent delegations" className="spqr-workflow-runs">
+          {delegations.slice(0, 3).map(delegation => (
+            <div key={delegation.id}>
+              <p className="spqr-workflow-run-task">{delegation.task}</p>
+              <DelegationPanel delegation={delegation} />
+            </div>
+          ))}
+        </div>
+      )}
       {Object.keys(discovery.data?.slotErrors ?? {}).length > 0 && (
         <p className="spqr-workflow-created" role="status">Some providers are offline; healthy positions remain available.</p>
       )}
       {discovery.error && <p className="spqr-workflow-created" role="status">Bridge unavailable; saved positions remain intact.</p>}
     </section>
   )
+}
+
+function flatten(node: DelegationNode): DelegationNode[] {
+  return [node, ...node.children.flatMap(flatten)]
 }

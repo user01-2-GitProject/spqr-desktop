@@ -1,97 +1,193 @@
 import './everyone-chat.css'
 
 import { useStore } from '@nanostores/react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
+import { loadBridgeBots } from '../bridge/bots'
+import { EMPEROR_EVENT, loadEmperor } from '../bridge/emperors'
 import { useSpqrRoster } from '../bridge/roster'
-import type { BridgeApi, BridgeTask } from '../bridge/types'
-import { recordEveryoneMessage } from './everyone-metrics'
+import { startSpqrTask } from '../bridge/tasks'
+import type { BridgeApi } from '../bridge/types'
+import { ACTION_ROOMS } from '../game/duty'
+import { DELEGATOR_ID } from '../workflow/delegation'
+import { bridgeErrorText, delegateThroughBridge, taskOutcome, waitForBridgeTask } from '../workflow/runtime'
+import { $workflowLayout } from '../workflow/store'
 import { $everyoneChatDraft } from './everyone-draft'
+import { recordEveryoneMessage } from './everyone-metrics'
+import {
+  $forumTranscript,
+  forumContext,
+  forumMessageId,
+  type ForumMessage,
+  IMPERATOR,
+  loadForumRecipients,
+  MAX_FORUM_AGENTS,
+  planForumMessage,
+  saveForumRecipients,
+  updateForumTranscript
+} from './forum'
 
-interface Message { author: string; text: string }
+/** Agents talking in the Forum stand on the Podium (the senatorial terrace). */
+const FORUM_ROOM = ACTION_ROOMS['convene-curia']
 
-const taskError = (error: unknown) => error instanceof Error ? error.message : String(error)
+const patch = (id: string, change: Partial<ForumMessage>) =>
+  updateForumTranscript(current => current.map(message => message.id === id ? { ...message, ...change } : message))
 
-async function finish(api: BridgeApi, slot: string, task: BridgeTask): Promise<BridgeTask> {
-  let current = task
-
-  while (!current.terminal) {current = await api.get({ slot, task_id: current.task_id, wait_seconds: 1 })}
-
-  return current
-}
-
-/** The SPQR room: every enabled bridge agent receives each user turn. */
+/** The Forum: Jimmy talks to the agents he picks, or to the Imperator. */
 export function EveryoneChat({ api = window.spqrDesktop?.bridge }: { api?: BridgeApi } = {}) {
   const roster = useSpqrRoster(api)
-  const participants = roster.agents.filter(agent => agent.enabled)
-  const workspace = roster.status?.defaultWorkspace ?? roster.status?.repo ?? ''
-  const [messages, setMessages] = useState<Message[]>([])
+  const layout = useStore($workflowLayout)
+  const messages = useStore($forumTranscript)
   const draft = useStore($everyoneChatDraft)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [selected, setSelected] = useState<string[]>(loadForumRecipients)
+  const [pending, setPending] = useState(0)
+  const [notice, setNotice] = useState('')
+  const [emperor, setEmperor] = useState(loadEmperor)
+
+  useEffect(() => {
+    const refresh = () => setEmperor(loadEmperor())
+    window.addEventListener(EMPEROR_EVENT, refresh)
+    return () => window.removeEventListener(EMPEROR_EVENT, refresh)
+  }, [])
+
+  const available = roster.agents.filter(agent => agent.enabled).map(agent => agent.id)
+  const workspace = roster.status?.defaultWorkspace || (roster.status?.repo ? `${roster.status.repo}/workspaces` : '')
+  const legatus = layout.positions[DELEGATOR_ID]?.occupant
+  const imperatorReady = Boolean(legatus && available.includes(legatus.agentId))
+  const plan = planForumMessage(draft, selected, available, imperatorReady)
+  const recipientCount = plan.agents.length + (plan.imperator ? 1 : 0)
+
+  const toggle = (id: string) => {
+    const next = selected.includes(id) ? selected.filter(item => item !== id) : [...selected, id]
+    setSelected(next)
+    saveForumRecipients(next)
+  }
+
+  const askAgent = async (agentId: string, text: string, history: ForumMessage[]) => {
+    const reply: ForumMessage = { id: forumMessageId(), author: agentId, kind: 'agent', text: 'Thinking…', state: 'pending', at: Date.now() }
+    updateForumTranscript(current => [...current, reply])
+
+    try {
+      const started = await startSpqrTask(api!, {
+        agent_id: agentId,
+        task: text,
+        workspace,
+        context: forumContext(agentId, history),
+        access: 'read_only'
+      }, FORUM_ROOM)
+      const outcome = taskOutcome(await waitForBridgeTask(api!, started.job.slot, started.view.task_id))
+      patch(reply.id, { text: outcome.ok ? outcome.text : `Could not answer: ${outcome.text}`, state: outcome.ok ? 'done' : 'failed' })
+
+      // A failed turn is not a message the room received, so it must not
+      // inflate the Colosseum gazette's count.
+      if (outcome.ok) {recordEveryoneMessage()}
+    } catch (error) {
+      patch(reply.id, { text: `Could not answer: ${bridgeErrorText(error)}`, state: 'failed' })
+    }
+  }
+
+  const askImperator = async (text: string, history: ForumMessage[]) => {
+    const author = `${emperor.name} · Imperator (${legatus!.agentId})`
+    const reply: ForumMessage = { id: forumMessageId(), author, kind: 'imperator', text: 'Delegating along the Workflow…', state: 'pending', at: Date.now() }
+    updateForumTranscript(current => [...current, reply])
+
+    try {
+      const finished = await delegateThroughBridge(DELEGATOR_ID, text, {
+        api: api!,
+        layout,
+        workspace,
+        emperor,
+        bots: loadBridgeBots(),
+        rootContext: forumContext(`the Imperator (${legatus!.agentId})`, history)
+      })
+      const ok = finished.state === 'succeeded'
+      patch(reply.id, { text: ok ? finished.result ?? '(no answer)' : `Could not answer: ${finished.error ?? 'the delegation failed.'}`, state: ok ? 'done' : 'failed' })
+
+      if (ok) {recordEveryoneMessage()}
+    } catch (error) {
+      patch(reply.id, { text: `Could not answer: ${bridgeErrorText(error)}`, state: 'failed' })
+    }
+  }
 
   const send = async () => {
     const text = draft.trim()
 
-    if (!api || !text || !workspace || !participants.length || busy) {return}
-    const userMessage = { author: 'You', text }
+    if (!api || !text || !workspace || !recipientCount) {return}
+    const history = $forumTranscript.get()
+    const mine: ForumMessage = { id: forumMessageId(), author: 'Jimmy', kind: 'you', text, state: 'sent', at: Date.now() }
+    updateForumTranscript(current => [...current, mine])
     recordEveryoneMessage()
-    const history = [...messages, userMessage]
-    setMessages(history)
     $everyoneChatDraft.set('')
-    setBusy(true)
-    setError('')
+    setNotice(plan.dropped.length
+      ? `Only ${MAX_FORUM_AGENTS} agents per message; not sent to ${plan.dropped.join(', ')}.`
+      : '')
+    setPending(count => count + recipientCount)
 
-    let roomHistory = history
+    const asks = [
+      ...(plan.imperator ? [askImperator(text, history)] : []),
+      ...plan.agents.map(agentId => askAgent(agentId, text, history))
+    ].map(ask => ask.finally(() => setPending(count => count - 1)))
 
-    for (const participant of participants) {
-      const context = [
-        'You are participating in the SPQR everyone room. Reply to the user as yourself.',
-        ...roomHistory.map(message => `${message.author}: ${message.text}`)
-      ].join('\n\n')
-      let reply: Message
-      let failed = false
-
-      try {
-        const task = await api.start({
-          slot: participant.slot,
-          agent_id: participant.id,
-          task: text,
-          workspace,
-          context,
-          access: 'read_only'
-        })
-        const done = await finish(api, participant.slot, task)
-
-        reply = { author: `${participant.slot} · ${participant.id}`, text: done.result_text?.trim() || done.error || 'No response.' }
-      } catch (reason) {
-        failed = true
-        reply = { author: `${participant.slot} · ${participant.id}`, text: `Could not answer: ${taskError(reason)}` }
-      }
-
-      roomHistory = [...roomHistory, reply]
-      // A failed turn is not a message the room received, so it must not inflate
-      // the Forum's gazette count.
-      if (!failed) {recordEveryoneMessage()}
-      setMessages(roomHistory)
-    }
-    setBusy(false)
+    await Promise.all(asks)
   }
 
+  const status = roster.error
+    ? roster.error
+    : !roster.agents.length
+      ? 'Finding agents…'
+      : pending
+        ? `Waiting for ${pending} ${pending === 1 ? 'reply' : 'replies'}…`
+        : recipientCount
+          ? `To ${[plan.imperator ? 'the Imperator' : '', ...plan.agents].filter(Boolean).join(', ')}`
+          : 'Pick who to talk to, or @mention them.'
+
   return (
-    <section aria-label="Forum: everyone group chat" className="spqr-everyone-chat">
+    <section aria-label="Forum: group chat" className="spqr-everyone-chat">
       <header>
         <strong>Forum</strong>
-        <span>{participants.length ? `${participants.length} participants` : error || roster.error || 'Finding participants…'}</span>
+        <span role="status">{status}</span>
       </header>
-      <div aria-live="polite" className="spqr-everyone-log">
-        {!messages.length && <p>Everyone enabled in SPQR Bridge will answer here.</p>}
-        {messages.map((message, index) => <article key={`${message.author}:${index}`}><b>{message.author}</b><span>{message.text}</span></article>)}
+      <div aria-label="Recipients" className="spqr-forum-recipients" role="group">
+        <button
+          aria-pressed={selected.includes(IMPERATOR)}
+          disabled={!imperatorReady}
+          onClick={() => toggle(IMPERATOR)}
+          title={imperatorReady ? 'The Imperator answers through the Workflow (its grapevines work first).' : 'Put an available agent in the Workflow Legatus position first.'}
+          type="button"
+        >Imperator{legatus ? ` · ${legatus.agentId}` : ''}</button>
+        {available.map(id => (
+          <button aria-pressed={selected.includes(id)} key={id} onClick={() => toggle(id)} type="button">{id}</button>
+        ))}
+        {messages.length > 0 && (
+          <button className="spqr-forum-clear" disabled={pending > 0} onClick={() => updateForumTranscript(() => [])} type="button">Clear</button>
+        )}
       </div>
+      <div aria-live="polite" className="spqr-everyone-log">
+        {!messages.length && <p>Talk to the Imperator or to the agents you pick. @mention an agent to ask just them.</p>}
+        {messages.map(message => (
+          <article data-kind={message.kind} data-state={message.state} key={message.id}>
+            <b>{message.author}</b>
+            <span>{message.text}</span>
+          </article>
+        ))}
+      </div>
+      {notice && <p className="spqr-forum-notice" role="alert">{notice}</p>}
       <form onSubmit={event => {event.preventDefault(); void send()}}>
-        <label className="sr-only" htmlFor="spqr-everyone-input">Message everyone</label>
-        <textarea id="spqr-everyone-input" onChange={event => $everyoneChatDraft.set(event.target.value)} placeholder="Message everyone…" rows={2} value={draft} />
-        <button disabled={!draft.trim() || !participants.length || busy} type="submit">{busy ? 'Waiting…' : 'Send'}</button>
+        <label className="sr-only" htmlFor="spqr-everyone-input">Message the Forum</label>
+        <textarea
+          id="spqr-everyone-input"
+          onChange={event => $everyoneChatDraft.set(event.target.value)}
+          onKeyDown={event => {
+            if (event.key === 'Enter' && !event.shiftKey) {
+              event.preventDefault()
+              void send()
+            }
+          }}
+          placeholder="Message the Forum…"
+          rows={2}
+          value={draft}
+        />
+        <button disabled={!draft.trim() || !recipientCount || !workspace || !api} type="submit">Send</button>
       </form>
     </section>
   )

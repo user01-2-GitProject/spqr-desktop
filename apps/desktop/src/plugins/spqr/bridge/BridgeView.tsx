@@ -5,12 +5,13 @@ import { useStore } from '@nanostores/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { EMPERORS, loadEmperor, personaFor, saveEmperor, type EmperorOption } from './emperors'
-import { buildEmperorTaskContext } from './emperor-prompt'
 import { useBridgeText } from './i18n'
 import { addWorkflowPosition, assignWorkflowOccupant, createWorkflowVineId, rememberWorkflowTaskLayout, moveWorkflowPosition, removeWorkflowPosition, replaceWorkflowVine, tidyWorkflowPositions, unplugWorkflowVine } from '../workflow/layout'
 import { $workflowLayout, updateWorkflowLayout } from '../workflow/store'
-import { $workflowDelegations, delegationTree, runDelegation, type Delegation } from '../workflow/delegation'
-import { ACTION_ROOMS, JUDGMENT_ROOM, WORK_ROOM } from '../game/duty'
+import { $workflowDelegations, delegationTree, type Delegation } from '../workflow/delegation'
+import { delegateThroughBridge } from '../workflow/runtime'
+import { DelegationPanel } from '../workflow/DelegationPanel'
+import { ACTION_ROOMS } from '../game/duty'
 import { $everyoneChatDraft } from '../chat/everyone-draft'
 import { raiseSpqrWindow } from '@/components/pane-shell/tree/spqr-floating-state'
 import { $bridgeBotCreateRequested, loadBridgeBots, removeBridgeBot, saveBridgeBots, upsertBridgeBot, type BridgeBot } from './bots'
@@ -157,44 +158,19 @@ export function BridgeView({ api = window.spqrDesktop?.bridge }: { api?: BridgeA
 
   const accessFor = (botId?: string) => write ? 'write' as const : bots.find(item => item.id === botId)?.defaultAccess ?? 'read_only'
 
-  /** One task, along the chosen position's grapevines (see workflow/delegation.ts). */
-  const delegate = async (rootId: string) => {
-    const jobsByTask = new Map<string, StoredJob>()
-    const run = runDelegation(layout, rootId, task.trim(), {
-      emperorContext: buildEmperorTaskContext(emperor),
-      extraFor: node => (node.occupant.botId ? bots.find(item => item.id === node.occupant.botId)?.notes : undefined) || undefined,
-      start: async ({ occupant, task: text, context, combines }) => {
-        const started = await startSpqrTask(api!, {
-          agent_id: occupant.agentId,
-          task: text,
-          workspace: workspace.trim(),
-          grant_id: grant.trim() || undefined,
-          access: accessFor(occupant.botId),
-          context
-        }, combines ? JUDGMENT_ROOM : actionRoom ?? WORK_ROOM)
-        jobsByTask.set(started.view.task_id, started.job)
-        rememberWorkflowTaskLayout(started.view.task_id, layout)
-        setOpen(started)
-
-        return { taskId: started.view.task_id }
-      },
-      wait: async taskId => {
-        const job = jobsByTask.get(taskId)!
-        let view: BridgeTask = await api!.get({ slot: job.slot, task_id: taskId, wait_seconds: 5 })
-
-        while (!view.terminal) {view = await api!.get({ slot: job.slot, task_id: taskId, wait_seconds: 5 })}
-
-        await loadSpqrTask(api!, job).catch(() => undefined)
-
-        return view.state === 'succeeded'
-          ? { ok: true, text: view.result_text?.trim() || '(no answer)' }
-          : { ok: false, text: view.error || view.stderr_tail?.trim() || `Task ${view.state}.` }
-      },
-      onUpdate: (next: Delegation) => setDelegationId(next.id)
-    })
-
-    return run
-  }
+  /** One task, along the chosen position's grapevines (see workflow/runtime.ts). */
+  const delegate = (rootId: string) => delegateThroughBridge(rootId, task, {
+    api: api!,
+    layout,
+    workspace,
+    emperor,
+    bots,
+    grantId: grant,
+    accessFor,
+    workRoom: actionRoom,
+    onStarted: setOpen,
+    onUpdate: (next: Delegation) => setDelegationId(next.id)
+  })
 
   const start = async () => {
     const recipients = targetIds.flatMap(id => {
@@ -277,14 +253,14 @@ export function BridgeView({ api = window.spqrDesktop?.bridge }: { api?: BridgeA
       case 'dispatch-legion':
         setBatchTargets(delegatedTargets)
         setActive(delegatedTargets[0] ?? null)
-        setTask('In the Colosseum Hypogeum (the service tunnels below the arena), divide this work among the selected vined agents. Give each a bounded part and report their results together.')
+        setTask('In the Colosseum Hypogeum (the service tunnels below the arena), work on this task on your own and report your own result. The other vined agents get the same task separately; you do not need to coordinate with them.')
         break
       case 'rest-in-gardens':
         setHighlightJobs(true)
         jobsRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
         break
       case 'group-address':
-        $everyoneChatDraft.set('Address every enabled SPQR Bridge agent: ')
+        $everyoneChatDraft.set('Address the Forum: ')
         reveal('everyone')
         break
       case null:
@@ -606,22 +582,3 @@ function helperLabels(node: { children: { label: string; occupant: { agentId: st
   return node.children.flatMap(child => [`${child.label} (${child.occupant.agentId})`, ...helperLabels(child as typeof node)])
 }
 
-/** A task's journey along the grapevines: each step, then the final answer. */
-function DelegationPanel({ delegation }: { delegation: Delegation }) {
-  return (
-    <section aria-label="Delegation" className="bridge-panel bridge-delegation" data-state={delegation.state}>
-      <h2>Delegation · {delegation.state}</h2>
-      <ol>
-        {delegation.steps.map(step => (
-          <li key={step.positionId}>
-            <span className={`bridge-state s-${step.state}`}>{step.state}</span>{' '}
-            {step.label} · {step.agentId}{step.combines ? ' · combines the reports' : ''}
-            {step.error && <p className="bridge-error">{step.error}</p>}
-          </li>
-        ))}
-      </ol>
-      {delegation.result && <pre aria-label="Delegation result" className="bridge-result">{delegation.result}</pre>}
-      {delegation.error && <p className="bridge-error">{delegation.error}</p>}
-    </section>
-  )
-}

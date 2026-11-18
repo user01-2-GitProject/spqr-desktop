@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { BridgeApi } from '../bridge/types'
 import { WORKFLOW_LAYOUT_KEY } from './layout'
 import { WorkflowPane } from './WorkflowPane'
-import { assignWorkflowOccupant, createWorkflowLayout, plugWorkflowVine } from './layout'
+import { assignWorkflowOccupant, createWorkflowLayout, createWorkflowVineId, plugWorkflowVine } from './layout'
 import { $workflowLayout, updateWorkflowLayout } from './store'
 import { saveBridgeBots } from '../bridge/bots'
 
@@ -96,4 +96,27 @@ test('adds and removes Adiutor positions without changing structural identifiers
   fireEvent.click(screen.getByRole('button', { name: 'Remove Adiutor II' }))
   expect($workflowLayout.get().positions['position-2']).toBeUndefined()
   expect($workflowLayout.get().positionOrder).not.toContain('position-2')
+})
+
+test('gives the Legatus a task that travels its grapevines and shows the answer', async () => {
+  const bridge = api()
+  vi.mocked(bridge.status).mockResolvedValue({ configDir: '', repo: '/repo', defaultWorkspace: '/work', daemonRunning: true, scriptFound: true, slots: ['caesar'] })
+  vi.mocked(bridge.start).mockImplementation(async input => ({ task_id: `t-${input.agent_id}`, agent_id: input.agent_id, state: 'queued', terminal: false }))
+  vi.mocked(bridge.get).mockImplementation(async ({ task_id }) => ({ task_id, agent_id: task_id.slice(2), state: 'succeeded', terminal: true, result_text: task_id === 't-codex' ? 'final plan' : 'notes' }))
+  vi.mocked(bridge.jobs).mockResolvedValue([])
+  updateWorkflowLayout(current => {
+    let next = assignWorkflowOccupant(current, 'delegator', { slot: 'caesar', agentId: 'codex' })
+    const helper = next.positionOrder.find(id => id !== 'delegator')!
+    next = assignWorkflowOccupant(next, helper, { slot: 'caesar', agentId: 'claude' })
+    return plugWorkflowVine(next, createWorkflowVineId(), 'delegator', helper)
+  })
+
+  render(<WorkflowPane api={bridge} />)
+  expect(await screen.findByText(/Goes first to .*\(claude\); codex combines their reports\./)).toBeTruthy()
+  fireEvent.change(screen.getByRole('textbox', { name: 'Give the Legatus a task' }), { target: { value: 'Plan it' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Give task' }))
+
+  expect(await screen.findByText('final plan')).toBeTruthy()
+  expect(vi.mocked(bridge.start).mock.calls.map(([input]) => input.agent_id)).toEqual(['claude', 'codex'])
+  expect(vi.mocked(bridge.start).mock.calls[0]![0]).toMatchObject({ workspace: '/work', access: 'read_only' })
 })

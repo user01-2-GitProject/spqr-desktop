@@ -246,7 +246,7 @@ describe('bridge workflow graph', () => {
         expect(hostMocks.revealPane).toHaveBeenCalledWith(item.reveal)
         expect(hostMocks.raiseSpqrWindow).toHaveBeenCalledWith(item.reveal)
       }
-      if (item.action === 'group-address') {expect($everyoneChatDraft.get()).toContain('Address every enabled')}
+      if (item.action === 'group-address') {expect($everyoneChatDraft.get()).toContain('Address the Forum')}
       if (item.jobs) {
         expect(document.querySelector('.bridge-jobs')?.getAttribute('data-emperor-focus')).toBe('true')
         expect(document.querySelector('.bridge-jobs li[data-emperor-focus]')?.textContent).toContain('in progress')
