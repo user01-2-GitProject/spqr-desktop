@@ -98,7 +98,7 @@ function WindowMenu({ label, paneId, badge = 0 }: { label: string; paneId: strin
  *  so Show all leaves it to its own door. */
 const SHOW_ALL_PANE_IDS = [
   'workspace', 'sessions', 'spqr:command', 'spqr:forum', 'spqr:bridge',
-  'spqr:everyone', 'spqr:chats', 'spqr:feynman', 'spqr:spqr:graph', 'hermes-bots:pane'
+  'spqr:everyone', 'spqr:chats', 'spqr:feynman', 'spqr:spqr:graph', 'files', 'hermes-bots:pane'
 ] as const
 
 /** One click brings every SPQR window back and clears the remembered hides. */
@@ -155,6 +155,7 @@ const plugin: HermesPlugin = {
       { id: 'rooms-button', label: 'Rooms', paneId: 'sessions', order: 18.7 },
       { id: 'party-button', label: 'Party', paneId: 'spqr:command', order: 18.9 },
       { id: 'graph-button', label: 'Graph', paneId: 'spqr:spqr:graph', order: 20.75 },
+      { id: 'files-button', label: 'Files', paneId: 'files', order: 20.76 },
       { id: 'bots-button', label: 'Bots', paneId: 'hermes-bots:pane', order: 20.77 }
     ]) {
       ctx.register({

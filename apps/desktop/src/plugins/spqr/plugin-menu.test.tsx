@@ -85,6 +85,17 @@ describe('SPQR functional navigation', () => {
     expect(hostMocks.revealPane).toHaveBeenCalledWith('spqr:feynman')
   })
 
+  // Jimmy (2026-11-19): "files - needs a header spot" — every other window had a door.
+  it('gives the Files window its own header door', () => {
+    hostMocks.revealPane.mockClear()
+    const contribution = registerPlugin().find(item => item.id === 'files-button')
+
+    expect(contribution?.area).toBe('titleBar.left')
+    render(contribution?.render?.())
+    fireEvent.click(screen.getByRole('button', { name: 'Files' }))
+    expect(hostMocks.revealPane).toHaveBeenCalledWith('files')
+  })
+
   it('hides a shown window with one click on its door', async () => {
     const tree = await import('@/components/pane-shell/tree/store')
     const hide = vi.spyOn(tree, 'setSpqrWindowHidden')
@@ -169,6 +180,7 @@ describe('SPQR functional navigation', () => {
       'rooms-button',
       'party-button',
       'graph-button',
+      'files-button',
       'bots-button',
       'forum-button',
       'bridge-button',
