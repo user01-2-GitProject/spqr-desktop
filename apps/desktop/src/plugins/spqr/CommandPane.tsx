@@ -58,7 +58,7 @@ export function PartyPane() {
               </button>
             })}
           </div>
-          : <p className="spqr-hermes-empty">Enable an agent in SPQR Bridge to add a unit.</p>}
+          : <p className="spqr-hermes-empty">Enable an agent in Rubicon to add a unit.</p>}
         <div className="px-2 pb-2">
           <Button className="w-full" onClick={createBot} size="sm" variant="outline">Create bot</Button>
         </div>

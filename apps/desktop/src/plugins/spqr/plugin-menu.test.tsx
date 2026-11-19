@@ -55,11 +55,10 @@ describe('SPQR functional navigation', () => {
 
     // `spqr:graph` is the Obsidian-style graph card added 2026-11-11 (a classic
     // floating-placement pane, so it has no dock). Outside the SPQR product the
-    // Bridge window is not registered — see the product-gated test below.
-    expect(panes.map(pane => pane.id)).toEqual(['command', 'workflow', 'everyone', 'chats', 'feynman', 'spqr:graph', 'settings'])
+    // Praetorium window is not registered — see the product-gated test below.
+    expect(panes.map(pane => pane.id)).toEqual(['command', 'everyone', 'chats', 'feynman', 'spqr:graph', 'settings'])
     expect(panes.map(pane => pane.data)).toMatchObject([
       { dock: { enforce: true, pane: 'sessions', pos: 'center' } },
-      { dock: { enforce: true, pane: 'workspace', pos: 'right' } },
       { dock: { enforce: true, pane: 'workspace', pos: 'bottom' }, hideOnly: true },
       { dock: { enforce: true, pane: 'files', pos: 'right' } },
       { dock: { enforce: true, pane: 'spqr:chats', pos: 'bottom' } },
@@ -68,23 +67,11 @@ describe('SPQR functional navigation', () => {
     ])
   })
 
-  // SPQR starts with the windows the user left: registration must not undo a
-  // Workflow Close. The titlebar door below is how the user brings it back.
-  it('does not un-close Workflow on registration', () => {
-    registerPlugin()
+  it('has no separate Workflow window or door: the Praetorium replaced it', () => {
+    const ids = registerPlugin().map(item => item.id)
 
-    expect(hostMocks.undismissPane).not.toHaveBeenCalledWith('spqr:workflow')
-  })
-
-  it('provides one titlebar door that reveals [PERSON_NAME]', async () => {
-    const contribution = registerPlugin().find(item => item.id === 'workflow-button')
-
-    expect(contribution?.area).toBe('titleBar.left')
-    render(contribution?.render?.())
-    fireEvent.pointerDown(screen.getByRole('button', { name: 'Workflow' }), { button: 0, ctrlKey: false })
-    await waitFor(() => screen.getByRole('menuitem', { name: 'Show Workflow' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Show Workflow' }))
-    expect(hostMocks.revealPane).toHaveBeenCalledWith('spqr:workflow')
+    expect(ids).not.toContain('workflow')
+    expect(ids).not.toContain('workflow-button')
   })
 
   // Feynman is its own window now, so it needs its own door: the Library door
@@ -100,7 +87,7 @@ describe('SPQR functional navigation', () => {
     expect(hostMocks.revealPane).toHaveBeenCalledWith('spqr:feynman')
   })
 
-  it('registers the Bridge console as its own window, with a titlebar door, in the SPQR product only', async () => {
+  it('registers the Praetorium as its own window, with a titlebar door, in the SPQR product only', async () => {
     expect(registerPlugin().find(item => item.id === 'bridge')).toBeUndefined()
     expect(registerPlugin().find(item => item.id === 'bridge-button')?.area).toBe('titleBar.left')
 
@@ -112,13 +99,13 @@ describe('SPQR functional navigation', () => {
       const pane = contributions.find(item => item.id === 'bridge')
       const button = contributions.find(item => item.id === 'bridge-button')
 
-      expect(pane).toMatchObject({ area: 'panes', title: 'Bridge', data: { hideOnly: true, placement: 'main' } })
-      // Hidden means unmounted: a closed Bridge window must not keep polling the daemon.
+      expect(pane).toMatchObject({ area: 'panes', title: 'Praetorium', data: { hideOnly: true, placement: 'main' } })
+      // Hidden means unmounted: a closed Praetorium must not keep polling the daemon.
       expect((pane?.data as { lifecycleKeepAlive?: boolean }).lifecycleKeepAlive).toBeUndefined()
       render(button?.render?.())
-      fireEvent.pointerDown(screen.getByRole('button', { name: 'Bridge' }), { button: 0, ctrlKey: false })
-      await waitFor(() => screen.getByRole('menuitem', { name: 'Show Bridge' }))
-      fireEvent.click(screen.getByRole('menuitem', { name: 'Show Bridge' }))
+      fireEvent.pointerDown(screen.getByRole('button', { name: 'Praetorium' }), { button: 0, ctrlKey: false })
+      await waitFor(() => screen.getByRole('menuitem', { name: 'Show Praetorium' }))
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Show Praetorium' }))
       expect(hostMocks.revealPane).toHaveBeenCalledWith('spqr:bridge')
     } finally {
       window.spqrDesktop = spqrDesktop
@@ -143,7 +130,7 @@ describe('SPQR functional navigation', () => {
   it('gives every SPQR window its own header door, so a hidden window is never lost', () => {
     const ids = registerPlugin().map(item => item.id)
 
-    for (const id of ['home-button', 'rooms-button', 'party-button', 'forum-button', 'bridge-button', 'workflow-button', 'chat-button', 'library-button', 'feynman-button', 'graph-button', 'bots-button', 'settings-button']) {
+    for (const id of ['home-button', 'rooms-button', 'party-button', 'forum-button', 'bridge-button', 'chat-button', 'library-button', 'feynman-button', 'graph-button', 'bots-button', 'settings-button']) {
       expect(ids).toContain(id)
     }
   })
@@ -173,7 +160,6 @@ describe('SPQR functional navigation', () => {
       'bots-button',
       'forum-button',
       'bridge-button',
-      'workflow-button',
       'chat-button',
       'library-button',
       'feynman-button',

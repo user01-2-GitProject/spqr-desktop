@@ -202,7 +202,7 @@ export function RoomTaskPanel({ api = window.spqrDesktop?.bridge }: { api?: Brid
           <strong>{roomName}</strong>
         </div>
         <span aria-live="polite" className="spqr-room-task-state">
-          {!api ? 'Bridge unavailable' : !status ? 'Checking bridge…' : !ready ? 'Bridge offline' : selectedJob ? view?.state ?? selectedJob.state : 'Ready'}
+          {!api ? 'Rubicon unavailable' : !status ? 'Checking Rubicon…' : !ready ? 'Rubicon offline' : selectedJob ? view?.state ?? selectedJob.state : 'Ready'}
         </span>
       </header>
       <div className="spqr-room-task-controls">
@@ -252,7 +252,7 @@ export function RoomTaskPanel({ api = window.spqrDesktop?.bridge }: { api?: Brid
             spellCheck={false}
             value={workspace}
           />
-          <small>The Bridge only accepts existing directories inside its configured allowed roots.</small>
+          <small>Rubicon only accepts existing directories inside its configured allowed roots.</small>
         </label>
         <label className="spqr-room-task-prompt">
           <span>Task for this room</span>

@@ -253,7 +253,7 @@ export class SetupService {
         repo,
         suggestedRepo,
         repoState: !repo ? 'action' : repoValid ? 'ok' : 'error',
-        repoMessage: repo && !repoValid ? 'This folder has no scripts/spqr-v2 and src/spqr_bridge; it is not the SPQR Bridge.' : undefined,
+        repoMessage: repo && !repoValid ? 'This folder has no scripts/spqr-v2 and src/spqr_bridge; it is not the Rubicon folder.' : undefined,
         venv: !repoValid ? 'unknown' : existsSync(path.join(repo as string, '.venv', 'bin', 'python')) ? 'ok' : 'action',
         config: !repoValid ? 'unknown' : existsSync(configPath as string) ? 'ok' : 'action',
         registry: existsSync(path.join(this.configDir, 'registry.toml')) ? 'ok' : 'action',
@@ -296,7 +296,7 @@ export class SetupService {
     }
 
     if (!(await isBridgeRepo(repo))) {
-      return this.fail('That folder is not the SPQR Bridge: it needs scripts/spqr-v2 and src/spqr_bridge.')
+      return this.fail('That folder is not the Rubicon folder: it needs scripts/spqr-v2 and src/spqr_bridge.')
     }
 
     writeSetupSettings(this.deps.userData, { bridgeRepo: repo })
@@ -308,7 +308,7 @@ export class SetupService {
   async installBridge(): Promise<ActionResult> {
     const repo = await this.validRepo()
 
-    if (!repo) {return this.fail('Choose the SPQR Bridge folder first.')}
+    if (!repo) {return this.fail('Choose the Rubicon folder first.')}
 
     const uv = await this.deps.which('uv')
 
@@ -318,13 +318,13 @@ export class SetupService {
 
     const result = await this.deps.run(uv, ['sync'], { cwd: repo, timeoutMs: 10 * 60_000 })
 
-    return result.code === 0 ? this.done() : this.fail('Installing the Bridge failed.', `${result.stdout}\n${result.stderr}`)
+    return result.code === 0 ? this.done() : this.fail('Installing Rubicon failed.', `${result.stdout}\n${result.stderr}`)
   }
 
   async createBridgeConfig(): Promise<ActionResult> {
     const repo = await this.validRepo()
 
-    if (!repo) {return this.fail('Choose the SPQR Bridge folder first.')}
+    if (!repo) {return this.fail('Choose the Rubicon folder first.')}
 
     const spqrRoot = path.dirname(repo)
     const configPath = this.bridgeConfigPath(repo)
@@ -351,7 +351,7 @@ export class SetupService {
         )
       }
     } catch (error) {
-      return this.fail('Creating the Bridge configuration failed.', String((error as Error)?.message ?? error))
+      return this.fail('Creating the Rubicon configuration failed.', String((error as Error)?.message ?? error))
     }
 
     return this.done()
@@ -382,13 +382,13 @@ export class SetupService {
   async installService(): Promise<ActionResult> {
     const repo = await this.validRepo()
 
-    if (!repo) {return this.fail('Choose the SPQR Bridge folder first.')}
+    if (!repo) {return this.fail('Choose the Rubicon folder first.')}
 
     const python = path.join(repo, '.venv', 'bin', 'python')
 
-    if (!existsSync(python)) {return this.fail('Install the Bridge first.')}
+    if (!existsSync(python)) {return this.fail('Install Rubicon first.')}
 
-    if (!existsSync(this.bridgeConfigPath(repo))) {return this.fail('Create the Bridge configuration first.')}
+    if (!existsSync(this.bridgeConfigPath(repo))) {return this.fail('Create the Rubicon configuration first.')}
 
     const current = await this.serviceState()
 
@@ -420,18 +420,18 @@ export class SetupService {
         await mkdir(path.dirname(this.unitPath), { recursive: true })
         await writeFile(this.unitPath, unit, { flag: 'wx', mode: 0o644 })
       } catch (error) {
-        return this.fail('Writing the Bridge service failed.', String((error as Error)?.message ?? error))
+        return this.fail('Writing the Rubicon service failed.', String((error as Error)?.message ?? error))
       }
 
       const reload = await this.deps.run('systemctl', ['--user', 'daemon-reload'], { timeoutMs: 15_000 })
 
-      if (reload.code !== 0) {return this.fail('systemd could not load the Bridge service.', reload.stderr)}
+      if (reload.code !== 0) {return this.fail('systemd could not load the Rubicon service.', reload.stderr)}
     }
 
     const enable = await this.deps.run('systemctl', ['--user', 'enable', '--now', SERVICE_UNIT], { timeoutMs: 30_000 })
 
     if (enable.code !== 0) {
-      return this.fail('The Bridge service did not start.', await this.journalTail(enable.stderr))
+      return this.fail('The Rubicon service did not start.', await this.journalTail(enable.stderr))
     }
 
     return this.done()
@@ -441,7 +441,7 @@ export class SetupService {
     const started = await this.deps.run('systemctl', ['--user', 'start', SERVICE_UNIT], { timeoutMs: 30_000 })
 
     if (started.code !== 0) {
-      return this.fail('The Bridge service did not start.', await this.journalTail(started.stderr))
+      return this.fail('The Rubicon service did not start.', await this.journalTail(started.stderr))
     }
 
     return this.done()
@@ -470,20 +470,20 @@ export class SetupService {
 
     const repo = await this.validRepo()
 
-    if (!repo) {return this.fail('Choose the SPQR Bridge folder first.')}
+    if (!repo) {return this.fail('Choose the Rubicon folder first.')}
 
     const python = path.join(repo, '.venv', 'bin', 'python')
     const registry = path.join(this.configDir, 'registry.toml')
     const configPath = this.bridgeConfigPath(repo)
 
-    if (!existsSync(python)) {return this.fail('Install the Bridge first.')}
+    if (!existsSync(python)) {return this.fail('Install Rubicon first.')}
 
-    if (!existsSync(registry) || !existsSync(configPath)) {return this.fail('Create the Bridge configuration first.')}
+    if (!existsSync(registry) || !existsSync(configPath)) {return this.fail('Create the Rubicon configuration first.')}
 
     const known = new Set(parseBridgeAgents(await readFile(configPath, 'utf8')).map(agent => agent.id))
     const unknown = (agents as string[]).filter(agent => !known.has(agent))
 
-    if (unknown.length) {return this.fail(`Not defined in the Bridge configuration: ${unknown.join(', ')}.`)}
+    if (unknown.length) {return this.fail(`Not defined in the Rubicon configuration: ${unknown.join(', ')}.`)}
 
     const registryText = await readFile(registry, 'utf8')
 
@@ -514,7 +514,7 @@ export class SetupService {
       // Only the token file this action just created is removed; nothing else.
       await rm(path.join(this.configDir, `${name}.token`), { force: true }).catch(() => undefined)
 
-      return this.fail('Adding the connection to the Bridge registry failed.', String((error as Error)?.message ?? error))
+      return this.fail('Adding the connection to the Rubicon registry failed.', String((error as Error)?.message ?? error))
     }
 
     return this.done()

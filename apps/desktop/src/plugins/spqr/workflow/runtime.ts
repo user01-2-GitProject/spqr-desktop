@@ -24,7 +24,7 @@ export const MAX_CONTEXT_CHARS = 19_000
 /** Keep the start (role, persona) and the end (closing rules), cut the middle. */
 export function clipContext(context: string, max = MAX_CONTEXT_CHARS): string {
   if (context.length <= max) {return context}
-  const marker = '\n\n[… context cut to fit the Bridge limit …]\n\n'
+  const marker = '\n\n[… context cut to fit the Rubicon limit …]\n\n'
   const keep = max - marker.length
   const head = Math.ceil(keep / 2)
 
@@ -33,7 +33,7 @@ export function clipContext(context: string, max = MAX_CONTEXT_CHARS): string {
 
 export class TaskStillRunning extends Error {
   constructor(readonly taskId: string) {
-    super(`Still running after ${Math.round(TASK_WAIT_LIMIT_MS / 60_000)} minutes; follow it in the Bridge jobs.`)
+    super(`Still running after ${Math.round(TASK_WAIT_LIMIT_MS / 60_000)} minutes; follow it in the Praetorium jobs.`)
   }
 }
 

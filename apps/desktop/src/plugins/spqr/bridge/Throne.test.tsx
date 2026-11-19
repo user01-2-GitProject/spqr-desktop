@@ -7,7 +7,7 @@ import { Throne } from './Throne'
 import type { BridgeAgent } from './types'
 
 const agent: BridgeAgent = { id: 'worker', adapter: 'command', enabled: true, access_modes: ['read_only'], write_possible_with_grant: false, description: '', limitations: [] }
-const text = { model: 'Model', emperor: 'Emperor', giveTask: 'Give task', ready: 'Ready', idle: 'Idle', dragHint: 'Drag a vine' }
+const text = { emperor: 'Emperor', ready: 'Ready', idle: 'Idle', dragHint: 'Drag a vine' }
 
 function setup() {
   let layout = createWorkflowLayout(4)
@@ -18,7 +18,9 @@ function setup() {
   layout = plugWorkflowVine(layout, 'a', 'delegator', 'position-2')
   layout = plugWorkflowVine(layout, 'b', 'delegator', 'position-3')
   const props = { agents: [{ ...agent, slot: 'caesar' }], layout, emperor: EMPERORS[0], crowned: true, active: null,
-    onEmperor: vi.fn(), onAddVine: vi.fn(), onMoveVine: vi.fn(), onCutVine: vi.fn(), onMovePosition: vi.fn(), onTidy: vi.fn(), onGiveTask: vi.fn(), text }
+    onEmperor: vi.fn(), onAddVine: vi.fn(), onMoveVine: vi.fn(), onCutVine: vi.fn(), onMovePosition: vi.fn(), onTidy: vi.fn(), onSelect: vi.fn(), onAssign: vi.fn(), onRemove: vi.fn(),
+    occupantChoices: () => [{ value: 'agent\0caesar\0worker', label: 'worker' }],
+    occupantValue: (id: string) => layout.positions[id]?.occupant ? 'agent\0caesar\0worker' : '', text }
   const view = render(<Throne {...props} />)
   return { ...props, view }
 }
@@ -30,34 +32,40 @@ describe('Throne workflow graph', () => {
     const { view } = setup()
     expect(view.container.querySelectorAll('[data-throne-square]')).toHaveLength(4)
     expect(view.container.querySelectorAll('.throne-vine-hit')).toHaveLength(2)
-    expect(view.container.querySelector('[data-throne-square="delegator"] strong')?.textContent).toContain('worker')
+    expect(screen.getByRole('combobox', { name: 'Legatus agent' })).toBeTruthy()
   })
 
-  it('cuts only the clicked vine and keeps disconnected positions visible but disabled', () => {
-    const { layout, onCutVine, onGiveTask, view, ...props } = setup()
-    fireEvent.click(within(document.querySelector('[data-throne-square="position-2"]')!).getByRole('button', { name: 'Give task' }))
-    expect(onGiveTask).toHaveBeenCalledWith('position-2')
-    expect((within(document.querySelector('[data-throne-square="position-4"]')!).getByRole('button', { name: 'Give task' }) as HTMLButtonElement).disabled).toBe(true)
+  it('cuts only the clicked vine and keeps disconnected positions visible', () => {
+    const { layout, onCutVine, view, ...props } = setup()
+    expect(within(document.querySelector('[data-throne-square="position-2"]')!).getByText('Ready')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Cut the vine to Adiutor II' }))
     expect(onCutVine).not.toHaveBeenCalled()
     fireEvent.click(screen.getAllByRole('button', { name: 'Cut the vine to Adiutor II' })[1]!)
     expect(onCutVine).toHaveBeenCalledWith('a')
-    view.rerender(<Throne {...props} layout={unplugWorkflowVine(layout, 'a')} onCutVine={onCutVine} onGiveTask={onGiveTask} />)
-    expect(document.querySelector('[data-throne-square="position-2"]')).toBeTruthy()
-    expect((within(document.querySelector('[data-throne-square="position-2"]')!).getByRole('button', { name: 'Give task' }) as HTMLButtonElement).disabled).toBe(true)
+    view.rerender(<Throne {...props} layout={unplugWorkflowVine(layout, 'a')} onCutVine={onCutVine} />)
+    expect(within(document.querySelector('[data-throne-square="position-2"]')!).getByText('not connected')).toBeTruthy()
   })
 
-  it('the Imperator takes a task too, and a chain of vines keeps positions connected', () => {
-    const { layout, onGiveTask, view, ...props } = setup()
-    fireEvent.click(within(document.querySelector('[data-throne-square="delegator"]')!).getByRole('button', { name: 'Give task' }))
-    expect(onGiveTask).toHaveBeenCalledWith('delegator')
-    const chained = {
-      ...layout,
-      positions: { ...layout.positions, 'position-4': { ...layout.positions['position-4']!, occupant: { slot: 'caesar', agentId: 'worker' } } },
-      vines: { ...layout.vines, chain: { id: 'chain', fromPositionId: 'position-2', toPositionId: 'position-4' } }
-    }
-    view.rerender(<Throne {...props} layout={chained} onGiveTask={onGiveTask} />)
-    expect((within(document.querySelector('[data-throne-square="position-4"]')!).getByRole('button', { name: 'Give task' }) as HTMLButtonElement).disabled).toBe(false)
+  it('each tile picks its own agent, Adiutors can be removed, and the Legatus cannot', () => {
+    const { onAssign, onRemove } = setup()
+    expect((screen.getByRole('combobox', { name: 'Legatus agent' }) as HTMLSelectElement).value).toBe('agent\0caesar\0worker')
+    fireEvent.change(screen.getByRole('combobox', { name: 'Adiutor III agent' }), { target: { value: 'agent\0caesar\0worker' } })
+    expect(onAssign).toHaveBeenCalledWith('position-3', 'agent\0caesar\0worker')
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Adiutor III' }))
+    expect(onRemove).toHaveBeenCalledWith('position-3')
+    expect(screen.queryByRole('button', { name: 'Remove Legatus' })).toBeNull()
+  })
+
+  it('a click (not a drag) on a tile chooses it for the next order; so does Enter', () => {
+    const { onSelect, onMovePosition } = setup()
+    const tile = document.querySelector('[data-throne-square="position-2"]')!
+    const stage = document.querySelector('.throne-stage')!
+    fireEvent.pointerDown(tile, { pointerId: 3, clientX: 90, clientY: 410 })
+    fireEvent.pointerUp(stage, { pointerId: 3, clientX: 91, clientY: 411 })
+    expect(onSelect).toHaveBeenCalledWith('position-2')
+    expect(onMovePosition).not.toHaveBeenCalled()
+    fireEvent.keyDown(document.querySelector('[data-throne-square="delegator"]')!, { key: 'Enter' })
+    expect(onSelect).toHaveBeenCalledWith('delegator')
   })
 
   it('can start a new vine from a square that already has an incoming vine', () => {

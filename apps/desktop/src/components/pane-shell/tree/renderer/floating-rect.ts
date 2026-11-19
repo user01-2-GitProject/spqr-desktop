@@ -310,10 +310,10 @@ export function defaultSpqrRects(ids: readonly string[], viewport: FloatingViewp
     put('spqr:feynman', right[0], splitBottom ? stackedMid : stackedTop, right[1], bottom)
   }
 
-  // The Bridge console is a working surface opened OVER the tile, not a cell
-  // of it: centred, wide enough for the Imperator card and its row of agents.
+  // The Praetorium is a working surface opened OVER the tile, not a cell of
+  // it: centred, wide enough for the chart beside the Orders column.
   if (ids.includes('spqr:bridge')) {
-    const bridgeWidth = Math.min(912, Math.round(width * 0.5 / FLOATING_GRID) * FLOATING_GRID)
+    const bridgeWidth = Math.min(1232, Math.round(width * 0.66 / FLOATING_GRID) * FLOATING_GRID)
     const bridgeHeight = Math.round(height * 0.86 / FLOATING_GRID) * FLOATING_GRID
 
     rects['spqr:bridge'] = clampWindowRect({

@@ -83,7 +83,7 @@ export function registerSetupIpc(
   handle('spqr:setup:status', () => service.status())
   handle('spqr:setup:choose-folder', async (input, event) => {
     const kind = (input as { kind?: unknown })?.kind
-    const title = kind === 'library' ? 'Choose the Library of Alexandria folder' : 'Choose the SPQR Bridge folder'
+    const title = kind === 'library' ? 'Choose the Library of Alexandria folder' : 'Choose the Rubicon folder'
     const window = options.windowFor(event)
     const dialogOptions = { title, properties: ['openDirectory' as const] }
     const result = window ? await options.dialog.showOpenDialog(window, dialogOptions) : await options.dialog.showOpenDialog(dialogOptions)

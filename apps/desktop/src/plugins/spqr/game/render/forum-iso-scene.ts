@@ -280,7 +280,7 @@ export function buildForumIsoScene(
         spriteHeight: item?.sprite.height ?? 0,
         spriteAnchorX: item?.sprite.anchorX ?? 0,
         spriteAnchorY: item?.sprite.anchorY ?? 0,
-        title: reading?.title ?? (spriteState === 'unknown' ? 'Bridge signal unavailable; item state unknown.' : undefined),
+        title: reading?.title ?? (spriteState === 'unknown' ? 'Rubicon signal unavailable; item state unknown.' : undefined),
         display: reading?.display ?? (prop.type === 'miliarium-aureum' && spriteState === 'unknown' ? '?' : undefined),
         depth: isoDepthKey(anchorLattice, ISO_LAYER.prop, index)
       })

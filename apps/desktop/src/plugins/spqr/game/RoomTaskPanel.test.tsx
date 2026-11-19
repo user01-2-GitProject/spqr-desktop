@@ -149,7 +149,7 @@ test('the task dock stays disabled when the bridge is offline', async () => {
   const api = fakeApi({ status: vi.fn(async () => ({ configDir: '/config', repo: '/spqr', daemonRunning: false, scriptFound: true, slots: ['caesar'] })) })
   render(<RoomTaskPanel api={api} />)
 
-  await waitFor(() => expect(screen.getByText('Bridge offline')).toBeTruthy())
+  await waitFor(() => expect(screen.getByText('Rubicon offline')).toBeTruthy())
   expect((screen.getByRole('button', { name: 'Send read-only task' }) as HTMLButtonElement).disabled).toBe(true)
 })
 

@@ -44,7 +44,7 @@ const isStrings = (value: unknown): value is string[] => Array.isArray(value) &&
 /** The pre-board chat transcript; a reply still pending when SPQR closed never arrives, so say so. */
 export function loadForumTranscript(): ForumMessage[] {
   return load(FORUM_TRANSCRIPT_KEY, [], isMessages).map(message => message.state === 'pending'
-    ? { ...message, state: 'failed' as const, text: 'No reply: SPQR closed before it came back. The task may still be in the Bridge jobs.' }
+    ? { ...message, state: 'failed' as const, text: 'No reply: SPQR closed before it came back. The task may still be in the Praetorium jobs.' }
     : message)
 }
 

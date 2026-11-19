@@ -92,7 +92,7 @@ function settleUnresumable(board: ForumBoard): ForumBoard {
     topics: board.topics.map(t => ({
       ...t,
       posts: t.posts.map(p => p.state === 'pending' && !p.taskId
-        ? { ...p, state: 'failed' as const, text: 'No reply: SPQR closed before it came back. The task may still be in the Bridge jobs.' }
+        ? { ...p, state: 'failed' as const, text: 'No reply: SPQR closed before it came back. The task may still be in the Praetorium jobs.' }
         : p)
     }))
   }

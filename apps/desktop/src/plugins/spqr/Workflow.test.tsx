@@ -17,8 +17,8 @@ import { WorkflowMini } from './Workflow'
 
 beforeEach(() => revealPane.mockClear())
 
-test('the compact Workflow control reveals the companion column', () => {
+test('the compact workflow map opens the Praetorium', () => {
   render(<WorkflowMini taskId={null} />)
   fireEvent.click(screen.getByRole('button', { name: /Current workflow/ }))
-  expect(revealPane).toHaveBeenCalledWith('spqr:workflow')
+  expect(revealPane).toHaveBeenCalledWith('spqr:bridge')
 })

@@ -14,7 +14,7 @@ function useArrangement(taskId: null | string): WorkflowLayout | null {
   return taskId ? (loadWorkflowTaskLayouts()[taskId] ?? null) : current
 }
 
-/** Compact read-only rendering of the same positions and grapevines used by the workflow column. */
+/** Compact read-only rendering of the chain of command edited in the Praetorium. */
 export function WorkflowMini({ label, taskId }: { label?: string; taskId: null | string }) {
   const layout = useArrangement(taskId)
   const positions = layout?.positionOrder.map(id => layout.positions[id]!).filter(position => position.occupant) ?? []
@@ -22,7 +22,7 @@ export function WorkflowMini({ label, taskId }: { label?: string; taskId: null |
   const points = new Map(positions.map((position, index) => [position.id, { x: step * index + step / 2, y: index === 0 ? 28 : 102 }]))
 
   return (
-    <button className="spqr-wf" data-slot="spqr_workflow" onClick={() => host.revealPane('spqr:workflow')} title="Open the workflow" type="button">
+    <button className="spqr-wf" data-slot="spqr_workflow" onClick={() => host.revealPane('spqr:bridge')} aria-label={`${label ?? 'Current workflow'}: open the Praetorium`} type="button">
       <span className="spqr-wf-caption">{label ?? 'Current workflow'}</span>
       {positions.length ? (
         <svg aria-label="Workflow arrangement" role="img" viewBox={`0 0 ${W} ${H}`}>
