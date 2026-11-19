@@ -78,12 +78,12 @@ export function readActivity(input: ActivityInput): ActivityReading {
 
   if (!bridgeOnline) {
     return reading('clausus', 'Gates shut', 'portae clausae', null, false,
-      'Bridge daemon is not running, so no duty can be carried.')
+      'Rubicon is not running, so no duty can be carried.')
   }
 
   if (!available) {
     return reading('absens', 'Not enlisted', 'reiectus', null, false,
-      'Agent is absent from the Bridge roster; saved progress is kept but hidden.')
+      'Agent is absent from the Rubicon roster; saved progress is kept but hidden.')
   }
 
   if (taskState === null) {
@@ -128,11 +128,11 @@ export function readActivity(input: ActivityInput): ActivityReading {
 
   if (taskState === 'interrupted') {
     return reading('solitarius', 'Interrupted', 'solitarius', null, false,
-      'The Bridge restarted mid-duty; the agent is left without one and its route is cleared.')
+      'Rubicon restarted mid-duty; the agent is left without one and its route is cleared.')
   }
 
   return reading('incognitus', 'Unknown state', 'incognitus', null, false,
-    `Bridge reported an unrecognised task state: ${taskState}. Showing it as unknown rather than guessing.`)
+    `Rubicon reported an unrecognised task state: ${taskState}. Showing it as unknown rather than guessing.`)
 }
 
 /** Every placed fixture, grouped by the room zone that contains it. */

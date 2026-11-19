@@ -153,7 +153,7 @@ export function FeynmanTerminal() {
     // Start a shell and run Feynman only after the user asks.
     const startSession = (autoLaunchFeynman: boolean) => {
       if (!terminalApi) {
-        term.write('\r\n\x1b[2mThe Feynman terminal requires the desktop app.\x1b[0m\r\n')
+        term.write('\r\n\x1b[2mThe Varro terminal requires the desktop app.\x1b[0m\r\n')
 
         return
       }
@@ -210,7 +210,7 @@ export function FeynmanTerminal() {
             starting = false
             pendingLaunch = false
             void terminalApi.dispose(session.id)
-            term.write('\r\n\x1b[31mFeynman terminal could not attach to its shell. Press ▶ feynman to retry.\x1b[0m\r\n')
+            term.write('\r\n\x1b[31mVarro terminal could not attach to its shell. Press ▶ feynman to retry.\x1b[0m\r\n')
 
             return
           }
@@ -244,7 +244,7 @@ export function FeynmanTerminal() {
 
           if (!disposed) {
             const message = error instanceof Error ? error.message : String(error)
-            term.write(`\r\n\x1b[31mFeynman terminal failed to start: ${message}\x1b[0m\r\n`)
+            term.write(`\r\n\x1b[31mVarro terminal failed to start: ${message}\x1b[0m\r\n`)
           }
         })
     }

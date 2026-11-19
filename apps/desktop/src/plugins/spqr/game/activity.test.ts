@@ -11,7 +11,7 @@ test('shuts the gates for everyone when the bridge is down', () => {
 
   expect(reading.posture).toBe('clausus')
   expect(reading.atFixture).toBe(false)
-  expect(reading.reason).toContain('Bridge')
+  expect(reading.reason).toContain('Rubicon')
 })
 
 test('hides an agent that is not in the roster', () => {

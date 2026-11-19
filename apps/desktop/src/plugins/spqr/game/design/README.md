@@ -18,6 +18,8 @@ The active floor set lives in `assets/colosseum-v3/` as original 24x12 isometric
 
 ## Current level: The Colosseum
 
+The recovered [Feynman Colosseum research artifact](FEYNMAN-COLOSSEUM-RESEARCH.md) is the source brief for the next room and asset plan. It preserves the original question, search evidence, cutaway-oval design, operational loop, and historical boundaries.
+
 [`colosseum-level-v3.json`](colosseum-level-v3.json) supersedes the Forum palace layout. Its stepped rectangle composition reads as an amphitheatre: the central Harena is ringed by the Pulvinar, Podium, Armamentarium, Hypogeum, and west/east Ambulacra, with major-axis gates and north/south vomitoria. Stable room IDs preserve Bridge and policy contracts while visible names, roles, geometry, materials, and fixtures express the new building.
 
 The v1 and v2 Forum files remain as historical geometry prototypes and are not loaded.

@@ -164,6 +164,52 @@ describe('memory graph interactions', () => {
     expect(stageTransform()).toContain('scale(2.5)')
   })
 
+  // Jimmy (2026-11-19): "graph doesnt work" — a 528-note library drew every
+  // note on one ring with overlapping labels.
+  it('keeps a large library readable on screen: spaced notes, real-size labels revealed by zoom', () => {
+    const many: MemoryNote[] = Array.from({ length: 300 }, (_, index) => ({
+      id: `n${index}`,
+      title: `Note ${index}`,
+      content: index > 0 ? `[[Note ${index % 7}]]` : '',
+      updatedAt: '',
+      revision: '1'
+    }))
+    render(<MemoryGraph copy={copy} notes={many} onSelect={vi.fn()} selectedId={null} />)
+    const scale = () => Number(stageTransform()!.match(/scale\(([\d.]+)\)/)![1])
+    const nodes = () => [...screen.getByLabelText(copy.canvasLabel).querySelectorAll<SVGGElement>('g[role="button"]')]
+    const points = nodes().map(node => node.getAttribute('transform')!.match(/translate\(([-\d.]+) ([-\d.]+)\)/)!.slice(1).map(Number))
+
+    expect(points).toHaveLength(300)
+    let closest = Infinity
+    for (let a = 0; a < points.length; a++) for (let b = a + 1; b < points.length; b++) {
+      closest = Math.min(closest, Math.hypot(points[a]![0]! - points[b]![0]!, points[a]![1]! - points[b]![1]!))
+    }
+    // Measured on screen, after the fit transform, not in layout units.
+    expect(closest * scale()).toBeGreaterThan(9)
+    const labels = () => nodes().flatMap(node => [...node.querySelectorAll('text')])
+    const screenSize = (text: SVGTextElement) => Number(text.getAttribute('font-size')) * scale()
+
+    // Zooming in reveals labels, and they render at a readable size.
+    for (let i = 0; i < 8 && labels().length === 0; i++) {fireEvent.click(screen.getByRole('button', { name: copy.zoomIn }))}
+    expect(labels().length).toBeGreaterThan(0)
+    labels().forEach(text => expect(screenSize(text)).toBeCloseTo(11, 0))
+    expect(labels().map(text => text.textContent)).toEqual(expect.arrayContaining(['Note 0', 'Note 1']))
+  })
+
+  it('labels at most a dozen neighbours of a heavily linked selection', () => {
+    const hub: MemoryNote[] = Array.from({ length: 150 }, (_, index) => ({
+      id: `h${index}`,
+      title: `Hub ${index}`,
+      content: index > 0 ? '[[Hub 0]]' : '',
+      updatedAt: '',
+      revision: '1'
+    }))
+    render(<MemoryGraph copy={copy} notes={hub} onSelect={vi.fn()} selectedId="h0" />)
+    const labelled = [...screen.getByLabelText(copy.canvasLabel).querySelectorAll('g[role="button"] text')]
+
+    expect(labelled.length).toBeLessThanOrEqual(1 + 12 + 24)
+  })
+
   it('does not enable a selection-based filter without a selected note', () => {
     render(<MemoryGraph copy={copy} notes={notes} onSelect={vi.fn()} selectedId={null} />)
     expect((screen.getByRole('checkbox', { name: copy.neighbors }) as HTMLInputElement).disabled).toBe(true)

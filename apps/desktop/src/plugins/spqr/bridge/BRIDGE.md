@@ -1,20 +1,21 @@
-# Bridge page
+# Praetorium window
 
-`/bridge` in SPQR. One page for the shared SPQR bridge (the `spqr-bridge` daemon):
+The Praetorium (pane `spqr:bridge`, route `/bridge-console`) is the one window for the chain of
+command. It replaced the separate Bridge and Workflow windows on 2026-11-18. In the UI the shared
+SPQR bridge daemon is called **Rubicon**; code, IPC channels, the `spqr-bridge` service and paths
+keep their old names.
 
-One window shows the hierarchy:
-
-- **Brain** (the bust, top): a pull-down of every slot in `~/.config/spqr` (caesar, claude-code,
-  codex, gemini, opencode, …). The Brain is who delegates.
-- **Body** (underneath): one pull-down per member, offering the agents the Brain may task (its
-  registry ceiling). Swap, add or remove members as needed; the layout is remembered per window.
-- **Give task** on a member opens the task form for Brain → that member. Read-only unless you enter a
-  grant id and tick write.
-- **Jobs**: tasks started from this page, polled until they finish. Click one for its result.
-
-The header's **Turn bridge off** control stops the shared `spqr-bridge.service` for the user. This
-interrupts active SPQR jobs. **Turn bridge on** starts that same user service again. The control is
-available only on Linux systems with systemd; the bridge status reflects the service and socket.
+- **Chart** (`Throne.tsx`): the emperor's card, the Legatus tile and Adiutor tiles. Each tile picks
+  its agent or SPQR bot from its own menu; Adiutors have a remove button. Drag from a tile's lower
+  dot to another tile to connect a grapevine; click a vine to cut it. Clicking a tile (a press that
+  does not move it) makes it the target of the next order. Toolbar: Tidy, + Adiutor, Bots.
+- **Orders**: one form. "Order goes to" lists the Legatus and every position it reaches; the order
+  travels that position's grapevines (`workflow/runtime.ts`). The emperor's suggestions prepare an
+  order; "dispatch legion" switches to separate orders for each Adiutor. Working folder, grant id and
+  write access sit under "More options".
+- **Jobs**: orders started from SPQR, polled; click one for its result (plain text, never markup).
+- **Header**: Rubicon status, Turn Rubicon on/off (turning off asks first), and "Speaking as" when
+  there is more than one slot.
 
 ## How it connects
 

@@ -86,6 +86,7 @@ import { startHideSweepScheduler } from './session-sweep'
 import { bumpBotOpenGeneration, getBotOpenGeneration, ID, setPluginCtx } from './shared'
 import type { GroupChat, RosterRow } from './types'
 import { loadBotSections } from './user-sections'
+import { SpqrBotsPane } from '@/plugins/spqr/bridge/SpqrBotsPane'
 
 // ── plugin ───────────────────────────────────────────────────────────────────
 
@@ -458,9 +459,10 @@ export default {
           enforce: true
         }
       },
-      // SPQR: the Bots tab always stays; it is inactive unless Hermes (a bot-making agent) is connected.
+      // SPQR: with Hermes connected these are Hermes bots; without it the window
+      // manages SPQR's own bots, so it never sits there doing nothing.
       render: () => (
-        <HermesOnly what="Bots">
+        <HermesOnly fallback={<SpqrBotsPane />} what="Bots">
           <BotsPane />
         </HermesOnly>
       )

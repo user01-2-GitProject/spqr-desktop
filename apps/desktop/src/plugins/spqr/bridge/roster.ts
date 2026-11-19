@@ -11,6 +11,24 @@ export const SPQR_SLOT_EVENT = 'spqr:slot-change'
 
 export interface RosterAgent extends BridgeAgent { slot: string }
 
+/** The engine part of a Rubicon agent description, e.g. "OMP on Gemini Flash
+ *  (free Antigravity plan), bwrap …" → "Gemini Flash". Several agents run on
+ *  omp, so pickers need this to tell omp, omp-local, omp-fast and puq apart. */
+export function agentEngine(agent: { id: string; description?: string }): string {
+  const first = (agent.description ?? '').split(/[(,;]| — | - /)[0]!.trim()
+  const id = agent.id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const engine = first.replace(new RegExp(`^(${id}|omp|pi)\\s+on\\s+`, 'i'), '').trim()
+
+  return engine && engine.toLowerCase() !== agent.id.toLowerCase() ? engine : ''
+}
+
+/** "omp · Gemini Flash": the agent id with the engine that runs it, for pickers. */
+export function agentLabel(agent: { id: string; description?: string }): string {
+  const engine = agentEngine(agent)
+
+  return engine ? `${agent.id} · ${engine}` : agent.id
+}
+
 export interface SpqrRoster {
   agents: RosterAgent[]
   error: string

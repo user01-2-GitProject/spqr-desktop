@@ -207,7 +207,7 @@ describe('service', () => {
 
     const result = await service().startService()
 
-    expect(result).toMatchObject({ ok: false, error: 'The Bridge service did not start.' })
+    expect(result).toMatchObject({ ok: false, error: 'The Rubicon service did not start.' })
     expect((result as { log: string }).log).toContain('journal line')
   })
 })

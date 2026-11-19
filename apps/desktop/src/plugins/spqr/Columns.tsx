@@ -5,6 +5,7 @@ import { FeynmanTerminal } from './FeynmanTerminal'
 import { DEFAULT_MEMORY_GRAPH_COPY, MemoryGraph } from './memory/MemoryGraph'
 import type { MemoryNote } from './memory/types'
 import type { LibraryApi, SetupApi } from './setup-api'
+import { LIBRARY_CHANGED_EVENT, vaultName } from './library-vault'
 
 /** A reserved region of the SPQR layout whose design is still to come. */
 export function Reserved({ label, slot }: { label: string; slot: string }) {
@@ -53,7 +54,13 @@ export function MemoryMap({
 
   useEffect(() => {
     void load()
-    return () => {request.current++}
+    // The Graph window can change the vault too; both windows stay mounted.
+    const reload = () => void load()
+    window.addEventListener(LIBRARY_CHANGED_EVENT, reload)
+    return () => {
+      request.current++
+      window.removeEventListener(LIBRARY_CHANGED_EVENT, reload)
+    }
   }, [load])
 
   const chooseLibrary = async () => {
@@ -68,7 +75,7 @@ export function MemoryMap({
         setError(result.error)
         return
       }
-      await load()
+      window.dispatchEvent(new Event(LIBRARY_CHANGED_EVENT))
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason))
     }
@@ -83,13 +90,16 @@ export function MemoryMap({
 
   return (
     <div className="spqr-map">
+      <div className="spqr-vault">
+        {directory && <span className="spqr-vault-name" title={directory}>{vaultName(directory)}</span>}
+        {(directory || !loading) && (
+          <Button disabled={!setup || loading} onClick={() => void chooseLibrary()} size="sm" type="button" variant="outline">
+            {directory ? 'Change vault…' : 'Choose Library folder'}
+          </Button>
+        )}
+      </div>
       <MemoryGraph copy={copy} notes={notes} onSelect={setSelectedId} selectedId={selectedId} />
       {loading && <p role="status">Reading the Library…</p>}
-      {!loading && !directory && (
-        <Button disabled={!setup} onClick={() => void chooseLibrary()} size="sm" type="button" variant="outline">
-          Choose Library folder
-        </Button>
-      )}
       {truncated && <p className="text-sm text-(--ui-text-tertiary)">Showing the first notes returned by the Library.</p>}
       {error && <p className="bridge-error" role="alert">{error}</p>}
       {selected && (
@@ -124,7 +134,7 @@ export function FeynmanColumn() {
   return (
     <div className="spqr-feynman" data-slot="spqr_feynman">
       <section className="spqr-feynman-section">
-        <h4>Feynman</h4>
+        <h4>Varro</h4>
         <FeynmanTerminal />
       </section>
     </div>

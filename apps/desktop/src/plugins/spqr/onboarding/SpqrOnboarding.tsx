@@ -237,7 +237,7 @@ export function SpqrOnboarding() {
                       />
                     </fieldset>
                   )}
-                  {!status && !error && <p role="status">Checking the Bridge, connected agents, and Library…</p>}
+                  {!status && !error && <p role="status">Checking Rubicon, connected agents, and Library…</p>}
                   {error && (
                     <div className="mt-5 rounded-lg border border-red-900/25 bg-red-900/8 p-3 text-sm text-red-900" role="alert">
                       <strong>{error}</strong>

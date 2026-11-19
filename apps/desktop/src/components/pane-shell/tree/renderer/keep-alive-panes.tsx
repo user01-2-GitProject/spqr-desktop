@@ -208,6 +208,8 @@ export const useStablePaneHosts = () => useContext(PlacementContext) !== null
 interface KeepAlivePaneSlotProps extends Omit<Placement, 'anchor'> {
   paneId: string
   floatingZ?: number
+  /** The floating window's position ("x,y"); a change means the window moved. */
+  floatingAt?: string
 }
 
 /** The tree owns placement, never the body. Slots may freely unmount or move. */
@@ -218,7 +220,8 @@ export function KeepAlivePaneSlot({
   visible,
   overlay,
   onMouseLeave,
-  floatingZ
+  floatingZ,
+  floatingAt
 }: KeepAlivePaneSlotProps) {
   const place = useContext(PlacementContext)
   const sides = useStore($collapsedTreeSides)
@@ -241,6 +244,10 @@ export function KeepAlivePaneSlot({
 
   useResizeObserver(() => measure(), ref)
   useLayoutEffect(measure)
+  // A floating window that is dragged moves without resizing, so the observer
+  // never fires: re-measure whenever its position changes, or the kept body
+  // (the Forum board, the Library) stays where the window used to be.
+  useLayoutEffect(measure, [measure, floatingAt])
 
   useLayoutEffect(
     () => place?.(paneId, { anchor, fixedRect, groupId, headerVisible, visible: shown, overlay, onMouseLeave }),

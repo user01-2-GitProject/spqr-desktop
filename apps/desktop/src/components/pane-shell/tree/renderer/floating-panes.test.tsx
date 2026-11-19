@@ -238,11 +238,11 @@ describe('FloatingPanes (live DOM)', () => {
   })
 
   it('snaps against effective default rects and ignores windows that are not rendered', async () => {
-    disposers.push(registry.register({ area: 'panes', data: { placement: 'main' }, id: 'spqr:workflow', render: () => null, title: 'Workflow' }))
+    disposers.push(registry.register({ area: 'panes', data: { placement: 'main' }, id: 'spqr:forum', render: () => null, title: 'Colosseum' }))
     disposers.push(registry.register({ area: 'panes', data: { placement: 'right' }, id: 'files', render: () => null, title: 'Files' }))
-    mount.render(<FloatingPanes treePaneIds={['spqr:workflow', 'files']} />)
+    mount.render(<FloatingPanes treePaneIds={['spqr:forum', 'files']} />)
 
-    const workflow = document.querySelector<HTMLElement>('[data-floating-pane="spqr:workflow"]')!
+    const workflow = document.querySelector<HTMLElement>('[data-floating-pane="spqr:forum"]')!
     const start = workflow.style.left
     const header = workflow.querySelector('header')!
     pointer(header, 'pointerdown', 100, 100)

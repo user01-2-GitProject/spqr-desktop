@@ -94,10 +94,10 @@ export function readForumItemSignals(snapshot: ForumItemSignalSnapshot, memoryNo
     'vesta-hearth': {
       state: hearth,
       title: status === undefined
-        ? 'Bridge status unavailable; the arena brazier state is unknown.'
+        ? 'Rubicon status unavailable; the arena brazier state is unknown.'
         : hearth === 'lit'
-          ? 'The arena brazier is lit: the Bridge daemon and script are available.'
-          : 'The arena brazier is cold: the Bridge daemon or script is unavailable.'
+          ? 'The arena brazier is lit: Rubicon and its script are available.'
+          : 'The arena brazier is cold: Rubicon or its script is unavailable.'
     },
     album: {
       state: count === undefined ? 'unknown' : count === 0 ? 'zero' : count === 1 ? 'one' : count === 2 ? 'two' : 'many',
@@ -119,8 +119,8 @@ export function readForumItemSignals(snapshot: ForumItemSignalSnapshot, memoryNo
     },
     rostra: !roster ? { state: 'unknown', title: 'Selected emperor or Brain slot unavailable; the emperor’s seat is unknown.' } : roster.brainSlot
       ? { state: 'occupied', title: `${roster.emperorName} occupies the Pulvinar as selected emperor; Brain slot ${roster.brainSlot}.` }
-      : { state: 'empty', title: `No Bridge Brain slot is selected; the emperor’s seat stands empty (${roster.emperorName} is selected).` },
-    signa: { state: signaState, title: rosterCount === undefined ? 'Bridge agent roster unavailable; standard count is unknown.' : `${rosterCount} enabled ${rosterCount === 1 ? 'agent' : 'agents'} in the Bridge roster.` },
+      : { state: 'empty', title: `No Rubicon slot is selected; the emperor’s seat stands empty (${roster.emperorName} is selected).` },
+    signa: { state: signaState, title: rosterCount === undefined ? 'Rubicon roster unavailable; standard count is unknown.' : `${rosterCount} enabled ${rosterCount === 1 ? 'agent' : 'agents'} in Rubicon roster.` },
     'miliarium-aureum': {
       state: dispatchesToday === undefined ? 'unknown' : 'stone',
       display: dispatchesToday === undefined ? '?' : roman(dispatchesToday),

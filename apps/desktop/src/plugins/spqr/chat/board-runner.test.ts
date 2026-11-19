@@ -172,7 +172,7 @@ test('after a restart a reply whose task the Bridge forgot is marked failed', as
   ] }] }))
   await resumePendingPosts(bridge.api)
 
-  expect(posts()[0]).toMatchObject({ state: 'failed', text: 'No reply: the Bridge no longer has this task.' })
+  expect(posts()[0]).toMatchObject({ state: 'failed', text: 'No reply: Rubicon no longer has this task.' })
 })
 
 test('a pending reply without a task id loads as failed', () => {
@@ -277,6 +277,6 @@ test('an unreachable Bridge marks the waiting reply instead of leaving it silent
   await resumePendingPosts(bridge.api)
 
   expect(posts()[0]).toMatchObject({ state: 'pending', taskId: 'task-9' })
-  expect(posts()[0]!.text).toContain('The Bridge could not be reached')
+  expect(posts()[0]!.text).toContain('Rubicon could not be reached')
   expect(posts()[0]!.text).toContain('ECONNREFUSED')
 })

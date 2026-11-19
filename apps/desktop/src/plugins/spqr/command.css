@@ -39,13 +39,26 @@ p.wordmark {
   border-top: 1px solid var(--dt-border);
 }
 
+/* The party list takes the window's height and scrolls only when the party
+ * outgrows it; Create bot stays pinned to the bottom of the window. */
 .spqr-cmd-hermes {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.spqr-hermes-create {
   flex: 0 0 auto;
+  margin-top: auto;
+  border-top: 1px solid var(--dt-border);
+  padding: 0.5rem;
 }
 
 .spqr-hermes-roster {
   display: flex;
-  max-height: 12rem;
+  flex: 0 1 auto;
+  min-height: 0;
   flex-direction: column;
   gap: 0.25rem;
   overflow-y: auto;
@@ -520,4 +533,22 @@ p.wordmark {
 
 .spqr-bust-art {
   object-fit: contain;
+}
+
+/* Library window: which vault is open, and the one-click way to change it. */
+.spqr-vault {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+  font-size: 0.75rem;
+  color: var(--ui-text-tertiary);
+}
+.spqr-vault-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

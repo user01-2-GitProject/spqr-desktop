@@ -10,19 +10,13 @@ import './command.css'
 
 import { host, type HermesPlugin, ROUTES_AREA, SIDEBAR_NAV_AREA, STATUSBAR_AREAS, TITLEBAR_AREAS, Tip } from '@hermes/plugin-sdk'
 import { useStore } from '@nanostores/react'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger
-} from '@/components/ui/dropdown-menu'
 import { raiseSpqrWindow } from '@/components/pane-shell/tree/spqr-floating-state'
 import { setSpqrWindowHidden, setTreePaneHidden, showAllHiddenSpqrWindows } from '@/components/pane-shell/tree/store'
 import { SettingsView } from '@/app/settings'
 import { runtimeTranslations } from '@/i18n'
 import { isSpqrProduct } from '@/store/spqr-launch-splash'
 
-import { BridgeView } from './bridge/BridgeView'
+import { Praetorium } from './bridge/Praetorium'
 import { registerBridgeLocales } from './bridge/i18n'
 import { $forumBoard, forumUnreadCount } from './chat/board'
 import { ForumBoard } from './chat/ForumBoard'
@@ -42,7 +36,6 @@ import { ForumPane } from './ForumPane'
 import { MemoryView } from './memory/MemoryView'
 import { startRomanNumerals } from './numerals'
 import { applySpqrWording } from './wording'
-import { WorkflowPane } from './workflow/WorkflowPane'
 import {
   restoreSettingsWindowVisibility,
   SETTINGS_WINDOWS,
@@ -73,13 +66,11 @@ function ForumMenu() {
   return <WindowMenu badge={unread} label="Forum" paneId="spqr:everyone" />
 }
 
-/** A titlebar door onto one SPQR window: clicking reveals it; its dropdown
- *  menu offers hide/show for that specific window. */
+/** A titlebar door onto one SPQR window: one click shows it, the next hides it. */
 function WindowMenu({ label, paneId, badge = 0 }: { label: string; paneId: string; badge?: number }) {
   const shown = useStore(host.paneVisibility(paneId))
 
-  const toggle = (event: Event) => {
-    event.preventDefault()
+  const toggle = () => {
     if (shown) {
       // Remembered across launches, like the window's own Hide button.
       setSpqrWindowHidden(paneId, true)
@@ -91,31 +82,23 @@ function WindowMenu({ label, paneId, badge = 0 }: { label: string; paneId: strin
   }
 
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <button
-          className="rounded px-2 py-0.5 text-[0.75rem] text-(--ui-text-secondary) hover:bg-(--ui-bg-tertiary) hover:text-(--ui-text-primary) [-webkit-app-region:no-drag]"
-          type="button"
-        >
-          {badge ? `${label} · ${badge}` : label}
-        </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start">
-        <DropdownMenuItem onSelect={toggle}>
-          {shown ? `Hide ${label}` : `Show ${label}`}
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <button
+      aria-pressed={shown}
+      className="rounded px-2 py-0.5 text-[0.75rem] text-(--ui-text-secondary) hover:bg-(--ui-bg-tertiary) hover:text-(--ui-text-primary) aria-pressed:text-(--ui-text-primary) [-webkit-app-region:no-drag]"
+      onClick={toggle}
+      title={shown ? `Hide ${label}` : `Show ${label}`}
+      type="button"
+    >
+      {badge ? `${label} · ${badge}` : label}
+    </button>
   )
 }
-
-
 
 /** Every window door in the header, in order. Settings opens over the others,
  *  so Show all leaves it to its own door. */
 const SHOW_ALL_PANE_IDS = [
-  'workspace', 'sessions', 'spqr:command', 'spqr:forum', 'spqr:bridge', 'spqr:workflow',
-  'spqr:everyone', 'spqr:chats', 'spqr:feynman', 'spqr:spqr:graph', 'hermes-bots:pane'
+  'workspace', 'sessions', 'spqr:command', 'spqr:forum', 'spqr:bridge',
+  'spqr:everyone', 'spqr:chats', 'spqr:feynman', 'spqr:spqr:graph', 'files', 'hermes-bots:pane'
 ] as const
 
 /** One click brings every SPQR window back and clears the remembered hides. */
@@ -163,31 +146,16 @@ const plugin: HermesPlugin = {
       render: () => <PartyPane />
     })
 
-    // Operational view of the same work shown spatially in the Colosseum. This
-    // occupies the column vacated when Library/Feynman moved to the far edge.
-    ctx.register({
-      id: 'workflow',
-      area: 'panes',
-      title: 'Workflow',
-      data: {
-        placement: 'main',
-        width: '260px',
-        minWidth: '220px',
-        maxWidth: '320px',
-        dock: { pane: 'workspace', pos: 'right', enforce: true }
-      },
-      render: () => <WorkflowPane />
-    })
-    // No boot-time un-close: SPQR starts with the windows the user left. The
-    // titlebar Workflow button (host.revealPane) brings a closed Workflow back.
+    // No boot-time un-close: SPQR starts with the windows the user left.
 
     // Every SPQR window has its own door in the header, so a hidden window is
     // never lost: these are the ones the named buttons below do not cover.
     for (const door of [
-      { id: 'home-button', label: 'Home', paneId: 'workspace', order: 18.5 },
+      { id: 'home-button', label: 'Atrium', paneId: 'workspace', order: 18.5 },
       { id: 'rooms-button', label: 'Rooms', paneId: 'sessions', order: 18.7 },
       { id: 'party-button', label: 'Party', paneId: 'spqr:command', order: 18.9 },
       { id: 'graph-button', label: 'Graph', paneId: 'spqr:spqr:graph', order: 20.75 },
+      { id: 'files-button', label: 'Files', paneId: 'files', order: 20.76 },
       { id: 'bots-button', label: 'Bots', paneId: 'hermes-bots:pane', order: 20.77 }
     ]) {
       ctx.register({
@@ -208,13 +176,7 @@ const plugin: HermesPlugin = {
       id: 'bridge-button',
       area: TITLEBAR_AREAS.left,
       order: 20,
-      render: () => <WindowMenu label="Bridge" paneId="spqr:bridge" />
-    })
-    ctx.register({
-      id: 'workflow-button',
-      area: TITLEBAR_AREAS.left,
-      order: 20.2,
-      render: () => <WindowMenu label="Workflow" paneId="spqr:workflow" />
+      render: () => <WindowMenu label="Praetorium" paneId="spqr:bridge" />
     })
     ctx.register({
       id: 'chat-button',
@@ -232,7 +194,7 @@ const plugin: HermesPlugin = {
       id: 'feynman-button',
       area: TITLEBAR_AREAS.left,
       order: 20.7,
-      render: () => <WindowMenu label="Feynman" paneId="spqr:feynman" />
+      render: () => <WindowMenu label="Varro" paneId="spqr:feynman" />
     })
     ctx.register({
       id: 'settings-button',
@@ -247,11 +209,11 @@ const plugin: HermesPlugin = {
       render: () => <ShowAllButton />
     })
 
-    // The Bridge console (Imperator, Body, tasks and jobs) as its own window.
-    // It used to be a routed page reached from the sidebar's Workflow link,
-    // which SPQR no longer shows. SPQR product only: in a docked layout it
-    // stays the /bridge-console page it already is. It is not keep-alive, so
-    // a hidden Bridge window unmounts and stops polling the daemon.
+    // The Praetorium (chain of command, orders, jobs) as its own window. It
+    // replaced the separate Bridge and Workflow windows and keeps the old
+    // `spqr:bridge` id so saved geometry survives. SPQR product only: in a
+    // docked layout it stays the /bridge-console page. It is not keep-alive, so
+    // a hidden Praetorium unmounts and stops polling Rubicon.
     if (isSpqrProduct()) {
       ctx.register({
         id: 'forum',
@@ -268,16 +230,16 @@ const plugin: HermesPlugin = {
       ctx.register({
         id: 'bridge',
         area: 'panes',
-        title: 'Bridge',
+        title: 'Praetorium',
         data: {
           placement: 'main',
-          width: '880px',
+          width: '1120px',
           minWidth: '420px',
           minHeight: '320px',
           hideOnly: true,
-          dock: { pane: 'spqr:workflow', pos: 'center', enforce: true }
+          dock: { pane: 'workspace', pos: 'right', enforce: true }
         },
-        render: () => <BridgeView />
+        render: () => <Praetorium />
       })
 
       const copy = runtimeTranslations().settings
@@ -324,8 +286,7 @@ const plugin: HermesPlugin = {
     // The far-edge column of the home sketch, now two windows instead of one
     // stacked column: the Library of Alexandria on top, the Feynman terminal
     // (running `feynman`) below it. `chats` keeps its historical id so saved
-    // geometry and the `tend-library` action still find the Library. The
-    // workflow fills the workspace-adjacent column that this move vacated.
+    // geometry and the `tend-library` action still find the Library.
     ctx.register({
       id: 'chats',
       area: 'panes',
@@ -342,7 +303,7 @@ const plugin: HermesPlugin = {
     ctx.register({
       id: 'feynman',
       area: 'panes',
-      title: 'Feynman',
+      title: 'Varro',
       data: {
         placement: 'main',
         width: '300px',
@@ -404,7 +365,7 @@ const plugin: HermesPlugin = {
       id: 'bridge-page',
       area: ROUTES_AREA,
       data: { path: '/bridge-console' },
-      render: () => <BridgeView />
+      render: () => <Praetorium />
     })
 
     const nav = () => {
@@ -418,13 +379,13 @@ const plugin: HermesPlugin = {
         id: 'home-nav',
         area: SIDEBAR_NAV_AREA,
         order: 24,
-        data: { codicon: 'home', label: 'Home', path: '/bridge' }
+        data: { codicon: 'home', label: 'Atrium', path: '/bridge' }
       })
       ctx.register({
         id: 'bridge-nav',
         area: SIDEBAR_NAV_AREA,
         order: 27,
-        data: { codicon: 'broadcast', label: 'Workflow', path: '/bridge-console' }
+        data: { codicon: 'broadcast', label: 'Praetorium', path: '/bridge-console' }
       })
     }
 

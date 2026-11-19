@@ -21,7 +21,7 @@ export function HomeView() {
       <header className="spqr-home-toolbar">
         <div className="spqr-home-heading">
           <span className="spqr-home-kicker">SPQR</span>
-          <h1>Home</h1>
+          <h1>Atrium</h1>
         </div>
         <label className="spqr-home-viewer-select">
           <span>Second viewer</span>

@@ -14,7 +14,7 @@ import { $forumCurrentRoom, $forumSelectedDestination, $forumTaskRoom } from './
 import { loadEmperor } from '../bridge/emperors'
 import { buildEmperorTaskPrompt } from '../bridge/emperor-prompt'
 import { $workflowLayout } from '../workflow/store'
-import { useSpqrRoster } from '../bridge/roster'
+import { agentLabel, useSpqrRoster } from '../bridge/roster'
 import { cancelSpqrTask, loadSpqrTask, spqrTaskKey, startSpqrForumTask, useSpqrTasks } from '../bridge/tasks'
 import { $forumRoomTeams, forumRoomTeamIncludes, replaceForumRoomTeams } from './room-policy'
 
@@ -202,7 +202,7 @@ export function RoomTaskPanel({ api = window.spqrDesktop?.bridge }: { api?: Brid
           <strong>{roomName}</strong>
         </div>
         <span aria-live="polite" className="spqr-room-task-state">
-          {!api ? 'Bridge unavailable' : !status ? 'Checking bridge…' : !ready ? 'Bridge offline' : selectedJob ? view?.state ?? selectedJob.state : 'Ready'}
+          {!api ? 'Rubicon unavailable' : !status ? 'Checking Rubicon…' : !ready ? 'Rubicon offline' : selectedJob ? view?.state ?? selectedJob.state : 'Ready'}
         </span>
       </header>
       <div className="spqr-room-task-controls">
@@ -213,7 +213,7 @@ export function RoomTaskPanel({ api = window.spqrDesktop?.bridge }: { api?: Brid
             setAgentId(event.target.value)
           }} value={agentId}>
             {availableAgents.length
-              ? availableAgents.map(agent => <option key={agent.id} value={agent.id}>{slot} · {agent.id}</option>)
+              ? availableAgents.map(agent => <option key={agent.id} value={agent.id}>{agentLabel(agent)}</option>)
               : <option value="">No room team members in this slot</option>}
           </select>
         </label>
@@ -239,7 +239,7 @@ export function RoomTaskPanel({ api = window.spqrDesktop?.bridge }: { api?: Brid
                 }}
                 type="checkbox"
               />
-              <span>{entity.slot} · {entity.agentId}</span>
+              <span>{agentLabel(agents.find(agent => agent.id === entity.agentId) ?? { id: entity.agentId })}</span>
             </label>
           })}
         </fieldset>
@@ -252,7 +252,7 @@ export function RoomTaskPanel({ api = window.spqrDesktop?.bridge }: { api?: Brid
             spellCheck={false}
             value={workspace}
           />
-          <small>The Bridge only accepts existing directories inside its configured allowed roots.</small>
+          <small>Rubicon only accepts existing directories inside its configured allowed roots.</small>
         </label>
         <label className="spqr-room-task-prompt">
           <span>Task for this room</span>

@@ -29,8 +29,8 @@ import { IMPERATOR } from './forum'
 
 /** Agents talking in the Forum stand on the Podium (the senatorial terrace). */
 const FORUM_ROOM = ACTION_ROOMS['convene-curia']
-const unreachableLine = 'The Bridge could not be reached; this reply will be collected when SPQR next starts'
-export const FORGOTTEN_LINE = 'No reply: the Bridge no longer has this task.'
+const unreachableLine = 'Rubicon could not be reached; this reply will be collected when SPQR next starts'
+export const FORGOTTEN_LINE = 'No reply: Rubicon no longer has this task.'
 export const CAP_LINE = `Agents have replied ${AGENT_WAKE_MAX} times; waiting for you.`
 
 export interface RunnerDeps {
@@ -136,7 +136,7 @@ async function watchTask(api: BridgeApi, topicId: string, post: Pick<ForumPost, 
         await finish(api, topicId, post.id, { text: FORGOTTEN_LINE, state: 'failed' })
       } else {
         // Keep it pending (with its task id) so the next launch can still collect the reply.
-        console.warn('[spqr forum] could not reach the Bridge for a pending reply', error)
+        console.warn('[spqr forum] could not reach Rubicon for a pending reply', error)
         patch(topicId, post.id, { text: `${unreachableLine} (${reason})` })
       }
 

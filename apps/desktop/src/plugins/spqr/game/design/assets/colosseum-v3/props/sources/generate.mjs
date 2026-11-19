@@ -80,33 +80,50 @@ function veil(width, top, bottom) {
 }
 
 function tableArt(type, palette) {
-  const floor = 58
-  let result = block(17, floor - 22, 96, 10, 7, palette.colors.at(-1), palette.colors[0], dark)
-
-  result += rect(18, floor - 5, 88, 4, palette.colors[0])
-  result += rect(20, floor - 1, 5, 6, dark)
-  result += rect(98, floor - 1, 5, 6, dark)
-
   if (type === 'council-table') {
-    result += rect(26, floor - 29, 70, 5, palette.colors[1])
-    result += rect(31, floor - 33, 16, 3, parchment)
-    result += rect(64, floor - 32, 13, 3, parchment)
+    let result = block(12, 51, 98, 9, 6, palette.colors[2], palette.colors[0], dark)
+
+    result += block(18, 39, 86, 8, 6, palette.colors[1], palette.colors[0], dark)
+    result += block(24, 28, 74, 6, 5, '#765237', '#4f3526', dark)
+    result += rect(27, 34, 5, 12, '#4f3526') + rect(90, 34, 5, 12, '#4f3526')
+
+    for (const x of [29, 49, 69]) {
+      result += block(x, 25, 15, 3, 3, oxbloodLight, oxblood, dark)
+    }
+
+    result += rect(36, 47, 12, 3, parchment) + rect(69, 47, 10, 3, parchment)
+
+    return result
   }
 
   if (type === 'assembly-table') {
-    result += rect(28, floor - 32, 68, 8, oxblood)
-    result += rect(56, floor - 37, 8, 8, bronze)
-    result += rect(24, floor - 15, 13, 4, parchment)
-    result += rect(77, floor - 15, 14, 4, parchment)
+    let result = block(12, 51, 98, 10, 7, palette.colors[2], palette.colors[0], dark)
+
+    result += block(19, 39, 84, 8, 6, palette.colors[1], palette.colors[0], dark)
+    result += rect(25, 46, 72, 7, oxblood)
+    result += rect(29, 48, 13, 3, oxbloodLight) + rect(54, 48, 13, 3, bronze) + rect(79, 48, 13, 3, oxbloodLight)
+    result += rect(24, 28, 5, 15, bronze) + rect(93, 28, 5, 15, bronze)
+    result += rect(34, 30, 5, 11, bronze) + rect(83, 30, 5, 11, bronze)
+    result += block(22, 24, 78, 4, 4, palette.colors[2], palette.colors[0], dark)
+    result += rect(57, 20, 8, 7, bronzeLight)
+
+    return result
   }
 
-  if (type === 'command-table') {
-    result += rect(25, floor - 18, 16, 8, dark)
-    result += rect(50, floor - 19, 14, 9, oxblood)
-    result += rect(75, floor - 18, 17, 8, parchment)
-    result += rect(29, floor - 16, 2, 2, bronzeLight)
-    result += rect(34, floor - 16, 2, 2, bronzeLight)
-  }
+  let result = block(14, 50, 94, 9, 6, '#765237', '#4f3526', dark)
+
+  result += rect(20, 56, 5, 8, dark) + rect(97, 56, 5, 8, dark)
+  result += rect(26, 34, 4, 19, bronze) + rect(47, 34, 4, 19, bronze)
+  result += polygon('30,36 36,31 44,31 50,36 44,43 36,43', '#765237')
+  result += rect(34, 34, 12, 2, parchment) + rect(34, 39, 12, 2, parchment)
+  result += rect(29, 37, 22, 3, bronzeLight)
+  result += rect(64, 28, 4, 25, bronze) + rect(86, 28, 4, 25, bronze)
+  result += polygon('68,31 74,26 82,26 89,31 82,38 74,38', '#765237')
+  result += rect(72, 29, 13, 2, parchment) + rect(72, 34, 13, 2, parchment)
+  result += rect(67, 32, 23, 3, bronzeLight)
+  result += polygon('54,48 65,43 76,48 65,53', parchment)
+  result += rect(57, 46, 15, 2, oxblood)
+  result += rect(106, 31, 3, 20, bronzeLight) + polygon('102,31 108,25 114,31 108,36', bronze)
 
   return result
 }
@@ -126,23 +143,28 @@ function fixedArt(type, palette) {
   if (type === 'scroll-shelves') {
     let result = block(11, 84, 80, 8, 5, palette.colors[2], palette.colors[0], dark)
 
-    result += rect(15, 31, 69, 52, palette.colors[0])
-    result += rect(19, 35, 61, 44, dark)
+    result += rect(15, 28, 7, 56, '#4f3526') + rect(78, 28, 7, 56, '#4f3526')
+    result += rect(17, 31, 66, 5, '#765237') + rect(17, 62, 66, 5, '#765237')
+    result += polygon('25,39 32,34 39,39 37,55 32,61 27,55', oxblood)
+    result += polygon('29,41 32,38 35,41 34,51 32,54 30,51', bronzeLight)
+    result += polygon('47,39 54,34 61,39 59,55 54,61 49,55', bronze)
+    result += polygon('51,41 54,38 57,41 56,51 54,54 52,51', parchment)
+    result += rect(68, 36, 3, 38, dark) + polygon('64,35 70,27 76,35', bronzeLight)
+    result += rect(74, 36, 3, 38, dark) + polygon('71,35 76,29 81,35', bronze)
+    result += rect(24, 68, 35, 10, oxblood) + rect(28, 71, 27, 4, dark) + rect(39, 68, 5, 6, bronzeLight)
+    result += polygon('60,73 67,68 76,70 81,77 74,80 65,78', parchment)
 
-    for (const y of [45, 57, 69]) {
-      result += rect(19, y, 61, 3, palette.colors[1])
-    }
-
-    for (const [x, y] of [[22, 39], [30, 51], [38, 63], [51, 39], [59, 51], [68, 63], [75, 39]]) {
-      result += rect(x, y, 4, 8, x % 2 ? parchment : bronze)
-    }
-
-    return result + rect(12, 28, 75, 5, palette.colors[2])
+    return result + rect(12, 25, 75, 5, palette.colors[2])
   }
 
-  return polygon('8,26 24,18 40,26 24,35', palette.colors[0]) +
-    polygon('12,26 24,21 36,26 24,32', water) +
-    polygon('17,25 24,22 31,25 24,29', waterLight) + rect(22, 11, 4, 14, waterLight) + rect(23, 9, 2, 4, parchment)
+  return rect(15, 7, 18, 13, palette.colors[0]) +
+    polygon('15,7 20,3 38,3 33,7', palette.colors[2]) +
+    polygon('33,7 38,3 38,16 33,20', dark) +
+    rect(22, 9, 5, 5, bronze) + rect(23, 10, 1, 1, dark) + rect(26, 10, 1, 1, dark) +
+    rect(24, 14, 2, 9, waterLight) +
+    polygon('6,27 21,19 42,27 25,36', palette.colors[0]) +
+    polygon('10,27 22,22 37,27 24,32', water) +
+    polygon('16,26 23,24 32,27 24,29', waterLight)
 }
 
 function signalArt(type, state, palette, width) {

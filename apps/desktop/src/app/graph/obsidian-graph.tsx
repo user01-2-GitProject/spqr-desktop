@@ -1,8 +1,9 @@
 import { Button } from '@hermes/plugin-sdk'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { DEFAULT_MEMORY_GRAPH_COPY, MemoryGraph } from '@/plugins/spqr/memory/MemoryGraph'
 import type { MemoryNote } from '@/plugins/spqr/memory/types'
+import { LIBRARY_CHANGED_EVENT, vaultName } from '@/plugins/spqr/library-vault'
 import type { LibraryApi, SetupApi } from '@/plugins/spqr/setup-api'
 
 interface Props {
@@ -21,8 +22,13 @@ export function ObsidianGraph({
   const [truncated, setTruncated] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  // Only the newest read may land: a vault change can start a read while an
+  // older, slower one (a big vault) is still in flight.
+  const request = useRef(0)
 
   const load = useCallback(async () => {
+    const current = ++request.current
+
     if (!api) {
       setLoading(false)
       setError('The Library reader is unavailable in this build.')
@@ -34,19 +40,24 @@ export function ObsidianGraph({
     try {
       const result = await api.list()
 
+      if (current !== request.current) {return}
       setDirectory(result.directory)
       setNotes(result.notes)
       setTruncated(result.truncated)
-      setSelectedId(current => result.notes.some(note => note.id === current) ? current : null)
+      setSelectedId(selected => result.notes.some(note => note.id === selected) ? selected : null)
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason))
+      if (current === request.current) {setError(reason instanceof Error ? reason.message : String(reason))}
     } finally {
-      setLoading(false)
+      if (current === request.current) {setLoading(false)}
     }
   }, [api])
 
   useEffect(() => {
     void load()
+    // The Library window can change the vault too; both windows stay mounted.
+    const reload = () => void load()
+    window.addEventListener(LIBRARY_CHANGED_EVENT, reload)
+    return () => window.removeEventListener(LIBRARY_CHANGED_EVENT, reload)
   }, [load])
 
   const chooseLibrary = async () => {
@@ -61,7 +72,7 @@ export function ObsidianGraph({
         setError(result.error)
         return
       }
-      await load()
+      window.dispatchEvent(new Event(LIBRARY_CHANGED_EVENT))
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason))
     }
@@ -88,6 +99,12 @@ export function ObsidianGraph({
   return (
     <div className="grid h-full min-h-[25rem] grid-rows-[minmax(0,1fr)_auto] gap-3 overflow-auto p-3">
       <div>
+        <div className="mb-2 flex items-center justify-between gap-2 text-sm text-(--ui-text-tertiary)">
+          <span className="min-w-0 truncate" title={directory}>{vaultName(directory)}</span>
+          <Button className="shrink-0" disabled={!setup} onClick={() => void chooseLibrary()} size="sm" type="button" variant="outline">
+            Change vault…
+          </Button>
+        </div>
         <MemoryGraph
           copy={{ ...DEFAULT_MEMORY_GRAPH_COPY, empty: 'No Markdown notes found in this Library folder.' }}
           notes={notes}

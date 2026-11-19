@@ -18,6 +18,61 @@ const FLOOR_TILES = {
   travertine: travertineArcadeTile
 } as const
 
+export type ColosseumArchitecture = {
+  center: { x: number; y: number }
+  arena: { rx: number; ry: number }
+  cavea: { rx: number; ry: number }
+  arcadePoints: Array<{ x: number; y: number }>
+  mastPoints: Array<{ x: number; y: number }>
+  bounds: Array<{ x: number; y: number }>
+}
+
+/** Presentation-only shell around the real Harena; navigation geometry stays untouched. */
+export function colosseumArchitecture(
+  scene: ForumIsoScene,
+  presentationByZone: Record<string, ForumZonePresentation>
+): ColosseumArchitecture | null {
+  const harena = scene.floors.find(floor => presentationByZone[floor.zoneId]?.name === 'Harena')
+  const points = harena ? pathPoints(harena.path) : []
+
+  if (!points.length) {return null}
+
+  const xs = points.map(point => point.x)
+  const ys = points.map(point => point.y)
+  const center = {
+    x: (Math.min(...xs) + Math.max(...xs)) / 2,
+    y: (Math.min(...ys) + Math.max(...ys)) / 2
+  }
+  const arena = {
+    rx: (Math.max(...xs) - Math.min(...xs)) * 0.46,
+    ry: (Math.max(...ys) - Math.min(...ys)) * 0.42
+  }
+  const cavea = { rx: arena.rx + 150, ry: arena.ry + 84 }
+  const ellipsePoint = (fraction: number) => ({
+    x: center.x + cavea.rx * fraction,
+    y: center.y - cavea.ry * Math.sqrt(1 - fraction * fraction)
+  })
+
+  return {
+    center,
+    arena,
+    cavea,
+    arcadePoints: [-0.82, -0.62, -0.41, -0.2, 0, 0.2, 0.41, 0.62, 0.82].map(ellipsePoint),
+    mastPoints: [-0.72, -0.36, 0, 0.36, 0.72].map(ellipsePoint),
+    // Gates reach 18px (+ stroke) past the cavea on each side; mast tops rise 27px above it.
+    bounds: [
+      { x: center.x - cavea.rx - 20, y: center.y },
+      { x: center.x + cavea.rx + 20, y: center.y },
+      { x: center.x, y: center.y - cavea.ry - 30 },
+      { x: center.x, y: center.y + cavea.ry }
+    ]
+  }
+}
+
+function ellipsePath(center: { x: number; y: number }, rx: number, ry: number): string {
+  return `M ${center.x - rx},${center.y} A ${rx},${ry} 0 1 0 ${center.x + rx},${center.y} A ${rx},${ry} 0 1 0 ${center.x - rx},${center.y} Z`
+}
+
 export function colosseumFloorMaterial(roomName: string): keyof typeof FLOOR_TILES {
   if (roomName === 'Harena' || roomName.startsWith('harena-')) {return 'sand'}
   if (roomName === 'Podium' || roomName === 'Pulvinar') {return 'marble'}
@@ -103,12 +158,14 @@ export function ForumIsoStage({
   const destinationAt = destination ? isoTileCenter(metrics, destination) : null
   const spawnAt = isoTileCenter(metrics, spawn)
   const unitAt = isoTileCenter(metrics, localUnit)
+  const architecture = useMemo(() => colosseumArchitecture(scene, presentationByZone), [presentationByZone, scene])
 
   // The camera's whole world is what is drawn: floors and the tops of walls.
   const sceneBox = useMemo(() => contentBox([
     ...scene.floors.flatMap(floor => pathPoints(floor.path)),
-    ...scene.walls.flatMap(wall => wall.base.flatMap(point => [point, { x: point.x, y: point.y - wall.risePx }]))
-  ], CONTENT_MARGIN, parseViewBox(scene.viewBox)), [scene])
+    ...scene.walls.flatMap(wall => wall.base.flatMap(point => [point, { x: point.x, y: point.y - wall.risePx }])),
+    ...(architecture?.bounds ?? [])
+  ], CONTENT_MARGIN, parseViewBox(scene.viewBox)), [architecture, scene])
   const [view, setView] = useState<CameraBox | null>(null)
   const camera = view ? clampCamera(sceneBox, view) : sceneBox
   const zoom = cameraZoom(sceneBox, camera)
@@ -266,7 +323,7 @@ export function ForumIsoStage({
         </filter>
       </defs>
 
-      <rect fill="#171817" height={scene.height} width={scene.width} x={scene.minX} y={scene.minY} />
+      <rect fill="#171817" height={sceneBox.height} width={sceneBox.width} x={sceneBox.x} y={sceneBox.y} />
 
       {scene.floors.map(floor => (
         <g key={`floor:${floor.zoneId}:${floor.path.slice(0, 24)}`}>
@@ -274,6 +331,65 @@ export function ForumIsoStage({
           <path d={floor.path} fill={`url(#spqr-colosseum-${colosseumFloorMaterial(presentationByZone[floor.zoneId]?.name ?? '')}-floor)`} opacity={0.5} pointerEvents="none" />
         </g>
       ))}
+
+      {architecture && <g aria-label="Colosseum cavea and arena architecture" pointerEvents="none">
+        <title>Stepped cavea, travertine arcades, major-axis gates, and velarium rigging</title>
+        <path
+          d={`${ellipsePath(architecture.center, architecture.cavea.rx, architecture.cavea.ry)} ${ellipsePath(architecture.center, architecture.arena.rx + 16, architecture.arena.ry + 10)}`}
+          fill="#8f795d"
+          fillOpacity={0.9}
+          fillRule="evenodd"
+          stroke="#d7bd93"
+          strokeWidth={3}
+        />
+        {[0.28, 0.5, 0.72].map(step => (
+          <ellipse
+            cx={architecture.center.x}
+            cy={architecture.center.y}
+            fill="none"
+            key={`cavea:${step}`}
+            rx={architecture.arena.rx + 16 + (architecture.cavea.rx - architecture.arena.rx - 16) * step}
+            ry={architecture.arena.ry + 10 + (architecture.cavea.ry - architecture.arena.ry - 10) * step}
+            stroke={step === 0.5 ? '#d7c8aa' : '#59493a'}
+            strokeOpacity={0.9}
+            strokeWidth={5}
+          />
+        ))}
+        <ellipse
+          cx={architecture.center.x}
+          cy={architecture.center.y}
+          fill="url(#spqr-colosseum-sand-floor)"
+          fillOpacity={0.78}
+          rx={architecture.arena.rx}
+          ry={architecture.arena.ry}
+          stroke="#e3c48d"
+          strokeWidth={4}
+        />
+        {architecture.arcadePoints.map((point, index) => (
+          <path
+            d={`M ${point.x - 8},${point.y + 7} L ${point.x - 8},${point.y - 2} Q ${point.x},${point.y - 13} ${point.x + 8},${point.y - 2} L ${point.x + 8},${point.y + 7}`}
+            fill="#241f1c"
+            key={`arcade:${index}`}
+            stroke="#d7bd93"
+            strokeWidth={3}
+          />
+        ))}
+        {architecture.mastPoints.map((point, index) => (
+          <g key={`velarium:${index}`}>
+            <line stroke="#c19758" strokeWidth={3} x1={point.x} x2={point.x} y1={point.y - 27} y2={point.y + 4} />
+            <line stroke="#d7bd93" strokeOpacity={0.7} strokeWidth={1.5} x1={point.x} x2={architecture.center.x} y1={point.y - 25} y2={architecture.center.y - architecture.arena.ry * 0.55} />
+          </g>
+        ))}
+        {[-1, 1].map(side => {
+          const x = architecture.center.x + side * architecture.cavea.rx
+          const label = side < 0 ? 'PORTA TRIUMPHALIS' : 'PORTA LIBITINENSIS'
+
+          return <g key={label}>
+            <path d={`M ${x - 18},${architecture.center.y + 10} L ${x - 18},${architecture.center.y - 8} Q ${x},${architecture.center.y - 28} ${x + 18},${architecture.center.y - 8} L ${x + 18},${architecture.center.y + 10}`} fill="#241f1c" stroke="#d7bd93" strokeWidth={4} />
+            <text fill="#f0e4ca" fontFamily="serif" fontSize={8} paintOrder="stroke" stroke="#241f1c" strokeWidth={2} textAnchor="middle" x={x} y={architecture.center.y + 24}>{label}</text>
+          </g>
+        })}
+      </g>}
 
       {scene.walls.map(wall => {
         const [from, to] = wall.base
@@ -304,7 +420,7 @@ export function ForumIsoStage({
           key={`seam:${seam.key}`}
           pointerEvents="none"
           stroke="#efd08a"
-          strokeOpacity={0.85}
+          strokeOpacity={architecture ? 0.28 : 0.85}
           strokeWidth={2}
           vectorEffect="non-scaling-stroke"
           x1={seam.from.x}

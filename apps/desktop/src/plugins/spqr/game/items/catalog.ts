@@ -158,14 +158,14 @@ export const FORUM_ITEMS: Record<string, ItemDefinition> = {
   'vesta-hearth': {
     type: 'vesta-hearth', name: 'Arena brazier', latin: 'foculus', width: 3, height: 3,
     layer: ISO_LAYER.prop, blocksMovement: true, activityRole: 'signal',
-    historicalNote: 'A portable bronze brazier reports whether the Bridge is available. It is not presented as Vesta’s sacred civic flame, which belonged in her Forum temple.',
+    historicalNote: 'A portable bronze brazier reports whether Rubicon is available. It is not presented as Vesta’s sacred civic flame, which belonged in her Forum temple.',
     sprite: sprite('vesta-hearth', 3, 3, 36),
     stateSprites: Object.fromEntries(['lit', 'cold', 'unknown'].map(state => [state, `vesta-hearth-${state}-72x72-v1.png`]))
   },
   album: {
     type: 'album', name: 'Dispatch board', latin: 'album munerum', width: 2, height: 2,
     layer: ISO_LAYER.prop, blocksMovement: true, activityRole: 'signal',
-    historicalNote: 'A whitewashed service board in the Hypogeum holds brief task tablets; its visible tablets count queued and running Bridge jobs.',
+    historicalNote: 'A whitewashed service board in the Hypogeum holds brief task tablets; its visible tablets count queued and running Praetorium jobs.',
     sprite: sprite('album', 2, 2, 36),
     stateSprites: Object.fromEntries(['zero', 'one', 'two', 'many', 'unknown'].map(state => [state, `album-${state}-48x60-v1.png`]))
   },
@@ -179,14 +179,14 @@ export const FORUM_ITEMS: Record<string, ItemDefinition> = {
   rostra: {
     type: 'rostra', name: 'Emperor’s seat', latin: 'suggestus imperatoris', width: 3, height: 2,
     layer: ISO_LAYER.prop, blocksMovement: true, activityRole: 'signal',
-    historicalNote: 'The central seat of the Pulvinar represents the selected emperor; an imperial bust appears only when the emperor and Bridge Brain slot are known.',
+    historicalNote: 'The central seat of the Pulvinar represents the selected emperor; an imperial bust appears only when the emperor and Rubicon slot are known.',
     sprite: sprite('rostra', 3, 2, 60),
     stateSprites: Object.fromEntries(['occupied', 'empty', 'unknown'].map(state => [state, `rostra-${state}-60x90-v1.png`]))
   },
   signa: {
     type: 'signa', name: 'Standards', latin: 'signa militaria', width: 3, height: 3,
     layer: ISO_LAYER.prop, blocksMovement: true, activityRole: 'signal',
-    historicalNote: 'A rack of legionary poles, aquilae and vexilla; each standard corresponds to an enabled Bridge agent.',
+    historicalNote: 'A rack of legionary poles, aquilae and vexilla; each standard corresponds to an enabled Rubicon agent.',
     sprite: sprite('signa', 3, 3, 48),
     stateSprites: Object.fromEntries(['zero', 'one', 'two', 'three', 'four', 'five', 'many', 'unknown'].map(state => [state, `signa-${state}-72x84-v1.png`]))
   },

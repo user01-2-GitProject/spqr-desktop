@@ -5,9 +5,9 @@ import type { ActionResult, SetupApi, SetupStatus, StepState } from '../setup-ap
 
 export const STEP_TITLES = [
   'Welcome',
-  'Bridge folder',
-  'Install the Bridge',
-  'Start the Bridge',
+  'Rubicon folder',
+  'Install Rubicon',
+  'Start Rubicon',
   'Connect agents',
   'Brain & emperor',
   'Library of Alexandria',
@@ -35,7 +35,7 @@ function Welcome() {
     <div className="grid gap-4 text-[0.95rem] leading-relaxed">
       <p>SPQR is a workshop for directing independent AI agents without making any one provider the centre of it.</p>
       <div className="grid gap-2 sm:grid-cols-2">
-        <p><strong>The Bridge</strong><br />Directs connected agents.</p>
+        <p><strong>Rubicon</strong><br />Directs connected agents.</p>
         <p><strong>The Colosseum</strong><br />Shows their real work as it happens.</p>
         <p><strong>The Forum</strong><br />Brings the group into one conversation.</p>
         <p><strong>The Library</strong><br />Keeps shared memory in your own folder.</p>
@@ -92,7 +92,7 @@ export function SpqrOnboardingStep({
     return (
       <div>
         <StatusRow
-          label="Bridge repository"
+          label="Rubicon repository"
           message={status.bridge.repoMessage ?? status.bridge.repo ?? 'Choose the folder containing scripts/spqr-v2.'}
           state={status.bridge.repoState}
         />
@@ -116,12 +116,12 @@ export function SpqrOnboardingStep({
           message={status.bridge.uv ? undefined : 'uv is not installed. Install it from astral.sh/uv, then return here.'}
           state={status.bridge.venv}
         />
-        <StatusRow label="Bridge configuration" state={status.bridge.config} />
+        <StatusRow label="Rubicon configuration" state={status.bridge.config} />
         <StatusRow label="SPQR registry" state={status.bridge.registry} />
         <div className="mt-4 flex flex-wrap gap-2">
           {status.bridge.venv !== 'ok' && (
             <Button disabled={!status.bridge.uv} onClick={() => void run(api.installBridge)} type="button">
-              Install Bridge
+              Install Rubicon
             </Button>
           )}
           {(status.bridge.config !== 'ok' || status.bridge.registry !== 'ok') && (
@@ -146,7 +146,7 @@ export function SpqrOnboardingStep({
         <StatusRow label="spqr-bridge.service" message={status.bridge.serviceMessage} state={state} />
         <div className="mt-4">
           {status.bridge.service === 'missing' && <Button onClick={() => void run(api.installService)} type="button">Install service</Button>}
-          {status.bridge.service === 'inactive' && <Button onClick={() => void run(api.startService)} type="button">Start Bridge</Button>}
+          {status.bridge.service === 'inactive' && <Button onClick={() => void run(api.startService)} type="button">Start Rubicon</Button>}
         </div>
       </div>
     )
@@ -210,7 +210,7 @@ export function SpqrOnboardingStep({
             {(status.slotAgents[brain] ?? []).map(agent => <option key={agent}>{agent}</option>)}
           </select>
           {brain && !(status.slotAgents[brain] ?? []).length && (
-            <span className="text-sm opacity-70">This slot may not task any agent yet. Choose another slot or add agents to it in the Bridge registry.</span>
+            <span className="text-sm opacity-70">This slot may not task any agent yet. Choose another slot or add agents to it in the Rubicon registry.</span>
           )}
         </label>
         <label className="grid gap-1 sm:col-span-2">
@@ -247,7 +247,7 @@ export function SpqrOnboardingStep({
   return (
     <div className="grid gap-3 text-center">
       <div className="spqr-onboarding-mark text-5xl text-[#7a1d27]">SPQR</div>
-      <p>The Bridge is connected and the Library is ready. Enter the workshop.</p>
+      <p>Rubicon is connected and the Library is ready. Enter the workshop.</p>
     </div>
   )
 }

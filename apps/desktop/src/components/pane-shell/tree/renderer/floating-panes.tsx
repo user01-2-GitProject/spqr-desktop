@@ -400,6 +400,7 @@ function FloatingPane({ pane, rect, otherRects, spqr, viewport, windowIds, overl
     ? (
       <div className="relative min-h-0 flex-1 overflow-hidden">
         <KeepAlivePaneSlot
+          floatingAt={`${rect.x},${rect.y}`}
           floatingZ={z * 2 + 1}
           groupId={`floating:${pane.id}`}
           headerVisible
