@@ -29,7 +29,7 @@ import { BotsDrawer } from './BotsDrawer'
 import { EMPERORS, loadEmperor, personaFor, saveEmperor, type EmperorOption } from './emperors'
 import { useBridgeText } from './i18n'
 import { roman } from './roman'
-import { setSpqrSlot, useSpqrRoster } from './roster'
+import { agentLabel, setSpqrSlot, useSpqrRoster } from './roster'
 import { cancelSpqrTask, loadSpqrTask, spqrTaskKey, startSpqrTask, useSpqrTasks } from './tasks'
 import { type OccupantChoice, positionTitle, Throne } from './Throne'
 import type { BridgeApi, BridgeTask, StoredJob } from './types'
@@ -170,7 +170,7 @@ export function Praetorium({ api = window.spqrDesktop?.bridge }: { api?: BridgeA
   const occupantChoices = useMemo(() => (positionId: string): OccupantChoice[] => {
     const occupant = layout.positions[positionId]?.occupant
     const choices: OccupantChoice[] = [
-      ...agents.map(agent => ({ value: `agent\0${agent.slot}\0${agent.id}`, label: agent.enabled ? agent.id : `${agent.id} (unavailable)` })),
+      ...agents.map(agent => ({ value: `agent\0${agent.slot}\0${agent.id}`, label: agent.enabled ? agentLabel(agent) : `${agentLabel(agent)} (unavailable)` })),
       ...bots.map(bot => ({ value: `bot\0${bot.id}`, label: `${bot.name} (bot · ${bot.agentId})` }))
     ]
 

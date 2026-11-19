@@ -3,6 +3,7 @@ import { useState } from 'react'
 
 import { removeBridgeBot, upsertBridgeBot, type BridgeBot } from './bots'
 import type { BridgeAgent } from './types'
+import { agentLabel } from './roster'
 
 /** SPQR bots: saved presets (a base agent, default access, standing notes) a tile can hold. */
 export function BotsDrawer({ agents, bots, slot, onChange, startOpen = false }: {
@@ -54,7 +55,7 @@ export function BotsDrawer({ agents, bots, slot, onChange, startOpen = false }: 
               <option value="">Choose agent</option>
               {agents.map(agent => (
                 <option key={`${agent.slot}\0${agent.id}`} value={`${agent.slot}\0${agent.id}`}>
-                  {agent.id}{agent.enabled ? '' : ' (unavailable)'}
+                  {agentLabel(agent)}{agent.enabled ? '' : ' (unavailable)'}
                 </option>
               ))}
             </select>

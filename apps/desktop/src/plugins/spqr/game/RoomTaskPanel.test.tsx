@@ -64,7 +64,7 @@ test('Home dispatches only after explicit submit and keeps room tasks read-only'
   const api = fakeApi()
   render(<RoomTaskPanel api={api} />)
 
-  await waitFor(() => expect(screen.getByRole('option', { name: 'caesar · codex' })).toBeTruthy())
+  await waitFor(() => expect(screen.getByRole('option', { name: 'codex' })).toBeTruthy())
   expect(api.start).not.toHaveBeenCalled()
 
   const workspace = screen.getByRole('textbox', { name: 'Workspace directory' }) as HTMLInputElement
@@ -94,7 +94,7 @@ test('the unit holding the Imperator seat gets the task persona, closed by the t
   const api = fakeApi()
   render(<RoomTaskPanel api={api} />)
 
-  await waitFor(() => expect(screen.getByRole('option', { name: 'caesar · codex' })).toBeTruthy())
+  await waitFor(() => expect(screen.getByRole('option', { name: 'codex' })).toBeTruthy())
   fireEvent.change(screen.getByRole('textbox', { name: 'Task for this room' }), { target: { value: 'List the files.' } })
   fireEvent.click(screen.getByRole('button', { name: 'Send read-only task' }))
 
@@ -119,7 +119,7 @@ test('a running room task can be cancelled and its terminal status is retained',
   })
   render(<RoomTaskPanel api={api} />)
 
-  await waitFor(() => expect(screen.getByRole('option', { name: 'caesar · codex' })).toBeTruthy())
+  await waitFor(() => expect(screen.getByRole('option', { name: 'codex' })).toBeTruthy())
   fireEvent.change(screen.getByRole('textbox', { name: 'Task for this room' }), { target: { value: 'Inspect a slow route.' } })
   fireEvent.click(screen.getByRole('button', { name: 'Send read-only task' }))
   fireEvent.click(await screen.findByRole('button', { name: 'Cancel task' }))
@@ -184,7 +184,7 @@ test('a failed start leaves the other agents in the selected roster available', 
 
   const healthyUnit = await screen.findByRole('checkbox', { name: 'Remove from Harena team: caesar · codex' }) as HTMLInputElement
   await screen.findByRole('checkbox', { name: 'Remove from Harena team: caesar · omp-fast' })
-  await waitFor(() => expect(screen.getByRole('option', { name: 'caesar · omp-fast' })).toBeTruthy())
+  await waitFor(() => expect(screen.getByRole('option', { name: 'omp-fast' })).toBeTruthy())
   fireEvent.change(screen.getByRole('combobox', { name: 'Agent' }), { target: { value: 'omp-fast' } })
   fireEvent.change(screen.getByRole('textbox', { name: 'Task for this room' }), { target: { value: 'Check the selected provider.' } })
   fireEvent.click(screen.getByRole('button', { name: 'Send read-only task' }))
@@ -206,7 +206,7 @@ test('room tasks are denied until the selected identity is explicitly added to t
   expect(api.start).not.toHaveBeenCalled()
 
   fireEvent.click(await screen.findByRole('checkbox', { name: 'Add to Harena team: caesar · codex' }))
-  await waitFor(() => expect(screen.getByRole('option', { name: 'caesar · codex' })).toBeTruthy())
+  await waitFor(() => expect(screen.getByRole('option', { name: 'codex' })).toBeTruthy())
   await waitFor(() => expect(submit.disabled).toBe(false))
   fireEvent.click(screen.getByRole('checkbox', { name: 'Remove from Harena team: caesar · codex' }))
   await waitFor(() => expect(submit.disabled).toBe(true))
@@ -252,7 +252,7 @@ test('room task dock does not duplicate the Noodles conversations entry in the g
   setForumRoomTeamMember('atrium', { slot: 'caesar', agentId: 'codex' }, true)
   render(<RoomTaskPanel api={fakeApi()} />)
 
-  await screen.findByRole('option', { name: 'caesar · codex' })
+  await screen.findByRole('option', { name: 'codex' })
   expect(screen.queryByRole('button', { name: 'Noodles conversations' })).toBeNull()
 })
 

@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 
-import { beforeEach, expect, test, vi } from 'vitest'
+import { beforeEach, describe, expect, it, test, vi } from 'vitest'
 
 import type { BridgeApi } from './types'
-import { loadSpqrRoster, resolveSpqrSlot, SPQR_SLOT_KEY } from './roster'
+import { loadSpqrRoster, resolveSpqrSlot, SPQR_SLOT_KEY, agentLabel } from './roster'
 
 beforeEach(() => localStorage.clear())
 
@@ -42,4 +42,21 @@ test('coalesces every roster consumer into one selected-slot connection', async 
   expect(new Set(first.agents.map(agent => agent.id)).size).toBe(5)
   expect(second).toEqual(first)
   expect(third).toEqual(first)
+})
+
+// Jimmy (2026-11-19): "selecting bots there are 3 omp's?" — pickers showed bare
+// ids; these are the real Rubicon descriptions from bridge.local.toml.
+describe('agentLabel', () => {
+  it('tells the omp-based agents apart by their engine', () => {
+    expect(agentLabel({ id: 'omp', description: 'OMP on Gemini Flash (free Antigravity plan), bwrap sandbox: writes only in the job folder' })).toBe('omp · Gemini Flash')
+    expect(agentLabel({ id: 'omp-fast', description: 'OMP on Cerebras qwen-3.8-27b (free API key, ~4s), bwrap sandbox' })).toBe('omp-fast · Cerebras qwen-3.8-27b')
+    expect(agentLabel({ id: 'omp-local', description: 'Local qwen2.5-coder:7b via Ollama, no tools: answers from the prompt only' })).toBe('omp-local · Local qwen2.5-coder:7b via Ollama')
+    expect(agentLabel({ id: 'puq', description: 'PUQ on local llama3.2 (2 GB): lightweight, private, read-only' })).toBe('puq · local llama3.2')
+  })
+
+  it('falls back to the bare id when the description adds nothing', () => {
+    expect(agentLabel({ id: 'iggy', description: 'iggy (Muse Spark) — personal agent' })).toBe('iggy')
+    expect(agentLabel({ id: 'codex', description: '' })).toBe('codex')
+    expect(agentLabel({ id: 'codex' })).toBe('codex')
+  })
 })
