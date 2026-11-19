@@ -127,6 +127,8 @@ import { ContribWiring, WiredPane } from './wiring'
 import { WorkspacePageHeaderHostContext } from './workspace-page-header'
 
 const SPQR_DESKTOP = window.hermesDesktop?.deepLinkSchemes?.includes('spqr') ?? false
+/** SPQR's name for the Home window when no conversation is loaded (Jimmy, 2026-11-19). */
+const SPQR_HOME_TITLE = 'Atrium'
 
 /**
  * Stripped-down app root (bb/contrib-areas) on the layout TREE model, mounting
@@ -222,8 +224,9 @@ registry.registerMany([
   {
     id: 'workspace',
     area: 'panes',
-    // Live-retitled to the loaded session by syncWorkspaceTitle below.
-    title: NEW_SESSION_TITLE,
+    // Live-retitled to the loaded session by syncWorkspaceTitle below. In SPQR
+    // the empty Home window is the Atrium, not a "New session".
+    title: SPQR_DESKTOP ? SPQR_HOME_TITLE : NEW_SESSION_TITLE,
     data: {
       placement: 'main',
       minWidth: '22vw',
@@ -505,7 +508,7 @@ const syncWorkspaceTitle = () => {
     // A bot chat reads as its BOT: every canonical Bot Chat is stored under
     // the same name, which told two open bots apart by nothing (#99152).
     title: workspaceOwnerTitle(
-      stored ? storedSessionTitle(stored) : NEW_SESSION_TITLE,
+      stored ? storedSessionTitle(stored) : SPQR_DESKTOP ? SPQR_HOME_TITLE : NEW_SESSION_TITLE,
       selected ? $botChatScopes.get()[selected] : undefined
     ),
     data: {
@@ -517,7 +520,7 @@ const syncWorkspaceTitle = () => {
       // A draft's name lives in its composer, not in any session row, so the
       // label subscribes to it directly — typing renames the tab without
       // re-registering the pane.
-      tabTitle: stored ? undefined : () => <SessionDraftTitle scope={selected} />,
+      tabTitle: stored || SPQR_DESKTOP ? undefined : () => <SessionDraftTitle scope={selected} />,
       // Pages aren't tab-able: the main zone's bar stands down while one shows.
       headerVeto: $workspaceIsPage.get(),
       // Page-owned controls take the vetoed tab row. Deliberately NOT the

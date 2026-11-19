@@ -151,7 +151,7 @@ const plugin: HermesPlugin = {
     // Every SPQR window has its own door in the header, so a hidden window is
     // never lost: these are the ones the named buttons below do not cover.
     for (const door of [
-      { id: 'home-button', label: 'Home', paneId: 'workspace', order: 18.5 },
+      { id: 'home-button', label: 'Atrium', paneId: 'workspace', order: 18.5 },
       { id: 'rooms-button', label: 'Rooms', paneId: 'sessions', order: 18.7 },
       { id: 'party-button', label: 'Party', paneId: 'spqr:command', order: 18.9 },
       { id: 'graph-button', label: 'Graph', paneId: 'spqr:spqr:graph', order: 20.75 },
@@ -378,7 +378,7 @@ const plugin: HermesPlugin = {
         id: 'home-nav',
         area: SIDEBAR_NAV_AREA,
         order: 24,
-        data: { codicon: 'home', label: 'Home', path: '/bridge' }
+        data: { codicon: 'home', label: 'Atrium', path: '/bridge' }
       })
       ctx.register({
         id: 'bridge-nav',
