@@ -90,8 +90,6 @@ export function MemoryMap({
 
   return (
     <div className="spqr-map">
-      <MemoryGraph copy={copy} notes={notes} onSelect={setSelectedId} selectedId={selectedId} />
-      {loading && <p role="status">Reading the Library…</p>}
       <div className="spqr-vault">
         {directory && <span className="spqr-vault-name" title={directory}>{vaultName(directory)}</span>}
         {(directory || !loading) && (
@@ -100,6 +98,8 @@ export function MemoryMap({
           </Button>
         )}
       </div>
+      <MemoryGraph copy={copy} notes={notes} onSelect={setSelectedId} selectedId={selectedId} />
+      {loading && <p role="status">Reading the Library…</p>}
       {truncated && <p className="text-sm text-(--ui-text-tertiary)">Showing the first notes returned by the Library.</p>}
       {error && <p className="bridge-error" role="alert">{error}</p>}
       {selected && (

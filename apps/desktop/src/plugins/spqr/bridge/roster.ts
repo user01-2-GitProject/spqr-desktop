@@ -16,7 +16,8 @@ export interface RosterAgent extends BridgeAgent { slot: string }
  *  omp, so pickers need this to tell omp, omp-local, omp-fast and puq apart. */
 export function agentEngine(agent: { id: string; description?: string }): string {
   const first = (agent.description ?? '').split(/[(,;]| — | - /)[0]!.trim()
-  const engine = first.replace(new RegExp(`^(${agent.id}|omp|pi)\\s+on\\s+`, 'i'), '').trim()
+  const id = agent.id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const engine = first.replace(new RegExp(`^(${id}|omp|pi)\\s+on\\s+`, 'i'), '').trim()
 
   return engine && engine.toLowerCase() !== agent.id.toLowerCase() ? engine : ''
 }

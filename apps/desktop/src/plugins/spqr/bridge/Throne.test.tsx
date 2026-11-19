@@ -148,6 +148,35 @@ describe('Throne workflow graph', () => {
     expect(onAddVine).toHaveBeenCalledTimes(2)
   })
 
+  it('finishes a picked-up connection with Enter, and an interrupted touch drops it', () => {
+    const { onAddVine, onSelect } = setup()
+    fireEvent.click(screen.getByRole('button', { name: 'Adiutor II outgoing vine port' }))
+    fireEvent.keyDown(document.querySelector('[data-throne-square="position-4"]')!, { key: 'Enter' })
+    expect(onAddVine).toHaveBeenCalledWith('position-2', 'position-4')
+    expect(onSelect).not.toHaveBeenCalled()
+
+    const source = screen.getByRole('button', { name: 'Adiutor III outgoing vine port' })
+    fireEvent.click(source)
+    fireEvent.pointerCancel(document.querySelector('.throne-stage')!, { pointerId: 9 })
+    expect(source.getAttribute('aria-pressed')).toBe('false')
+  })
+
+  it('treats a small jitter as a click even when zoomed out', () => {
+    localStorage.setItem('spqr:praetorium-zoom:v1', '0.5')
+    const { onAddVine, onMoveVine } = setup()
+    const port = screen.getByRole('button', { name: 'Adiutor II outgoing vine port' })
+    const stage = document.querySelector('.throne-stage')!
+    // 3 screen pixels = 6 stage pixels at 50%: still a click, not a drag.
+    fireEvent.pointerDown(port, { pointerId: 5, clientX: 10, clientY: 10 })
+    fireEvent.pointerMove(stage, { pointerId: 5, clientX: 13, clientY: 10 })
+    fireEvent.pointerUp(stage, { pointerId: 5, clientX: 13, clientY: 10 })
+    fireEvent.click(port)
+    expect(port.getAttribute('aria-pressed')).toBe('true')
+    expect(onAddVine).not.toHaveBeenCalled()
+    expect(onMoveVine).not.toHaveBeenCalled()
+    localStorage.removeItem('spqr:praetorium-zoom:v1')
+  })
+
   it('draws a vine from the emperor down to the Legatus', () => {
     const { view } = setup()
     const emperorVine = view.container.querySelector('.throne-vine[data-emperor]')

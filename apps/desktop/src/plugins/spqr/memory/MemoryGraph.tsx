@@ -59,6 +59,13 @@ const LARGE_GRAPH = 200
 /** In graphs bigger than this, only the selection, its neighbors and the hubs carry labels. */
 const LABEL_LIMIT = 80
 const HUB_LABELS = 24
+/** At most this many of the selection's neighbours are labelled, best linked first. */
+const NEIGHBOR_LABELS = 12
+/** Big libraries need far smaller fits than a handful of notes (5,000 notes ≈ 0.08). */
+const MIN_SCALE = 0.04
+/** In a big library, notes 22px apart on screen can carry the hubs' labels; 60px, every label. */
+const HUB_LABEL_GAP = 22
+const ALL_LABEL_GAP = 60
 const SPIRAL_SPACING = 46
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5))
 
@@ -179,7 +186,7 @@ function fitView(positions: Record<string, Point>): View {
   const top = Math.min(...ys),
     bottom = Math.max(...ys)
 
-  const scale = clamp(Math.min((WIDTH - 80) / (right - left + 220), (HEIGHT - 80) / (bottom - top + 120)), 0.2, 2.5)
+  const scale = clamp(Math.min((WIDTH - 80) / (right - left + 220), (HEIGHT - 80) / (bottom - top + 120)), MIN_SCALE, 2.5)
 
   return { x: WIDTH / 2 - ((left + right) / 2) * scale, y: HEIGHT / 2 - ((top + bottom) / 2) * scale, scale }
 }
@@ -233,14 +240,23 @@ export function MemoryGraph({ notes, selectedId, onSelect, copy = DEFAULT_MEMORY
   }, [graph, selectedId])
 
   const visibleNodes = localOnly && selectedId ? graph.nodes.filter(node => neighbors.has(node.id)) : graph.nodes
-  // Hundreds of labels in one view are unreadable: past LABEL_LIMIT only the
-  // selection, its neighbors and the best-linked hubs are labelled (every note
-  // keeps its title on hover and in the list below).
+  // Hundreds of labels in one view are unreadable. Past LABEL_LIMIT the
+  // selection and its best-linked neighbours are labelled; a big library (drawn
+  // as a spiral) adds the hubs, then every label, as zooming spreads the notes
+  // apart on screen. Every note keeps its title on hover and in the list.
+  const large = graph.nodes.length > LARGE_GRAPH
+  const ranked = useMemo(() => byDegree(graph), [graph])
+  const screenGap = SPIRAL_SPACING * view.scale
   const labelled = useMemo(() => {
     if (visibleNodes.length <= LABEL_LIMIT) {return null}
-
-    return new Set([...neighbors, ...byDegree(graph).slice(0, HUB_LABELS)])
-  }, [graph, neighbors, visibleNodes.length])
+    if (large && screenGap >= ALL_LABEL_GAP) {return null}
+    const ids = new Set<string>(selectedId ? [selectedId] : [])
+    ranked.filter(id => id !== selectedId && neighbors.has(id)).slice(0, NEIGHBOR_LABELS).forEach(id => ids.add(id))
+    if (!large || screenGap >= HUB_LABEL_GAP) {ranked.slice(0, HUB_LABELS).forEach(id => ids.add(id))}
+    return ids
+  }, [large, neighbors, ranked, screenGap, selectedId, visibleNodes.length])
+  // A big library keeps notes and labels a constant size on screen at any zoom.
+  const ink = large ? 1 / view.scale : 1
   const visibleIds = new Set(visibleNodes.map(node => node.id))
   const visibleEdges = graph.edges.filter(edge => visibleIds.has(edge.source) && visibleIds.has(edge.target))
 
@@ -255,7 +271,7 @@ export function MemoryGraph({ notes, selectedId, onSelect, copy = DEFAULT_MEMORY
 
   function zoom(factor: number, anchor: Point = { x: 500, y: 300 }) {
     setView(current => {
-      const scale = clamp(current.scale * factor, 0.2, 5)
+      const scale = clamp(current.scale * factor, MIN_SCALE, 5)
       const ratio = scale / current.scale
 
       return { scale, x: anchor.x - (anchor.x - current.x) * ratio, y: anchor.y - (anchor.y - current.y) * ratio }
@@ -426,13 +442,13 @@ export function MemoryGraph({ notes, selectedId, onSelect, copy = DEFAULT_MEMORY
                     </title>
                     <circle
                       fill={node.missing ? 'none' : 'currentColor'}
-                      r={node.id === selectedId ? 13 : 9}
+                      r={(node.id === selectedId ? (large ? 7 : 13) : (large ? 4.5 : 9)) * ink}
                       stroke="currentColor"
                       strokeDasharray={node.missing ? '3 3' : undefined}
-                      strokeWidth={node.id === selectedId ? 3 : 1.5}
+                      strokeWidth={(node.id === selectedId ? 3 : 1.5) * ink}
                     />
                     {(!labelled || labelled.has(node.id)) && (
-                      <text fill="currentColor" fontSize="12" textAnchor="middle" y="27">
+                      <text fill="currentColor" fontSize={(large ? 11 : 12) * ink} textAnchor="middle" y={(large ? 18 : 27) * ink}>
                         {node.title.length > 32 ? `${node.title.slice(0, 31)}…` : node.title}
                       </text>
                     )}

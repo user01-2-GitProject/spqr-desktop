@@ -270,8 +270,13 @@
 .throne-stage {
   position: relative;
   transform-origin: 0 0;
-  touch-action: none;
 }
+
+/* Touch can still scroll the chart; only tiles and ports capture a drag. */
+.throne-plot,
+.throne-delegator,
+.throne-socket,
+.throne-output-port { touch-action: none; }
 
 /* The chart keeps its own size (no auto-fit): the user zooms with − / + and
    scrolls. The sizer carries the zoomed size so scrolling covers all of it. */
@@ -707,8 +712,8 @@
   min-width: 0;
   padding-right: 0.9rem;
 }
-.throne-tile-head .throne-plot-role { font-size: 0.625rem; white-space: nowrap; }
-.throne-tile-head .throne-plot-state { margin-left: auto; font-size: 0.625rem; white-space: nowrap; }
+.throne-tile-head .throne-plot-role { min-width: 0; overflow: hidden; font-size: 0.625rem; text-overflow: ellipsis; white-space: nowrap; }
+.throne-tile-head .throne-plot-state { min-width: 0; overflow: hidden; margin-left: auto; font-size: 0.625rem; text-overflow: ellipsis; white-space: nowrap; }
 .throne-tile-head .throne-remove { top: 0.15rem; right: 0.2rem; width: 1rem; height: 1rem; font-size: 0.8rem; }
 .throne-delegator .throne-occupant,
 .throne-plot .throne-occupant { height: 1.5rem; font-size: 0.75rem; }

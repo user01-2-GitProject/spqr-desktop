@@ -540,8 +540,9 @@ p.wordmark {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex: none;
   gap: 0.5rem;
-  margin-top: 0.5rem;
+  margin-bottom: 0.5rem;
   font-size: 0.75rem;
   color: var(--ui-text-tertiary);
 }

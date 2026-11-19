@@ -196,7 +196,8 @@ export function Throne({
     const pending = press.current
     if (pending && !drag) {
       const pointer = local(e)
-      if (Math.hypot(pointer.x - pending.start.x, pointer.y - pending.start.y) >= DRAG_START) {
+      // Thresholds are screen pixels: at 50% zoom a stage pixel is half a real one.
+      if (Math.hypot(pointer.x - pending.start.x, pointer.y - pending.start.y) * zoom >= DRAG_START) {
         setConnectFrom(null)
         setDrag({ from: pending.from, vineId: pending.vineId, pointer })
       }
@@ -214,7 +215,7 @@ export function Throne({
       const end = tileAtPointer(local(e), tileDrag.offset)
       // A press that barely moved is a click: finish a connection that was picked
       // up, or choose the tile as the order's target.
-      if (Math.hypot(end.x - tileDrag.start.x, end.y - tileDrag.start.y) < 4) {
+      if (Math.hypot(end.x - tileDrag.start.x, end.y - tileDrag.start.y) * zoom < 4) {
         if (connectFrom && connectFrom !== tileDrag.id) {connectTo(tileDrag.id)}
         else {onSelect(tileDrag.id)}
       }
@@ -251,7 +252,12 @@ export function Throne({
   }
   const nudge = (id: string, e: React.KeyboardEvent) => {
     if ((e.target as Element) !== e.currentTarget) {return}
-    if (e.key === 'Enter' || e.key === ' ') {e.preventDefault(); onSelect(id); return}
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault()
+      if (connectFrom && connectFrom !== id) {connectTo(id)}
+      else {onSelect(id)}
+      return
+    }
     const delta = { ArrowLeft: [-KEYBOARD_STEP, 0], ArrowRight: [KEYBOARD_STEP, 0], ArrowUp: [0, -KEYBOARD_STEP], ArrowDown: [0, KEYBOARD_STEP] }[e.key]
     if (!delta) {return}
     e.preventDefault()
@@ -277,7 +283,7 @@ export function Throne({
       </div>
       <div className="throne-viewport">
       <div className="throne-sizer" style={{ width: stageSize.width * zoom, height: stageSize.height * zoom }}>
-      <div className="throne-stage" onPointerCancel={() => {press.current = null; setDrag(null); setTileDrag(null); setDraftAt({})}} onPointerMove={move} onPointerUp={drop} ref={stage} style={{ transform: `scale(${zoom})`, width: stageSize.width, height: stageSize.height }}>
+      <div className="throne-stage" onPointerCancel={() => {press.current = null; setDrag(null); setTileDrag(null); setDraftAt({}); setConnectFrom(null); setHover(null)}} onPointerMove={move} onPointerUp={drop} ref={stage} style={{ transform: `scale(${zoom})`, width: stageSize.width, height: stageSize.height }}>
         <svg aria-hidden="false" className="throne-vines">
           {cardBottom && layout.positions.delegator && (
             <Vine decorative from={cardBottom} to={{ x: at('delegator').x + TILE.width / 2, y: at('delegator').y }} />

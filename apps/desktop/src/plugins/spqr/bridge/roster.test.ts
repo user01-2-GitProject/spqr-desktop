@@ -58,5 +58,7 @@ describe('agentLabel', () => {
     expect(agentLabel({ id: 'iggy', description: 'iggy (Muse Spark) — personal agent' })).toBe('iggy')
     expect(agentLabel({ id: 'codex', description: '' })).toBe('codex')
     expect(agentLabel({ id: 'codex' })).toBe('codex')
+    // A user-named agent with regex characters must not break every picker.
+    expect(agentLabel({ id: 'c++', description: 'C++ on local tools' })).toBe('c++ · local tools')
   })
 })
