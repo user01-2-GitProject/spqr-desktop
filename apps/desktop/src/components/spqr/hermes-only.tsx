@@ -3,12 +3,17 @@ import type { ReactNode } from 'react'
 
 import { $hermesConnected } from '@/store/spqr-engine'
 
-/** Shows `children` only while Hermes is connected; otherwise an inactive notice. */
-export function HermesOnly({ children, what }: { children: ReactNode; what: string }) {
+/** Shows `children` only while Hermes is connected; otherwise `fallback` (SPQR's
+ *  own version of the feature) or, with none, an inactive notice. */
+export function HermesOnly({ children, fallback, what }: { children: ReactNode; fallback?: ReactNode; what: string }) {
   const connected = useStore($hermesConnected)
 
   if (connected) {
     return <>{children}</>
+  }
+
+  if (fallback) {
+    return <>{fallback}</>
   }
 
   return (

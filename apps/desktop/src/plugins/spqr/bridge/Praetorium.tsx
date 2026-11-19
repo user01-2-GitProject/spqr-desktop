@@ -25,6 +25,7 @@ import {
 import { delegateThroughBridge } from '../workflow/runtime'
 import { $workflowLayout, updateWorkflowLayout } from '../workflow/store'
 import { $bridgeBotCreateRequested, BRIDGE_BOTS_EVENT, loadBridgeBots, saveBridgeBots, type BridgeBot } from './bots'
+import { saveBotsFreeingTiles } from './bot-store'
 import { BotsDrawer } from './BotsDrawer'
 import { EMPERORS, loadEmperor, personaFor, saveEmperor, type EmperorOption } from './emperors'
 import { useBridgeText } from './i18n'
@@ -193,13 +194,8 @@ export function Praetorium({ api = window.spqrDesktop?.bridge }: { api?: BridgeA
   }
 
   const saveBots = (next: BridgeBot[]) => {
-    const remaining = new Set(next.map(bot => bot.id))
-    updateWorkflowLayout(current => Object.values(current.positions).reduce((layout, position) =>
-      position.occupant?.botId && !remaining.has(position.occupant.botId)
-        ? assignWorkflowOccupant(layout, position.id, null)
-        : layout, current))
     setBots(next)
-    saveBridgeBots(next)
+    saveBotsFreeingTiles(next)
   }
 
   const accessFor = (botId?: string) => write ? 'write' as const : bots.find(item => item.id === botId)?.defaultAccess ?? 'read_only'
