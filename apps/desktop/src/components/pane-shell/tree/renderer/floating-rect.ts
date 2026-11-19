@@ -236,7 +236,10 @@ export function resizeFloatingRect(
   return { x: left, y: top, width: right - left, height: bottom - top }
 }
 
-/** Deliberate first-run SPQR tiling. Unknown panes receive a grid cascade. */
+/** Deliberate first-run SPQR tiling. Unknown panes receive a grid cascade.
+ *  Every column, and the splits inside the left and centre columns, keep a
+ *  fixed share of the screen whether or not their neighbours are open, so a
+ *  window never balloons to fill the space of windows that are hidden. */
 export function defaultSpqrRects(ids: readonly string[], viewport: FloatingViewport): Record<string, FloatingRect> {
   const top = viewport.top
   const bottom = usableBottom(viewport)
@@ -245,18 +248,16 @@ export function defaultSpqrRects(ids: readonly string[], viewport: FloatingViewp
   const columns = [
     { ids: ['sessions', 'spqr:command'], weight: .15 },
     { ids: ['workspace', 'spqr:everyone', 'hermes-bots:pane'], weight: .25 },
-    { ids: ['spqr:forum'], weight: .35 },
-    { ids: ['spqr:workflow'], weight: .1 },
+    { ids: ['spqr:forum'], weight: .45 },
     { ids: ['files', 'spqr:chats', 'spqr:feynman'], weight: .15 }
-  ].filter(column => column.ids.some(id => ids.includes(id)))
-  const totalWeight = columns.reduce((sum, column) => sum + column.weight, 0)
+  ]
   const cuts = [0]
 
   columns.slice(0, -1).forEach(() => {
     const previousWeight = columns
       .slice(0, cuts.length)
       .reduce((sum, item) => sum + item.weight, 0)
-    cuts.push(Math.round(width * previousWeight / totalWeight / FLOATING_GRID) * FLOATING_GRID)
+    cuts.push(Math.round(width * previousWeight / FLOATING_GRID) * FLOATING_GRID)
   })
   cuts.push(width)
 
@@ -268,30 +269,18 @@ export function defaultSpqrRects(ids: readonly string[], viewport: FloatingViewp
     if (ids.includes(id)) {rects[id] = { x: x1, y: y1, width: x2 - x1, height: y2 - y1 }}
   }
 
-  const left = bounds.get('sessions')
-  if (left) {
-    const splitLeft = ids.includes('sessions') && ids.includes('spqr:command')
-    put('sessions', left[0], top, left[1], splitLeft ? halfLeft : bottom)
-    put('spqr:command', left[0], splitLeft ? halfLeft : top, left[1], bottom)
-  }
+  const left = bounds.get('sessions')!
+  put('sessions', left[0], top, left[1], halfLeft)
+  put('spqr:command', left[0], halfLeft, left[1], bottom)
 
-  const center = bounds.get('workspace')
-  if (center) {
-    const hasBottom = ids.includes('spqr:everyone') || ids.includes('hermes-bots:pane')
-    const splitCenter = ids.includes('workspace') && hasBottom
-    const bottomTop = splitCenter ? workspaceBottom : top
-    const centerMid = center[0] + Math.round((center[1] - center[0]) / 2 / FLOATING_GRID) * FLOATING_GRID
-    const splitBottom = ids.includes('spqr:everyone') && ids.includes('hermes-bots:pane')
-    put('workspace', center[0], top, center[1], splitCenter ? workspaceBottom : bottom)
-    put('spqr:everyone', center[0], bottomTop, splitBottom ? centerMid : center[1], bottom)
-    put('hermes-bots:pane', splitBottom ? centerMid : center[0], bottomTop, center[1], bottom)
-  }
+  const center = bounds.get('workspace')!
+  const centerMid = center[0] + Math.round((center[1] - center[0]) / 2 / FLOATING_GRID) * FLOATING_GRID
+  put('workspace', center[0], top, center[1], workspaceBottom)
+  put('spqr:everyone', center[0], workspaceBottom, centerMid, bottom)
+  put('hermes-bots:pane', centerMid, workspaceBottom, center[1], bottom)
 
-  const forum = bounds.get('spqr:forum')
-  if (forum) {put('spqr:forum', forum[0], top, forum[1], bottom)}
-
-  const workflow = bounds.get('spqr:workflow')
-  if (workflow) {put('spqr:workflow', workflow[0], top, workflow[1], bottom)}
+  const forum = bounds.get('spqr:forum')!
+  put('spqr:forum', forum[0], top, forum[1], bottom)
 
   // The far-right column: Files on top, then the Library and the Feynman
   // terminal sharing the space below it. Either half-edge window may be absent
