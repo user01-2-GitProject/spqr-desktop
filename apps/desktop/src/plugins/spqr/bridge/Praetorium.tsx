@@ -453,7 +453,7 @@ export function Praetorium({ api = window.spqrDesktop?.bridge }: { api?: BridgeA
               <button aria-expanded={botsOpen} onClick={() => {setBotFormOnOpen(false); setBotsOpen(value => !value)}} type="button">Bots</button>
             </>}
           />
-          <p className="praetorium-hint">Pick each tile's agent from its menu. Drag from a tile's lower dot to another tile to connect them; click a vine to cut it. Click a tile to send it your next order.</p>
+          <p className="praetorium-hint">Pick each tile's agent from its menu. Click a tile's lower dot, then another tile, to connect them (Esc cancels); click a vine to remove it. Click a tile to send it your next order; drag it to move it.</p>
           {botsOpen && <BotsDrawer agents={agents} bots={bots} key={String(botFormOnOpen)} onChange={saveBots} slot={roster.slot} startOpen={botFormOnOpen} />}
         </section>
 

@@ -38,9 +38,9 @@ describe('Throne workflow graph', () => {
   it('cuts only the clicked vine and keeps disconnected positions visible', () => {
     const { layout, onCutVine, view, ...props } = setup()
     expect(within(document.querySelector('[data-throne-square="position-2"]')!).getByText('Ready')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Cut the vine to Adiutor II' }))
-    expect(onCutVine).not.toHaveBeenCalled()
-    fireEvent.click(screen.getAllByRole('button', { name: 'Cut the vine to Adiutor II' })[1]!)
+    // Jimmy (2026-11-19): "grapevines one click on and one click off".
+    fireEvent.click(screen.getByRole('button', { name: 'Remove the vine to Adiutor II' }))
+    expect(onCutVine).toHaveBeenCalledTimes(1)
     expect(onCutVine).toHaveBeenCalledWith('a')
     view.rerender(<Throne {...props} layout={unplugWorkflowVine(layout, 'a')} onCutVine={onCutVine} />)
     expect(within(document.querySelector('[data-throne-square="position-2"]')!).getByText('not connected')).toBeTruthy()
@@ -73,6 +73,7 @@ describe('Throne workflow graph', () => {
     const destination = document.querySelector('[data-throne-input="position-4"]')!
     document.elementsFromPoint = () => [destination]
     fireEvent.pointerDown(screen.getByRole('button', { name: 'Adiutor II outgoing vine port' }), { pointerId: 1, clientX: 10, clientY: 10 })
+    fireEvent.pointerMove(document.querySelector('.throne-stage')!, { pointerId: 1, clientX: 100, clientY: 100 })
     fireEvent.pointerUp(document.querySelector('.throne-stage')!, { pointerId: 1, clientX: 100, clientY: 100 })
     expect(onAddVine).toHaveBeenCalledWith('position-2', 'position-4')
   })
@@ -88,7 +89,7 @@ describe('Throne workflow graph', () => {
     const { onMovePosition, onTidy } = setup()
     const tile = document.querySelector('[data-throne-square="position-2"]')!
     fireEvent.keyDown(tile, { key: 'ArrowRight' })
-    expect(onMovePosition).toHaveBeenCalledWith('position-2', { x: 120, y: 540 })
+    expect(onMovePosition).toHaveBeenCalledWith('position-2', { x: 82, y: 410 })
     fireEvent.click(screen.getByRole('button', { name: 'Tidy' }))
     expect(onTidy).toHaveBeenCalled()
   })
@@ -101,15 +102,16 @@ describe('Throne workflow graph', () => {
     fireEvent.pointerMove(stage, { pointerId: 2, clientX: 153, clientY: 474 })
     expect(onMovePosition).not.toHaveBeenCalled()
     fireEvent.pointerUp(stage, { pointerId: 2, clientX: 153, clientY: 474 })
-    expect(onMovePosition).toHaveBeenCalledWith('position-2', { x: 163, y: 604 })
+    expect(onMovePosition).toHaveBeenCalledWith('position-2', { x: 125, y: 474 })
   })
 
   it('attaches vines to the visible output and input ports', () => {
     const { view } = setup()
-    const paths = Array.from(view.container.querySelectorAll('.throne-vine-stem')).map(path => path.getAttribute('d'))
+    const paths = Array.from(view.container.querySelectorAll('.throne-vine:not([data-emperor]) .throne-vine-stem')).map(path => path.getAttribute('d')!)
 
-    expect(paths).toContain('M440,456 C310,456 310,540 180,540')
-    expect(paths).toContain('M440,456 C440,528 360,468 360,540')
+    // From the Legatus' lower dot (308+72, 270+64) to each Adiutor's upper dot.
+    expect(paths.some(d => d.startsWith('M380,334') && d.endsWith('134,410'))).toBe(true)
+    expect(paths.some(d => d.startsWith('M380,334') && d.endsWith('298,410'))).toBe(true)
   })
 
   it('accepts a vine only on an input port, not the node body', () => {
@@ -117,8 +119,58 @@ describe('Throne workflow graph', () => {
     const body = document.querySelector('[data-throne-square="position-4"]')!
     document.elementsFromPoint = () => [body]
     fireEvent.pointerDown(screen.getByRole('button', { name: 'Adiutor II outgoing vine port' }), { pointerId: 1, clientX: 10, clientY: 10 })
+    fireEvent.pointerMove(document.querySelector('.throne-stage')!, { pointerId: 1, clientX: 100, clientY: 100 })
     fireEvent.pointerUp(document.querySelector('.throne-stage')!, { pointerId: 1, clientX: 100, clientY: 100 })
 
     expect(onAddVine).not.toHaveBeenCalled()
+  })
+
+  it('connects with one click on a lower dot and one on another tile', () => {
+    const { onAddVine } = setup()
+    const source = screen.getByRole('button', { name: 'Adiutor II outgoing vine port' })
+    fireEvent.click(source)
+    expect(source.getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: 'Adiutor IV incoming vine port' }))
+    expect(onAddVine).toHaveBeenCalledWith('position-2', 'position-4')
+    expect(source.getAttribute('aria-pressed')).toBe('false')
+
+    // The whole tile is a target too, and a picked-up vine can be dropped with Escape.
+    fireEvent.click(screen.getByRole('button', { name: 'Adiutor III outgoing vine port' }))
+    const tile = document.querySelector('[data-throne-square="position-4"]')!
+    const stage = document.querySelector('.throne-stage')!
+    fireEvent.pointerDown(tile, { pointerId: 4, clientX: 400, clientY: 420 })
+    fireEvent.pointerUp(stage, { pointerId: 4, clientX: 400, clientY: 420 })
+    expect(onAddVine).toHaveBeenLastCalledWith('position-3', 'position-4')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Adiutor II outgoing vine port' }))
+    fireEvent.keyDown(window, { key: 'Escape' })
+    fireEvent.click(screen.getByRole('button', { name: 'Adiutor IV incoming vine port' }))
+    expect(onAddVine).toHaveBeenCalledTimes(2)
+  })
+
+  it('draws a vine from the emperor down to the Legatus', () => {
+    const { view } = setup()
+    const emperorVine = view.container.querySelector('.throne-vine[data-emperor]')
+    expect(emperorVine).toBeTruthy()
+    // Decorative only: the Legatus is where orders start, so nothing to click or cut.
+    expect(emperorVine!.querySelector('.throne-vine-hit')).toBeNull()
+    expect(emperorVine!.querySelector('.throne-vine-stem')!.getAttribute('d')!.endsWith('380,270')).toBe(true)
+  })
+
+  it('zooms only when asked, within limits, and remembers the setting', () => {
+    localStorage.removeItem('spqr:praetorium-zoom:v1')
+    setup()
+    const stage = document.querySelector<HTMLElement>('.throne-stage')!
+    expect(stage.style.transform).toBe('scale(1)')
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }))
+    expect(stage.style.transform).toBe('scale(1.1)')
+    expect(screen.getByText('110%')).toBeTruthy()
+    expect(localStorage.getItem('spqr:praetorium-zoom:v1')).toBe('1.1')
+    for (let i = 0; i < 10; i++) {fireEvent.click(screen.getByRole('button', { name: 'Zoom out' }))}
+    expect(stage.style.transform).toBe('scale(0.5)')
+    expect((screen.getByRole('button', { name: 'Zoom out' }) as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Reset' }))
+    expect(stage.style.transform).toBe('scale(1)')
+    localStorage.removeItem('spqr:praetorium-zoom:v1')
   })
 })
