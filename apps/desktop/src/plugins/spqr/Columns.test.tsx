@@ -37,7 +37,7 @@ describe('the far-edge Library and Feynman windows', () => {
 
     expect(container.querySelector('[data-slot="spqr_library"]')).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'Library of Alexandria' })).toBeTruthy()
-    expect(screen.queryByRole('heading', { name: 'Feynman' })).toBeNull()
+    expect(screen.queryByRole('heading', { name: 'Varro' })).toBeNull()
     expect(screen.queryByTestId('feynman-terminal')).toBeNull()
 
     const alpha = await screen.findByRole('button', { name: 'Open Alpha' })
@@ -50,7 +50,7 @@ describe('the far-edge Library and Feynman windows', () => {
     const { container } = render(<FeynmanColumn />)
 
     expect(container.querySelector('[data-slot="spqr_feynman"]')).toBeTruthy()
-    expect(screen.getByRole('heading', { name: 'Feynman' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Varro' })).toBeTruthy()
     expect(screen.queryByRole('heading', { name: 'Library of Alexandria' })).toBeNull()
     expect(screen.getByTestId('feynman-terminal')).toBeTruthy()
   })

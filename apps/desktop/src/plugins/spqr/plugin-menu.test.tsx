@@ -81,10 +81,24 @@ describe('SPQR functional navigation', () => {
 
     expect(contribution?.area).toBe('titleBar.left')
     render(contribution?.render?.())
-    fireEvent.pointerDown(screen.getByRole('button', { name: 'Feynman' }), { button: 0, ctrlKey: false })
-    await waitFor(() => screen.getByRole('menuitem', { name: 'Show Feynman' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Show Feynman' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Varro' }))
     expect(hostMocks.revealPane).toHaveBeenCalledWith('spqr:feynman')
+  })
+
+  it('hides a shown window with one click on its door', async () => {
+    const tree = await import('@/components/pane-shell/tree/store')
+    const hide = vi.spyOn(tree, 'setSpqrWindowHidden')
+    hostMocks.revealPane.mockClear()
+    hostMocks.paneVisibility.mockReturnValueOnce(atom(true))
+    const contribution = registerPlugin().find(item => item.id === 'feynman-button')
+
+    render(contribution?.render?.())
+    const door = screen.getByRole('button', { name: 'Varro' })
+    expect(door.getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(door)
+    expect(hide).toHaveBeenCalledWith('spqr:feynman', true)
+    expect(hostMocks.revealPane).not.toHaveBeenCalledWith('spqr:feynman')
+    hide.mockRestore()
   })
 
   it('registers the Praetorium as its own window, with a titlebar door, in the SPQR product only', async () => {
@@ -103,9 +117,7 @@ describe('SPQR functional navigation', () => {
       // Hidden means unmounted: a closed Praetorium must not keep polling the daemon.
       expect((pane?.data as { lifecycleKeepAlive?: boolean }).lifecycleKeepAlive).toBeUndefined()
       render(button?.render?.())
-      fireEvent.pointerDown(screen.getByRole('button', { name: 'Praetorium' }), { button: 0, ctrlKey: false })
-      await waitFor(() => screen.getByRole('menuitem', { name: 'Show Praetorium' }))
-      fireEvent.click(screen.getByRole('menuitem', { name: 'Show Praetorium' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Praetorium' }))
       expect(hostMocks.revealPane).toHaveBeenCalledWith('spqr:bridge')
     } finally {
       window.spqrDesktop = spqrDesktop

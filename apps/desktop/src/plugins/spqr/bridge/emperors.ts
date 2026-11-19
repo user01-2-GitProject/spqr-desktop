@@ -250,7 +250,7 @@ export const EMPEROR_PERSONAS: Record<string, EmperorPersona> = {
       },
       {
         label: 'Define the thing first',
-        offer: 'Send the question to Feynman and have it taken to its bones: what it is made of, what causes it, and what is ours to do about it.',
+        offer: 'Send the question to Varro and have it taken to its bones: what it is made of, what causes it, and what is ours to do about it.',
         action: 'ask-feynman',
         why: 'The "define the thing" exercise recurs throughout the Meditations (e.g. 8.11): resolve a matter into cause, matter and purpose before acting.'
       },

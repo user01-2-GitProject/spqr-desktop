@@ -124,7 +124,7 @@ export function FeynmanColumn() {
   return (
     <div className="spqr-feynman" data-slot="spqr_feynman">
       <section className="spqr-feynman-section">
-        <h4>Feynman</h4>
+        <h4>Varro</h4>
         <FeynmanTerminal />
       </section>
     </div>

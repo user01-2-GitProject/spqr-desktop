@@ -10,12 +10,6 @@ import './command.css'
 
 import { host, type HermesPlugin, ROUTES_AREA, SIDEBAR_NAV_AREA, STATUSBAR_AREAS, TITLEBAR_AREAS, Tip } from '@hermes/plugin-sdk'
 import { useStore } from '@nanostores/react'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger
-} from '@/components/ui/dropdown-menu'
 import { raiseSpqrWindow } from '@/components/pane-shell/tree/spqr-floating-state'
 import { setSpqrWindowHidden, setTreePaneHidden, showAllHiddenSpqrWindows } from '@/components/pane-shell/tree/store'
 import { SettingsView } from '@/app/settings'
@@ -72,13 +66,11 @@ function ForumMenu() {
   return <WindowMenu badge={unread} label="Forum" paneId="spqr:everyone" />
 }
 
-/** A titlebar door onto one SPQR window: clicking reveals it; its dropdown
- *  menu offers hide/show for that specific window. */
+/** A titlebar door onto one SPQR window: one click shows it, the next hides it. */
 function WindowMenu({ label, paneId, badge = 0 }: { label: string; paneId: string; badge?: number }) {
   const shown = useStore(host.paneVisibility(paneId))
 
-  const toggle = (event: Event) => {
-    event.preventDefault()
+  const toggle = () => {
     if (shown) {
       // Remembered across launches, like the window's own Hide button.
       setSpqrWindowHidden(paneId, true)
@@ -90,25 +82,17 @@ function WindowMenu({ label, paneId, badge = 0 }: { label: string; paneId: strin
   }
 
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <button
-          className="rounded px-2 py-0.5 text-[0.75rem] text-(--ui-text-secondary) hover:bg-(--ui-bg-tertiary) hover:text-(--ui-text-primary) [-webkit-app-region:no-drag]"
-          type="button"
-        >
-          {badge ? `${label} · ${badge}` : label}
-        </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start">
-        <DropdownMenuItem onSelect={toggle}>
-          {shown ? `Hide ${label}` : `Show ${label}`}
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <button
+      aria-pressed={shown}
+      className="rounded px-2 py-0.5 text-[0.75rem] text-(--ui-text-secondary) hover:bg-(--ui-bg-tertiary) hover:text-(--ui-text-primary) aria-pressed:text-(--ui-text-primary) [-webkit-app-region:no-drag]"
+      onClick={toggle}
+      title={shown ? `Hide ${label}` : `Show ${label}`}
+      type="button"
+    >
+      {badge ? `${label} · ${badge}` : label}
+    </button>
   )
 }
-
-
 
 /** Every window door in the header, in order. Settings opens over the others,
  *  so Show all leaves it to its own door. */
@@ -209,7 +193,7 @@ const plugin: HermesPlugin = {
       id: 'feynman-button',
       area: TITLEBAR_AREAS.left,
       order: 20.7,
-      render: () => <WindowMenu label="Feynman" paneId="spqr:feynman" />
+      render: () => <WindowMenu label="Varro" paneId="spqr:feynman" />
     })
     ctx.register({
       id: 'settings-button',
@@ -318,7 +302,7 @@ const plugin: HermesPlugin = {
     ctx.register({
       id: 'feynman',
       area: 'panes',
-      title: 'Feynman',
+      title: 'Varro',
       data: {
         placement: 'main',
         width: '300px',
