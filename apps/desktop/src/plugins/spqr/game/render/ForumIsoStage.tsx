@@ -59,10 +59,11 @@ export function colosseumArchitecture(
     cavea,
     arcadePoints: [-0.82, -0.62, -0.41, -0.2, 0, 0.2, 0.41, 0.62, 0.82].map(ellipsePoint),
     mastPoints: [-0.72, -0.36, 0, 0.36, 0.72].map(ellipsePoint),
+    // Gates reach 18px (+ stroke) past the cavea on each side; mast tops rise 27px above it.
     bounds: [
-      { x: center.x - cavea.rx, y: center.y },
-      { x: center.x + cavea.rx, y: center.y },
-      { x: center.x, y: center.y - cavea.ry - 24 },
+      { x: center.x - cavea.rx - 20, y: center.y },
+      { x: center.x + cavea.rx + 20, y: center.y },
+      { x: center.x, y: center.y - cavea.ry - 30 },
       { x: center.x, y: center.y + cavea.ry }
     ]
   }

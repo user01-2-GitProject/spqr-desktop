@@ -28,7 +28,7 @@ export function SpqrSetupSettings() {
       <div>
         <h3 className="font-medium">SPQR setup</h3>
         <p className="text-sm text-(--ui-text-tertiary)">
-          Reconnect the Bridge, choose the Brain and emperor, or move the Library of Alexandria.
+          Reconnect Rubicon, choose the Brain and emperor, or move the Library of Alexandria.
         </p>
       </div>
       <Button className="w-fit" onClick={() => void runAgain()} type="button" variant="outline">

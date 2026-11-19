@@ -582,6 +582,10 @@
   font-size: 0.8125rem;
   padding: 0 0.3rem;
 }
+.throne-occupant:focus {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--dt-primary);
+}
 .throne-remove {
   position: absolute;
   top: 0.2rem;

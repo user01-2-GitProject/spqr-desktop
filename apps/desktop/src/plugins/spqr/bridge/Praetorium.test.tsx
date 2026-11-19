@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { Praetorium } from './Praetorium'
@@ -10,6 +10,7 @@ import { $workflowDelegations } from '../workflow/delegation'
 import { EMPEROR_PERSONAS, type EmperorAction } from './emperors'
 import { $everyoneChatDraft } from '../chat/everyone-draft'
 import { $bridgeBotCreateRequested, requestBridgeBotCreation } from './bots'
+import { loadSpqrRoster } from './roster'
 import { RoomTaskPanel } from '../game/RoomTaskPanel'
 import { $forumRoomTeams, resetForumRoomTeams, setForumRoomTeamMember } from '../game/room-policy'
 
@@ -194,6 +195,52 @@ describe('Praetorium', () => {
     await waitFor(() => expect(api.start).toHaveBeenCalledWith(expect.objectContaining({
       slot: 'caesar', agent_id: 'codex', access: 'write', context: expect.stringContaining('Keep the audit trail concise.')
     })))
+  })
+
+  it('clears every tile occupied by a deleted bot', async () => {
+    render(<Praetorium api={fake()} />)
+    await screen.findByRole('option', { name: 'Adiutor II · codex' })
+    fireEvent.click(screen.getByRole('button', { name: 'Bots' }))
+    fireEvent.click(screen.getByRole('button', { name: 'New bot' }))
+    fireEvent.change(screen.getByLabelText('Bot name'), { target: { value: 'Temporary Bot' } })
+    fireEvent.change(screen.getByLabelText('Bot base agent'), { target: { value: 'caesar\0codex' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save bot' }))
+
+    const botId = JSON.parse(localStorage.getItem('spqr-bridge:bots:v1')!)[0].id as string
+    fireEvent.change(screen.getByRole('combobox', { name: 'Legatus agent' }), { target: { value: `bot\0${botId}` } })
+    fireEvent.change(screen.getByRole('combobox', { name: 'Adiutor II agent' }), { target: { value: `bot\0${botId}` } })
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+
+    await waitFor(() => expect($workflowLayout.get().positions.delegator?.occupant).toBeNull())
+    expect($workflowLayout.get().positions['position-2']?.occupant).toBeNull()
+    expect((screen.getByRole('button', { name: 'Give order' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('keeps a manual write choice across a roster refresh', async () => {
+    const api = fake()
+    render(<Praetorium api={api} />)
+    await screen.findByRole('option', { name: 'Adiutor II · codex' })
+    fireEvent.click(screen.getByRole('button', { name: 'Bots' }))
+    fireEvent.click(screen.getByRole('button', { name: 'New bot' }))
+    fireEvent.change(screen.getByLabelText('Bot name'), { target: { value: 'Read Bot' } })
+    fireEvent.change(screen.getByLabelText('Bot base agent'), { target: { value: 'caesar\0codex' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save bot' }))
+
+    const botId = JSON.parse(localStorage.getItem('spqr-bridge:bots:v1')!)[0].id as string
+    fireEvent.change(screen.getByRole('combobox', { name: 'Adiutor II agent' }), { target: { value: `bot\0${botId}` } })
+    fireEvent.change(screen.getByRole('combobox', { name: 'Order goes to' }), { target: { value: 'position-2' } })
+    fireEvent.click(screen.getByRole('button', { name: /More options/ }))
+    const write = screen.getByLabelText('Ask for write access (needs a grant)') as HTMLInputElement
+    fireEvent.click(write)
+    expect(write.checked).toBe(true)
+
+    // Let the refreshed roster render and its effects run before checking.
+    await act(async () => {
+      await loadSpqrRoster(api, true)
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+
+    expect(write.checked).toBe(true)
   })
 
   it('opens the bot form when Party asked for one before the window mounted', async () => {

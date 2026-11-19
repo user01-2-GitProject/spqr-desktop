@@ -121,7 +121,7 @@ export function SpqrOnboardingStep({
         <div className="mt-4 flex flex-wrap gap-2">
           {status.bridge.venv !== 'ok' && (
             <Button disabled={!status.bridge.uv} onClick={() => void run(api.installBridge)} type="button">
-              Install Bridge
+              Install Rubicon
             </Button>
           )}
           {(status.bridge.config !== 'ok' || status.bridge.registry !== 'ok') && (

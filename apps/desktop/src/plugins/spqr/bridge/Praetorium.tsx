@@ -130,9 +130,10 @@ export function Praetorium({ api = window.spqrDesktop?.bridge }: { api?: BridgeA
     if (!roster.slot) {return}
     const known = new Set(agents.map(agent => agent.id))
     setBots(current => {
-      const next = current.map(bot => known.has(bot.agentId) ? { ...bot, slot: roster.slot } : bot)
+      const next = current.map(bot => known.has(bot.agentId) && bot.slot !== roster.slot ? { ...bot, slot: roster.slot } : bot)
 
-      if (next.some((bot, index) => bot.slot !== current[index]?.slot)) {saveBridgeBots(next)}
+      if (next.every((bot, index) => bot === current[index])) {return current}
+      saveBridgeBots(next)
 
       return next
     })
@@ -164,7 +165,7 @@ export function Praetorium({ api = window.spqrDesktop?.bridge }: { api?: BridgeA
   const currentDelegation = delegations.find(item => item.id === delegationId) ?? null
   const signatureOptions = personaFor(emperor.id)?.signatureOptions ?? []
 
-  useEffect(() => {setWrite(toBot?.defaultAccess === 'write')}, [toBot])
+  useEffect(() => {setWrite(toBot?.defaultAccess === 'write')}, [toBot?.defaultAccess, toBot?.id])
 
   const occupantChoices = useMemo(() => (positionId: string): OccupantChoice[] => {
     const occupant = layout.positions[positionId]?.occupant
@@ -192,6 +193,11 @@ export function Praetorium({ api = window.spqrDesktop?.bridge }: { api?: BridgeA
   }
 
   const saveBots = (next: BridgeBot[]) => {
+    const remaining = new Set(next.map(bot => bot.id))
+    updateWorkflowLayout(current => Object.values(current.positions).reduce((layout, position) =>
+      position.occupant?.botId && !remaining.has(position.occupant.botId)
+        ? assignWorkflowOccupant(layout, position.id, null)
+        : layout, current))
     setBots(next)
     saveBridgeBots(next)
   }
