@@ -164,6 +164,32 @@ describe('memory graph interactions', () => {
     expect(stageTransform()).toContain('scale(2.5)')
   })
 
+  // Jimmy (2026-11-19): "graph doesnt work" — a 528-note library drew every
+  // note on one ring with overlapping labels.
+  it('spreads a large library without overlapping notes and labels only the hubs', () => {
+    const many: MemoryNote[] = Array.from({ length: 300 }, (_, index) => ({
+      id: `n${index}`,
+      title: `Note ${index}`,
+      content: index > 0 ? `[[Note ${index % 7}]]` : '',
+      updatedAt: '',
+      revision: '1'
+    }))
+    render(<MemoryGraph copy={copy} notes={many} onSelect={vi.fn()} selectedId={null} />)
+    const nodes = [...screen.getByLabelText(copy.canvasLabel).querySelectorAll<SVGGElement>('g[role="button"]')]
+    const points = nodes.map(node => node.getAttribute('transform')!.match(/translate\(([-\d.]+) ([-\d.]+)\)/)!.slice(1).map(Number))
+
+    expect(points).toHaveLength(300)
+    let closest = Infinity
+    for (let a = 0; a < points.length; a++) for (let b = a + 1; b < points.length; b++) {
+      closest = Math.min(closest, Math.hypot(points[a]![0]! - points[b]![0]!, points[a]![1]! - points[b]![1]!))
+    }
+    expect(closest).toBeGreaterThan(30)
+    // The seven hub notes everyone links to are labelled; most notes are not.
+    const labels = nodes.filter(node => node.querySelector('text')).map(node => node.querySelector('text')!.textContent)
+    expect(labels).toEqual(expect.arrayContaining(['Note 0', 'Note 1', 'Note 6']))
+    expect(labels.length).toBeLessThanOrEqual(24)
+  })
+
   it('does not enable a selection-based filter without a selected note', () => {
     render(<MemoryGraph copy={copy} notes={notes} onSelect={vi.fn()} selectedId={null} />)
     expect((screen.getByRole('checkbox', { name: copy.neighbors }) as HTMLInputElement).disabled).toBe(true)

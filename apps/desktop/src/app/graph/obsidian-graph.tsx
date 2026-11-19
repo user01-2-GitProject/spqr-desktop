@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 
 import { DEFAULT_MEMORY_GRAPH_COPY, MemoryGraph } from '@/plugins/spqr/memory/MemoryGraph'
 import type { MemoryNote } from '@/plugins/spqr/memory/types'
+import { LIBRARY_CHANGED_EVENT, vaultName } from '@/plugins/spqr/library-vault'
 import type { LibraryApi, SetupApi } from '@/plugins/spqr/setup-api'
 
 interface Props {
@@ -47,6 +48,10 @@ export function ObsidianGraph({
 
   useEffect(() => {
     void load()
+    // The Library window can change the vault too; both windows stay mounted.
+    const reload = () => void load()
+    window.addEventListener(LIBRARY_CHANGED_EVENT, reload)
+    return () => window.removeEventListener(LIBRARY_CHANGED_EVENT, reload)
   }, [load])
 
   const chooseLibrary = async () => {
@@ -61,7 +66,7 @@ export function ObsidianGraph({
         setError(result.error)
         return
       }
-      await load()
+      window.dispatchEvent(new Event(LIBRARY_CHANGED_EVENT))
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason))
     }
@@ -88,6 +93,12 @@ export function ObsidianGraph({
   return (
     <div className="grid h-full min-h-[25rem] grid-rows-[minmax(0,1fr)_auto] gap-3 overflow-auto p-3">
       <div>
+        <div className="mb-2 flex items-center justify-between gap-2 text-sm text-(--ui-text-tertiary)">
+          <span className="truncate" title={directory}>{vaultName(directory)}</span>
+          <Button disabled={!setup} onClick={() => void chooseLibrary()} size="sm" type="button" variant="outline">
+            Change vault…
+          </Button>
+        </div>
         <MemoryGraph
           copy={{ ...DEFAULT_MEMORY_GRAPH_COPY, empty: 'No Markdown notes found in this Library folder.' }}
           notes={notes}

@@ -55,6 +55,47 @@ const WIDTH = 1000
 const HEIGHT = 600
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
 
+const LARGE_GRAPH = 200
+/** In graphs bigger than this, only the selection, its neighbors and the hubs carry labels. */
+const LABEL_LIMIT = 80
+const HUB_LABELS = 24
+const SPIRAL_SPACING = 46
+const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5))
+
+function degrees(graph: MemoryGraphModel): Map<string, number> {
+  const degree = new Map(graph.nodes.map(node => [node.id, 0]))
+
+  for (const edge of graph.edges) {
+    if (edge.source === edge.target) {continue}
+    degree.set(edge.source, (degree.get(edge.source) ?? 0) + 1)
+    degree.set(edge.target, (degree.get(edge.target) ?? 0) + 1)
+  }
+
+  return degree
+}
+
+/** Notes ordered by link count, most linked first; ties keep their list order. */
+function byDegree(graph: MemoryGraphModel): string[] {
+  const degree = degrees(graph)
+
+  return graph.nodes
+    .map((node, index) => ({ id: node.id, index, degree: degree.get(node.id) ?? 0 }))
+    .sort((a, b) => b.degree - a.degree || a.index - b.index)
+    .map(item => item.id)
+}
+
+function spiral(graph: MemoryGraphModel): Record<string, Point> {
+  const points: Record<string, Point> = Object.create(null)
+
+  byDegree(graph).forEach((id, index) => {
+    const radius = SPIRAL_SPACING * Math.sqrt(index + 0.5)
+    const angle = index * GOLDEN_ANGLE
+    points[id] = { x: WIDTH / 2 + Math.cos(angle) * radius, y: HEIGHT / 2 + Math.sin(angle) * radius }
+  })
+
+  return points
+}
+
 /** Deterministic force relaxation, with no perpetual motion or animation dependency. */
 function layout(graph: MemoryGraphModel): Record<string, Point> {
   const points: Record<string, Point> = Object.create(null)
@@ -66,8 +107,10 @@ function layout(graph: MemoryGraphModel): Record<string, Point> {
       count === 1 ? { x: 500, y: 300 } : { x: 500 + Math.cos(angle) * radius, y: 300 + Math.sin(angle) * radius }
   })
 
-  // Bound pairwise work for large libraries; every node remains in the map and list.
-  if (count > 200) {return points}
+  // Large libraries skip the pairwise relaxation (it is O(n²)) and use a
+  // sunflower spiral instead: evenly spaced, no overlap, best-linked notes in
+  // the middle. fitView scales the whole spread into the window.
+  if (count > LARGE_GRAPH) {return spiral(graph)}
 
   for (let step = 0; step < 65; step++) {
     const forces: Record<string, Point> = Object.create(null)
@@ -190,6 +233,14 @@ export function MemoryGraph({ notes, selectedId, onSelect, copy = DEFAULT_MEMORY
   }, [graph, selectedId])
 
   const visibleNodes = localOnly && selectedId ? graph.nodes.filter(node => neighbors.has(node.id)) : graph.nodes
+  // Hundreds of labels in one view are unreadable: past LABEL_LIMIT only the
+  // selection, its neighbors and the best-linked hubs are labelled (every note
+  // keeps its title on hover and in the list below).
+  const labelled = useMemo(() => {
+    if (visibleNodes.length <= LABEL_LIMIT) {return null}
+
+    return new Set([...neighbors, ...byDegree(graph).slice(0, HUB_LABELS)])
+  }, [graph, neighbors, visibleNodes.length])
   const visibleIds = new Set(visibleNodes.map(node => node.id))
   const visibleEdges = graph.edges.filter(edge => visibleIds.has(edge.source) && visibleIds.has(edge.target))
 
@@ -380,9 +431,11 @@ export function MemoryGraph({ notes, selectedId, onSelect, copy = DEFAULT_MEMORY
                       strokeDasharray={node.missing ? '3 3' : undefined}
                       strokeWidth={node.id === selectedId ? 3 : 1.5}
                     />
-                    <text fill="currentColor" fontSize="12" textAnchor="middle" y="27">
-                      {node.title.length > 32 ? `${node.title.slice(0, 31)}…` : node.title}
-                    </text>
+                    {(!labelled || labelled.has(node.id)) && (
+                      <text fill="currentColor" fontSize="12" textAnchor="middle" y="27">
+                        {node.title.length > 32 ? `${node.title.slice(0, 31)}…` : node.title}
+                      </text>
+                    )}
                   </g>
                 )
               })}

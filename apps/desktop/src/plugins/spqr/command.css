@@ -534,3 +534,20 @@ p.wordmark {
 .spqr-bust-art {
   object-fit: contain;
 }
+
+/* Library window: which vault is open, and the one-click way to change it. */
+.spqr-vault {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+  font-size: 0.75rem;
+  color: var(--ui-text-tertiary);
+}
+.spqr-vault-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

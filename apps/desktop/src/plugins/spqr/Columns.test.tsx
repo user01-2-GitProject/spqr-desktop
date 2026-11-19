@@ -70,4 +70,25 @@ describe('the far-edge Library and Feynman windows', () => {
     expect(await screen.findByText('Showing the first notes returned by the Library.')).toBeTruthy()
     expect(screen.queryByRole('status')).toBeNull()
   })
+
+  // Jimmy (2026-11-19): "need an easy way to reset which vault".
+  it('names the open vault and changes it in one click, telling the other map to re-read', async () => {
+    const list = vi.fn(async () => ({ directory: '/home/jimmy/Library of Alexandria', notes: [], truncated: false }))
+    const chooseFolder = vi.fn(async () => '/home/jimmy/Other Vault')
+    const setLibraryPath = vi.fn(async () => ({ ok: true }))
+    const changed = vi.fn()
+    window.addEventListener('spqr:library-changed', changed)
+    ;(window as unknown as { spqrDesktop: unknown }).spqrDesktop = { library: { list }, setup: { chooseFolder, setLibraryPath } }
+
+    render(<LibraryColumn />)
+
+    expect(await screen.findByText('Library of Alexandria')).toBeTruthy()
+    await act(async () => {fireEvent.click(screen.getByRole('button', { name: 'Change vault…' }))})
+
+    expect(chooseFolder).toHaveBeenCalledWith('library')
+    expect(setLibraryPath).toHaveBeenCalledWith('/home/jimmy/Other Vault')
+    expect(changed).toHaveBeenCalledTimes(1)
+    expect(list).toHaveBeenCalledTimes(2)
+    window.removeEventListener('spqr:library-changed', changed)
+  })
 })
