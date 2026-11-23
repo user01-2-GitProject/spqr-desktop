@@ -515,6 +515,13 @@
        to the value the app actually renders at. */
     --radius-scalar: 0.2;
 
+    /* Motion easing tokens — per AUDIT.md, extend these rather than hand-typing
+       cubic-beziers. Strong ease-out for entering/exiting UI; ease-in-out for
+       on-screen movement; drawer curve for sheets/drawers. */
+    --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+    --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+    --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+
     /* Space under last message vs overlay composer — driven by the measured composer DOCK height (see
        composer/index.tsx), which covers the micro-action strip, the status stack, the composer, and the
        underside strip in one number.
