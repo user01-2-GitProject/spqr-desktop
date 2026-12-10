@@ -1,0 +1,3 @@
+[12-8-26] [-] spqr-desktop: main branch unprotected (private repo, Pro required); Actions allow all actions, no SHA pinning
+**Learning:** spqr-desktop (private repo) has no branch protection on main — GitHub requires Pro for private repo branch protection. Actions permissions set to "all" with no SHA pinning requirement. No deploy keys, webhooks, or external apps. No secrets. Only collaborator is owner (admin).
+**Action:** Flag Actions permissions as highest-priority drift (doesn't require Pro). Recommend: restrict Actions to local/allow-list and require SHA pinning. Branch protection blocked by private repo tier — document as known limitation.
