@@ -1,0 +1,3 @@
+[12-8-26] [-] Removed unused typing imports from agent/turn_facade.py
+**Learning:** `Dict` and `List` were imported from `typing` but never used in the module. The `from __future__ import annotations` directive makes forward references work without these imports. Removing unused imports reduces cognitive load and keeps the import surface minimal.
+**Action:** When pruning, check for unused typing imports (`Dict`, `List`, `Tuple`, `Optional`, `Any`) in modules that use `from __future__ import annotations`. These are often carried over from pre-3.7 code and can be safely removed if not referenced.
