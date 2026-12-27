@@ -358,6 +358,8 @@ export function chatRpc({ broadcast, defaultCwd, getDefaultCwd, childEnv = proce
     const brain = brainFor(s)
 
     try {
+      if (!fs.existsSync(s.cwd)) throw new Error(`the project folder ${s.cwd} is missing`)
+
       const refusal = accessOf(s.access) === 'can_edit' ? editRefusal(brain, s.cwd) : null
 
       if (refusal) throw new Error(refusal)

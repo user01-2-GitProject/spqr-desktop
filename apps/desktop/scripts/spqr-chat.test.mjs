@@ -212,6 +212,14 @@ test('a new chat starts in the active project unless a folder is named', () => {
   assert.equal(chat['session.create']({}).info.cwd, '/')
 })
 
+test('a missing project folder is named, not blamed on the agent', async () => {
+  const chat = openChat(makeBrain('opencode'))
+  const { session_id: id } = chat['session.create']({ cwd: path.join(root, 'gone') })
+
+  await send(chat, id, 'go')
+  assert.match(completions(id)[0].payload.text, /project folder .*gone is missing/)
+})
+
 test('moving a chat to another folder takes the edit permission away', () => {
   const chat = openChat(fakeBrain([]))
   const { session_id: id } = chat['session.create']({ cwd: project })
