@@ -26,6 +26,7 @@ import {
   Wrench
 } from '@/lib/icons'
 import { exportSession } from '@/lib/session-export'
+import { isSpqrDesktop } from '@/lib/spqr-desktop'
 import { fmtDateTime } from '@/lib/time'
 import { useStoreSelector } from '@/lib/use-session-slice'
 import { cn } from '@/lib/utils'
@@ -504,9 +505,11 @@ export function CommandCenterView({
                           <Button onClick={() => void runSystemAction('restart')} size="xs" variant="text">
                             {cc.restartGateway}
                           </Button>
-                          <Button onClick={() => void runSystemAction('update')} size="xs" variant="textStrong">
-                            {cc.updateHermes}
-                          </Button>
+                          {!isSpqrDesktop() && (
+                            <Button onClick={() => void runSystemAction('update')} size="xs" variant="textStrong">
+                              {cc.updateHermes}
+                            </Button>
+                          )}
                         </div>
                       </div>
                       {systemAction && (
