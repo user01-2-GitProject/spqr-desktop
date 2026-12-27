@@ -2,7 +2,7 @@ import { isSessionNotOwnedError } from '@/app/session/hooks/use-prompt-actions/u
 import { runtimeTranslations, translateNow } from '@/i18n'
 import { textPart } from '@/lib/chat-messages'
 import { coerceGatewayText } from '@/lib/chat-runtime'
-import type { ErrorSurface } from '@/lib/error-surface'
+import { type ErrorSurface, parseErrorSurface } from '@/lib/error-surface'
 import { errorCardText } from '@/lib/error-surface-copy'
 import { isProviderSetupErrorCode, isProviderSetupErrorMessage } from '@/lib/provider-setup-errors'
 import { type AgentNoticePayload, clearAgentNotice, nativeNoticeInput, showAgentNotice } from '@/store/agent-notices'
@@ -295,7 +295,7 @@ export function handleStatusEvent(ctx: GatewayEventContext): boolean {
       ? { code: 'SESSION_NOT_OWNED', layer: 'gateway', retryable: false }
       : isDiskFullErrorMessage(errorMessage)
         ? { code: 'disk_full', layer: 'disk', retryable: false }
-        : null
+        : parseErrorSurface(payload?.error_surface)
 
     // When a code was recovered, the glossed card sentence explains it better
     // than the raw refusal. When none was, the server's own text IS the plain
@@ -303,7 +303,8 @@ export function handleStatusEvent(ctx: GatewayEventContext): boolean {
     // pre-turn failures — agent init, resume, cancelled-before-ready), and
     // burying it under a generic "couldn't finish" gloss would hide the one
     // instruction the user needs.
-    const card = surface ? errorCardText(runtimeTranslations().assistant.thread, surface) : null
+    const agentCard = surface?.code === 'agent_failed' ? errorCardText(runtimeTranslations().assistant.thread, surface) : null
+    const card = surface && !agentCard ? errorCardText(runtimeTranslations().assistant.thread, surface) : null
     const toastMessage = card ? `${card.title}. ${card.body}` : errorMessage
 
     // A turn that errors out has also ended — drop any open blocking prompt
@@ -344,11 +345,11 @@ export function handleStatusEvent(ctx: GatewayEventContext): boolean {
       // No Retry action: assistant-ui's reload is per-thread, and for the
       // codes recovered above a retry would fail identically anyway.
       notify({
-        detail: surface ? errorMessage : undefined,
+        detail: card ? errorMessage : undefined,
         id: `gateway-error:${errorMessage}`,
         kind: 'error',
         message: toastMessage,
-        title: translateNow('assistant.thread.errorToastTitle')
+        title: agentCard?.title ?? translateNow('assistant.thread.errorToastTitle')
       })
     }
 

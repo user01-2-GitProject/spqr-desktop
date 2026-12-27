@@ -7,6 +7,7 @@ import { afterEach, beforeEach, test } from 'vitest'
 
 import { bridgeFor, makeBrain, SPECS } from '../spqr-engine/brains/cli.mjs'
 import { chatRpc, initSessions } from '../spqr-engine/chat.mjs'
+import { startSpqrEngine } from '../spqr-engine/server.mjs'
 
 let root
 let project
@@ -379,4 +380,69 @@ echo '{"type":"text","part":{"text":"done"}}'
   } finally {
     delete process.env.SPQR_OPENCODE_BIN
   }
+})
+
+test('the sidebar can rename and delete a saved chat, with the token, without touching the project', async () => {
+  const home = path.join(root, 'server')
+  const row = id => ({
+    stored: id, title: 'Old', cwd: project, brain: 'opencode', model: null, resume: null, started: 1, lastActive: 1,
+    messages: [{ role: 'user', content: 'hi', row: 1, at: 1 }], access: 'can_edit'
+  })
+  const file = path.join(project, 'keep.txt')
+  const copies = path.join(home, 'attachments', 'chat_a')
+
+  fs.mkdirSync(copies, { recursive: true })
+  fs.writeFileSync(file, 'x')
+  fs.writeFileSync(path.join(home, 'sessions.json'), JSON.stringify({ version: 1, sessions: [row('chat_a'), row('..')] }))
+
+  const engine = await startSpqrEngine({ home, cwd: project, port: 0, token: 'test-token', logUnknown: false })
+  const call = (method, id, body, token = 'test-token') =>
+    fetch(`${engine.baseUrl}/api/sessions/${id}`, { method, body, headers: { authorization: `Bearer ${token}` } })
+  const saved = () => JSON.parse(fs.readFileSync(path.join(home, 'sessions.json'), 'utf8')).sessions
+
+  try {
+    assert.equal((await call('DELETE', 'chat_a', undefined, 'wrong')).status, 401)
+    assert.equal((await call('PATCH', 'chat_a', '{"title":5}')).status, 400)
+    assert.equal((await call('PATCH', 'chat_a', '{nope')).status, 400)
+    assert.equal((await call('PATCH', 'missing', '{"title":"x"}')).status, 404)
+    assert.deepEqual(await (await call('PATCH', 'chat_a', '{"title":" New "}')).json(), { ok: true, title: 'New' })
+    assert.equal(saved().find(s => s.stored === 'chat_a').title, 'New')
+    assert.equal((await call('DELETE', 'chat_a')).status, 200)
+    assert.equal((await call('DELETE', '%2E%2E%2F')).status, 404)
+    assert.ok(!saved().some(s => s.stored === 'chat_a'))
+    assert.ok(!fs.existsSync(copies))
+    assert.ok(fs.existsSync(file))
+  } finally {
+    await engine.close()
+  }
+})
+
+test('deleting a chat stops its agent first and leaves other folders alone', async () => {
+  let stopped = false
+  const chat = openChat(
+    fakeBrain([], {
+      run: ({ signal }) =>
+        new Promise((resolve, reject) =>
+          signal.addEventListener('abort', () => {
+            stopped = true
+            reject(new Error('aborted'))
+          })
+        )
+    })
+  )
+  const { session_id: id } = chat['session.create']({ cwd: project })
+
+  chat['prompt.submit']({ session_id: id, text: 'go' })
+  await new Promise(resolve => setTimeout(resolve, 40))
+  await chat['session.delete']({ session_id: id })
+  assert.equal(stopped, true)
+  assert.throws(() => chat['session.resume']({ session_id: id }), /session not found/)
+})
+
+test('a failed answer names the agent that failed', async () => {
+  const chat = openChat(fakeBrain([], { run: () => Promise.reject(new Error('boom')) }))
+  const { session_id: id } = chat['session.create']({ cwd: project })
+
+  await send(chat, id, 'go')
+  assert.equal(completions(id)[0].payload.error_surface.provider_label, 'Fake')
 })

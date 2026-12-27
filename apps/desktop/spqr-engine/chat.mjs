@@ -422,8 +422,10 @@ export function chatRpc({ broadcast, defaultCwd, getDefaultCwd, childEnv = proce
       const message = `${brainFor(s).label} could not answer: ${error?.message || error}`
 
       s.messages.push({ role: 'assistant', content: message, row: ++rowCounter, at: Date.now() / 1000 })
-      event('error', s.id, { message })
-      event('message.complete', s.id, { text: message, status: 'error' })
+      const error_surface = { layer: 'runtime', code: 'agent_failed', provider_label: brainFor(s).label }
+
+      event('error', s.id, { message, error_surface })
+      event('message.complete', s.id, { text: message, status: 'error', error_surface })
     } finally {
       activeTurns.delete(s.id)
       s.running = false
@@ -518,6 +520,23 @@ export function chatRpc({ broadcast, defaultCwd, getDefaultCwd, childEnv = proce
       }
 
       return { title: s.title, session_key: s.stored, pending: false }
+    },
+
+    // Deletes the saved chat and its attachment copies, never the project's files.
+    'session.delete': async params => {
+      const s = getSession(params.session_id)
+      const copies = attachmentsDir(s)
+
+      await interrupt(s)
+      sessions.delete(s.id)
+      persist()
+      event('sessions.changed', '')
+
+      if (path.dirname(copies) === path.join(engineHome(), 'attachments')) {
+        fs.rmSync(copies, { recursive: true, force: true })
+      }
+
+      return { deleted: true }
     },
 
     // Closing stops the agent. A chat with messages stays saved.

@@ -4593,6 +4593,10 @@ export const en: Translations = {
           title: 'Hermes got stuck in a loop',
           body: 'The reply kept repeating the same steps, so Hermes stopped it. Retry, or start a new chat if it happens again.'
         },
+        agent_failed: {
+          title: agent => `${agent} couldn't finish this reply`,
+          body: 'Retry, or pick another agent if it keeps happening.'
+        },
         SESSION_OWNER_BUSY: {
           title: 'Hermes is busy in this chat',
           body: 'Another turn is running here and your message could not join its queue. Nothing was sent. Retry once that turn ends.'
