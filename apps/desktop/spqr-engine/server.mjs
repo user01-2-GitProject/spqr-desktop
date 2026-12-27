@@ -24,13 +24,58 @@ import { createProjectStore } from './projects.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 
+const GIT_TIMEOUT_MS = 5000
+const GIT_MAX_OUTPUT = 1024 * 1024
+const GIT_GLOBAL_ARGS = ['--no-optional-locks', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null']
+
+function gitExec(dir, args) {
+  return execFileSync('git', [...GIT_GLOBAL_ARGS, '-C', dir, ...args], {
+    encoding: 'utf8',
+    timeout: GIT_TIMEOUT_MS,
+    maxBuffer: GIT_MAX_OUTPUT,
+    stdio: ['ignore', 'pipe', 'ignore'],
+    env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }
+  })
+}
+
+function gitFilterOverrides(dir) {
+  let out
+  try {
+    out = gitExec(dir, ['config', '--includes', '--name-only', '-z', '--get-regexp', '^filter\\.'])
+  } catch (error) {
+    if (error?.status === 1) return []
+    return null
+  }
+  const drivers = new Set()
+  for (const key of out.split('\0')) {
+    const match = /^filter\.(.+)\.(?:clean|smudge|process)$/.exec(key)
+    if (!match) continue
+    const driver = match[1]
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(driver)) return null
+    drivers.add(driver)
+  }
+  const overrides = []
+  for (const driver of drivers) {
+    const prefix = `filter.${driver}`
+    overrides.push(
+      '-c', `${prefix}.clean=cat`,
+      '-c', `${prefix}.smudge=cat`,
+      '-c', `${prefix}.process=`,
+      '-c', `${prefix}.required=false`
+    )
+  }
+  return overrides
+}
+
+function git(dir, args) {
+  const overrides = gitFilterOverrides(dir)
+  if (!overrides) throw new Error('Unsupported git filter configuration')
+  return gitExec(dir, [...overrides, ...args])
+}
+
 function gitBranch(dir) {
   try {
-    return execFileSync('git', ['-C', dir, 'rev-parse', '--abbrev-ref', 'HEAD'], {
-      encoding: 'utf8',
-      timeout: 2000,
-      stdio: ['ignore', 'pipe', 'ignore']
-    }).trim()
+    return git(dir, ['rev-parse', '--abbrev-ref', 'HEAD']).trim()
   } catch {
     return null
   }
@@ -59,12 +104,19 @@ function isPlainObject(value) {
 }
 
 function hasUnsafeKey(value) {
+  if (Array.isArray(value)) return value.some(hasUnsafeKey)
   if (!isPlainObject(value)) return false
   for (const key of Object.keys(value)) {
     if (key === '__proto__' || key === 'constructor' || key === 'prototype') return true
     if (hasUnsafeKey(value[key])) return true
   }
   return false
+}
+
+function validGitRef(ref) {
+  if (typeof ref !== 'string' || !ref) return false
+  if (ref.startsWith('-')) return false
+  return !/[\s\p{Cc}]/u.test(ref)
 }
 
 function deepMerge(base, patch) {
@@ -146,41 +198,73 @@ function normalizeFolders(params) {
   return folders
 }
 
+function realDirectory(value) {
+  if (typeof value !== 'string' || !value || !path.isAbsolute(value)) return null
+  let real
+  try {
+    real = fs.realpathSync(value)
+  } catch {
+    return null
+  }
+  try {
+    if (!fs.statSync(real).isDirectory()) return null
+  } catch {
+    return null
+  }
+  return real
+}
+
+function realOrResolved(value) {
+  if (typeof value !== 'string' || !value) return null
+  const resolved = path.resolve(value)
+  try {
+    return fs.realpathSync(resolved)
+  } catch {
+    return resolved
+  }
+}
+
 function knownProjectDirs(projects) {
   const dirs = new Set()
   for (const p of projects.list().projects) {
     for (const f of p.folders || []) {
-      if (typeof f.path === 'string' && f.path) dirs.add(path.resolve(f.path))
+      const dir = realDirectory(f.path)
+      if (dir) dirs.add(dir)
     }
   }
   return dirs
 }
 
-function isKnownDir(dir, known) {
-  const resolved = path.resolve(dir)
-  if (known.has(resolved)) return true
-  for (const k of known) {
-    if (resolved === k || resolved.startsWith(k + path.sep)) return true
+function resolveKnownDir(dir, known) {
+  const resolved = realDirectory(dir)
+  if (!resolved) return null
+  for (const root of known) {
+    const real = realDirectory(root)
+    if (!real) continue
+    const prefix = real.endsWith(path.sep) ? real : real + path.sep
+    if (resolved === real || resolved.startsWith(prefix)) return resolved
   }
-  return false
+  return null
+}
+
+function gitRepoInfo(dir) {
+  try {
+    const inside = git(dir, ['rev-parse', '--is-inside-work-tree']).trim()
+    if (inside !== 'true') return { isGit: false, branch: null }
+    const branch = git(dir, ['rev-parse', '--abbrev-ref', 'HEAD']).trim()
+    return { isGit: true, branch: branch || null }
+  } catch {
+    return { isGit: false, branch: null }
+  }
 }
 
 function gitStatusFor(dir) {
+  const info = gitRepoInfo(dir)
+  if (!info.isGit) return { ok: false, repo: false }
   try {
-    const inside = execFileSync('git', ['-C', dir, 'rev-parse', '--is-inside-work-tree'], {
-      encoding: 'utf8',
-      timeout: 5000,
-      stdio: ['ignore', 'pipe', 'ignore']
-    }).trim()
-    if (inside !== 'true') return { ok: false, repo: false }
-    const branch = execFileSync('git', ['-C', dir, 'rev-parse', '--abbrev-ref', 'HEAD'], {
-      encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore']
-    }).trim()
-    const status = execFileSync('git', ['-C', dir, 'status', '--porcelain'], {
-      encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore']
-    })
+    const status = git(dir, ['status', '--porcelain'])
     const dirty = status.trim().length > 0
-    return { ok: true, repo: true, branch, dirty, clean: !dirty }
+    return { ok: true, repo: true, branch: info.branch, dirty, clean: !dirty }
   } catch {
     return { ok: false, repo: false }
   }
@@ -188,9 +272,7 @@ function gitStatusFor(dir) {
 
 function gitWorktreesFor(dir) {
   try {
-    const out = execFileSync('git', ['-C', dir, 'worktree', 'list', '--porcelain'], {
-      encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore']
-    })
+    const out = git(dir, ['worktree', 'list', '--porcelain'])
     const worktrees = []
     let current = null
     for (const line of out.split(/\n/)) {
@@ -214,37 +296,54 @@ function gitWorktreesFor(dir) {
   }
 }
 
-function buildProjectTree(projects, sessions) {
+function normalizePreviewLimit(value) {
+  if (value === undefined || value === null || value === '') return 3
+  const n = Number(value)
+  if (!Number.isFinite(n)) return 3
+  return Math.min(2000, Math.max(1, Math.trunc(n)))
+}
+
+function buildProjectTree(projects, sessions, previewLimit = 3) {
   const payload = projects.list()
+  const limit = normalizePreviewLimit(previewLimit)
+  const scoped = new Set()
   const items = payload.projects.map(project => {
     const folders = project.folders || []
     const repos = folders.map(folder => {
+      const folderPath = realOrResolved(folder.path) || folder.path
       const groupsMap = new Map()
       for (const session of sessions) {
-        const cwd = typeof session.cwd === 'string' ? path.resolve(session.cwd) : ''
+        const cwd = realOrResolved(session.cwd)
         if (!cwd) continue
-        if (cwd !== folder.path && !cwd.startsWith(folder.path + path.sep)) continue
+        const prefix = folderPath.endsWith(path.sep) ? folderPath : folderPath + path.sep
+        if (cwd !== folderPath && !cwd.startsWith(prefix)) continue
         const key = cwd
         if (!groupsMap.has(key)) {
+          const isMain = cwd === folderPath
+          const info = gitRepoInfo(cwd)
+          const label = isMain
+            ? (info.isGit ? (info.branch || 'main') : path.basename(cwd) || cwd)
+            : path.basename(cwd) || cwd
           groupsMap.set(key, {
-            id: `g:${project.id}:${folder.path}:${cwd}`,
-            label: path.basename(cwd) || cwd,
+            id: `g:${project.id}:${folderPath}:${cwd}`,
+            label,
             path: cwd,
             sessions: [],
-            isMain: cwd === folder.path,
-            isHome: cwd === folder.path,
-            isGit: true,
+            isMain,
+            isHome: isMain,
+            isGit: info.isGit,
             mode: 'workspace',
             sourceId: project.id
           })
         }
         groupsMap.get(key).sessions.push(session)
+        if (typeof session.id === 'string' && session.id) scoped.add(session.id)
       }
       const groups = [...groupsMap.values()]
       return {
-        id: `r:${project.id}:${folder.path}`,
-        label: folder.label || path.basename(folder.path) || folder.path,
-        path: folder.path,
+        id: `r:${project.id}:${folderPath}`,
+        label: folder.label || path.basename(folderPath) || folderPath,
+        path: folderPath,
         groups,
         sessionCount: groups.reduce((n, g) => n + g.sessions.length, 0)
       }
@@ -271,12 +370,12 @@ function buildProjectTree(projects, sessions) {
       isAuto: false,
       repos,
       sessionCount: repos.reduce((n, r) => n + r.sessionCount, 0),
-      previewSessions: previewSessions.slice(0, 3),
+      previewSessions: previewSessions.slice(0, limit),
       sessionIds: previewSessions.map(s => s.id),
       lastActive: previewSessions[0]?.last_active || 0
     }
   })
-  return { projects: items, active_id: payload.active_id, scoped_session_ids: [] }
+  return { projects: items, active_id: payload.active_id, scoped_session_ids: [...scoped] }
 }
 
 function projectSessionsPayload(projects, projectId, sessions) {
@@ -321,17 +420,19 @@ const GET = (SPQR_HOME, CWD, configState, projectsState, sessionsProvider) => ({
   '/api/audio/voice-live/status': () => fixture('audio_voice-live_status', SPQR_HOME, CWD),
   '/api/hermes/update/check': () => fixture('hermes_update_check', SPQR_HOME, CWD),
   '/api/git/status': url => {
-    const dir = url.searchParams.get('path') || CWD
     const known = knownProjectDirs(projectsState)
-    known.add(path.resolve(CWD))
-    if (!isKnownDir(dir, known)) return { ok: false, repo: false }
+    const cwdReal = realDirectory(CWD)
+    if (cwdReal) known.add(cwdReal)
+    const dir = resolveKnownDir(url.searchParams.get('path') || CWD, known)
+    if (!dir) return { ok: false, repo: false }
     return gitStatusFor(dir)
   },
   '/api/git/worktrees': url => {
-    const dir = url.searchParams.get('path') || CWD
     const known = knownProjectDirs(projectsState)
-    known.add(path.resolve(CWD))
-    if (!isKnownDir(dir, known)) return { worktrees: [] }
+    const cwdReal = realDirectory(CWD)
+    if (cwdReal) known.add(cwdReal)
+    const dir = resolveKnownDir(url.searchParams.get('path') || CWD, known)
+    if (!dir) return { worktrees: [] }
     return gitWorktreesFor(dir)
   }
 })
@@ -360,11 +461,6 @@ function authorized(req, url, token) {
 function send(res, status, body) {
   res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' })
   res.end(JSON.stringify(body))
-}
-
-function sendEmpty(res, status = 204) {
-  res.writeHead(status, { 'cache-control': 'no-store' })
-  res.end()
 }
 
 function noteUnknown(kind, seen, enabled) {
@@ -397,11 +493,6 @@ export async function startSpqrEngine({
   const configState = {
     defaults,
     current: () => config,
-    replace(next) {
-      config = next
-      saveConfig(configFile, config)
-      return config
-    },
     patch(patch) {
       config = deepMerge(config, patch)
       saveConfig(configFile, config)
@@ -442,23 +533,7 @@ export async function startSpqrEngine({
         if (!isPlainObject(next) || hasUnsafeKey(next)) {
           return send(res, 400, { detail: 'Config must be a plain object' })
         }
-        const saved = configState.replace(deepMerge(structuredClone(defaults), next))
-        return send(res, 200, { ok: true, config: saved })
-      } catch (error) {
-        if (error?.status === 413) return send(res, 413, { detail: 'Config is too large' })
-        if (error instanceof SyntaxError) return send(res, 400, { detail: 'Invalid JSON' })
-        return send(res, 500, { detail: String(error?.message || error) })
-      }
-    }
-
-    if ((req.method === 'PATCH' || req.method === 'POST') && url.pathname === '/api/config') {
-      try {
-        const raw = await readBody(req)
-        const parsed = raw ? JSON.parse(raw) : {}
-        if (!isPlainObject(parsed) || hasUnsafeKey(parsed)) {
-          return send(res, 400, { detail: 'Config patch must be a plain object' })
-        }
-        const saved = configState.patch(parsed)
+        const saved = configState.patch(next)
         return send(res, 200, { ok: true, config: saved })
       } catch (error) {
         if (error?.status === 413) return send(res, 413, { detail: 'Config is too large' })
@@ -482,32 +557,21 @@ export async function startSpqrEngine({
     if (req.method === 'GET' && url.pathname === '/api/git/review/rev-parse') {
       req.resume()
       let sha = null
-      const dir = url.searchParams.get('path') || CWD
       const known = knownProjectDirs(projects)
-      known.add(path.resolve(CWD))
-      if (isKnownDir(dir, known)) {
+      const cwdReal = realDirectory(CWD)
+      if (cwdReal) known.add(cwdReal)
+      const dir = resolveKnownDir(url.searchParams.get('path') || CWD, known)
+      const ref = url.searchParams.get('ref') || 'HEAD'
+      if (dir && validGitRef(ref)) {
         try {
-          sha = execFileSync(
-            'git',
-            ['-C', dir, 'rev-parse', url.searchParams.get('ref') || 'HEAD'],
-            {
-              encoding: 'utf8',
-              timeout: 5000,
-              stdio: ['ignore', 'pipe', 'ignore']
-            }
-          ).trim()
+          const out = git(dir, ['rev-parse', '--verify', '--end-of-options', ref]).trim()
+          if (/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(out)) sha = out
         } catch {
           // not a repository
         }
       }
 
       return send(res, 200, { sha })
-    }
-
-    if (req.method === 'DELETE' && url.pathname === '/api/config') {
-      req.resume()
-      configState.replace(structuredClone(defaults))
-      return sendEmpty(res, 204)
     }
 
     req.resume()
@@ -595,7 +659,12 @@ export async function startSpqrEngine({
 
   const childEnv = { ...process.env, HERMES_HOME: SPQR_HOME }
   delete childEnv.SPQR_ENGINE_TOKEN
-  const chat = chatRpc({ broadcast, defaultCwd: CWD, childEnv })
+  const chat = chatRpc({
+    broadcast,
+    defaultCwd: CWD,
+    getDefaultCwd: () => projects.activeProject()?.primary_path,
+    childEnv
+  })
   const RPC = createRpc(SPQR_HOME)
   Object.assign(RPC, chat)
 
@@ -659,7 +728,7 @@ export async function startSpqrEngine({
 
   RPC['projects.record_repos'] = () => ({ ok: true })
 
-  RPC['projects.tree'] = () => buildProjectTree(projects, listSessions(500))
+  RPC['projects.tree'] = params => buildProjectTree(projects, listSessions(500), asObject(params).preview_limit)
 
   wss.on('connection', ws => {
     ws.send(

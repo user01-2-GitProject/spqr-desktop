@@ -1,5 +1,6 @@
 // Projects and settings survive restart.  Run: node --test spqr-engine/projects.test.mjs
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -7,6 +8,40 @@ import test from 'node:test'
 import { WebSocket } from 'ws'
 
 import { startSpqrEngine } from './server.mjs'
+
+function gitIn(dir, args) {
+  return execFileSync('git', ['-C', dir, ...args], {
+    encoding: 'utf8',
+    env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_NOSYSTEM: '1' },
+    stdio: ['ignore', 'pipe', 'pipe']
+  }).trim()
+}
+
+function makeRepo(dir, branch = 'main') {
+  fs.mkdirSync(dir, { recursive: true })
+  gitIn(dir, ['init', '-q', '-b', branch])
+  gitIn(dir, ['config', 'user.email', 'test@example.com'])
+  gitIn(dir, ['config', 'user.name', 'Test'])
+  gitIn(dir, ['config', 'commit.gpgsign', 'false'])
+  gitIn(dir, ['commit', '-q', '--allow-empty', '-m', 'init'])
+  return gitIn(dir, ['rev-parse', 'HEAD'])
+}
+
+function sessionRow(n, extra = {}) {
+  return {
+    stored: `sess_${n}`,
+    title: `s${n}`,
+    cwd: '/tmp',
+    brain: 'opencode',
+    model: null,
+    messages: [{ role: 'user', content: `hi ${n}`, row: n, at: n }],
+    resume: null,
+    started: n,
+    lastActive: n,
+    access: 'read_only',
+    ...extra
+  }
+}
 
 async function rpcCall(engine, method, params = {}) {
   const ws = new WebSocket(engine.wsUrl)
@@ -211,6 +246,379 @@ test('config save validates auth, shape, prototype keys, and size', async () => 
     assert.equal(ok.status, 200)
     const mode = fs.statSync(path.join(home, 'config.json')).mode & 0o777
     assert.equal(mode, 0o600)
+  } finally {
+    await engine.close()
+  }
+})
+
+test('config PUT merges onto saved config across pages and survives restart', async () => {
+  const home = tmpHome()
+  const engine1 = await startSpqrEngine({ home, cwd: process.cwd(), port: 0, logUnknown: false })
+  try {
+    const first = await httpJson(`${engine1.baseUrl}/api/config`, engine1.token, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ config: { model: 'm-one' } })
+    })
+    assert.equal(first.status, 200)
+
+    const second = await httpJson(`${engine1.baseUrl}/api/config`, engine1.token, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ config: { display: { theme: 'light' }, agent: { max_turns: 5 } } })
+    })
+    assert.equal(second.status, 200)
+
+    const readBack = await httpJson(`${engine1.baseUrl}/api/config`, engine1.token)
+    assert.equal(readBack.body.model, 'm-one')
+    assert.equal(readBack.body.display.theme, 'light')
+    assert.equal(readBack.body.agent.max_turns, 5)
+    assert.equal(readBack.body.toolsets[0], 'hermes-cli')
+
+    for (const method of ['PATCH', 'POST', 'DELETE']) {
+      const res = await httpJson(`${engine1.baseUrl}/api/config`, engine1.token, {
+        method,
+        headers: { 'content-type': 'application/json' },
+        body: method === 'DELETE' ? undefined : JSON.stringify({ model: 'nope' })
+      })
+      assert.equal(res.status, 404, `${method} /api/config must not exist`)
+    }
+  } finally {
+    await engine1.close()
+  }
+
+  const engine2 = await startSpqrEngine({ home, cwd: process.cwd(), port: 0, logUnknown: false })
+  try {
+    const readBack = await httpJson(`${engine2.baseUrl}/api/config`, engine2.token)
+    assert.equal(readBack.body.model, 'm-one')
+    assert.equal(readBack.body.display.theme, 'light')
+    assert.equal(readBack.body.agent.max_turns, 5)
+    assert.equal(readBack.body.toolsets[0], 'hermes-cli')
+  } finally {
+    await engine2.close()
+  }
+})
+
+test('config save rejects unsafe keys nested inside arrays', async () => {
+  const home = tmpHome()
+  const engine = await startSpqrEngine({ home, cwd: process.cwd(), port: 0, logUnknown: false })
+  try {
+    const nested = await httpJson(`${engine.baseUrl}/api/config`, engine.token, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: '{"config":{"items":[{"__proto__":{"polluted":true}}]}}'
+    })
+    assert.equal(nested.status, 400)
+
+    const nestedCtor = await httpJson(`${engine.baseUrl}/api/config`, engine.token, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: '{"config":{"items":[{"constructor":{"prototype":{"polluted":true}}}]}}'
+    })
+    assert.equal(nestedCtor.status, 400)
+    assert.equal(Object.prototype.polluted, undefined)
+
+    const ok = await httpJson(`${engine.baseUrl}/api/config`, engine.token, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ config: { items: [{ name: 'safe' }] } })
+    })
+    assert.equal(ok.status, 200)
+  } finally {
+    await engine.close()
+  }
+})
+
+test('corrupt projects.json is set aside and defaults still load', async () => {
+  const home = tmpHome()
+  fs.mkdirSync(home, { recursive: true })
+  fs.writeFileSync(path.join(home, 'projects.json'), '{not json')
+
+  const engine = await startSpqrEngine({ home, cwd: process.cwd(), port: 0, logUnknown: false })
+  try {
+    const listed = await rpcCall(engine, 'projects.list', {})
+    assert.deepEqual(listed, { projects: [], active_id: null })
+    const files = fs.readdirSync(home)
+    assert.ok(files.some(f => f.startsWith('projects.json.corrupt-')))
+  } finally {
+    await engine.close()
+  }
+})
+
+test('a folder already in a project is rejected through a symlink', async () => {
+  const home = tmpHome()
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'spqr-sym-'))
+  const real = path.join(base, 'real')
+  const link = path.join(base, 'link')
+  fs.mkdirSync(real)
+  fs.symlinkSync(real, link, 'dir')
+
+  const engine = await startSpqrEngine({ home, cwd: process.cwd(), port: 0, logUnknown: false })
+  try {
+    const first = await rpcCall(engine, 'projects.create', { name: 'First', folders: [real] })
+    await assert.rejects(
+      rpcCall(engine, 'projects.create', { name: 'Second', folders: [link] }),
+      /already in a project/
+    )
+    const added = await rpcCall(engine, 'projects.add_folder', { id: first.project.id, path: link })
+    assert.equal(added.project.folders.length, 1)
+  } finally {
+    await engine.close()
+  }
+})
+
+test('git routes reject symlink, dotdot, relative and prefix paths', async () => {
+  const home = tmpHome()
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'spqr-gitdirs-'))
+  const projectDir = path.join(base, 'proj')
+  const outsideDir = path.join(base, 'outside')
+  const prefixDir = path.join(base, 'proj-other')
+  const subDir = path.join(projectDir, 'sub')
+  const linkDir = path.join(projectDir, 'link')
+  const filePath = path.join(projectDir, 'file.txt')
+
+  makeRepo(projectDir, 'main')
+  makeRepo(outsideDir, 'main')
+  makeRepo(prefixDir, 'main')
+  fs.mkdirSync(subDir)
+  fs.writeFileSync(filePath, 'x')
+  fs.symlinkSync(outsideDir, linkDir, 'dir')
+
+  const engine = await startSpqrEngine({ home, cwd: process.cwd(), port: 0, logUnknown: false })
+  try {
+    await rpcCall(engine, 'projects.create', { name: 'Proj', folders: [projectDir], use: true })
+    const get = p => httpJson(`${engine.baseUrl}${p}`, engine.token)
+    const rejected = [
+      linkDir,
+      `${projectDir}/../outside`,
+      path.relative(process.cwd(), projectDir) || '.',
+      prefixDir,
+      filePath
+    ]
+    for (const dir of rejected) {
+      const encoded = encodeURIComponent(dir)
+      const status = await get(`/api/git/status?path=${encoded}`)
+      assert.equal(status.body.ok, false, `status must reject ${dir}`)
+      assert.equal(status.body.repo, false)
+      const worktrees = await get(`/api/git/worktrees?path=${encoded}`)
+      assert.deepEqual(worktrees.body.worktrees, [], `worktrees must reject ${dir}`)
+      const rev = await get(`/api/git/review/rev-parse?path=${encoded}&ref=HEAD`)
+      assert.equal(rev.body.sha, null, `rev-parse must reject ${dir}`)
+    }
+
+    const sub = await get(`/api/git/status?path=${encodeURIComponent(subDir)}`)
+    assert.equal(sub.body.ok, true)
+    assert.equal(sub.body.repo, true)
+  } finally {
+    await engine.close()
+  }
+})
+
+test('rev-parse rejects option refs and unsafe characters and returns a bare sha', async () => {
+  const home = tmpHome()
+  const repoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'spqr-rev-'))
+  const head = makeRepo(repoDir, 'main')
+
+  const engine = await startSpqrEngine({ home, cwd: process.cwd(), port: 0, logUnknown: false })
+  try {
+    await rpcCall(engine, 'projects.create', { name: 'Repo', folders: [repoDir], use: true })
+    const encoded = encodeURIComponent(repoDir)
+    const rev = ref =>
+      httpJson(
+        `${engine.baseUrl}/api/git/review/rev-parse?path=${encoded}${ref === null ? '' : `&ref=${encodeURIComponent(ref)}`}`,
+        engine.token
+      )
+
+    const defaultRev = await rev(null)
+    assert.equal(defaultRev.body.sha, head)
+
+    for (const bad of ['--show-toplevel', '-n', 'HEAD --all', 'HEAD\n', 'HEAD\t', 'HEAD\r']) {
+      const res = await rev(bad)
+      assert.equal(res.body.sha, null, `ref ${JSON.stringify(bad)} must be refused`)
+    }
+
+    const commitish = await rev('HEAD^{commit}')
+    assert.equal(commitish.body.sha, head)
+    assert.match(commitish.body.sha, /^[0-9a-f]{40}$/)
+  } finally {
+    await engine.close()
+  }
+})
+
+test('git routes ignore fsmonitor and clean filters from the repository config', async () => {
+  const home = tmpHome()
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'spqr-hooks-'))
+  const repoDir = path.join(base, 'repo')
+  fs.mkdirSync(repoDir)
+  makeRepo(repoDir, 'main')
+
+  fs.writeFileSync(path.join(repoDir, 'f.txt'), 'xxxx\n')
+  fs.writeFileSync(path.join(repoDir, '.gitattributes'), 'f.txt filter=evil\n')
+  gitIn(repoDir, ['add', '.gitattributes', 'f.txt'])
+  gitIn(repoDir, ['commit', '-q', '-m', 'files'])
+
+  const fsmonitorMarker = path.join(base, 'fsmonitor-ran')
+  const fsmonitorScript = path.join(base, 'fsmonitor.sh')
+  fs.writeFileSync(fsmonitorScript, `#!/bin/sh\ntouch "${fsmonitorMarker}"\nexit 0\n`, { mode: 0o755 })
+  gitIn(repoDir, ['config', 'core.fsmonitor', fsmonitorScript])
+
+  const cleanMarker = path.join(base, 'clean-ran')
+  const cleanScript = path.join(base, 'clean.sh')
+  fs.writeFileSync(cleanScript, `#!/bin/sh\ntouch "${cleanMarker}"\ncat\n`, { mode: 0o755 })
+  gitIn(repoDir, ['config', 'filter.evil.clean', cleanScript])
+  gitIn(repoDir, ['config', 'filter.evil.required', 'true'])
+  fs.writeFileSync(path.join(repoDir, 'f.txt'), 'yyyy\n')
+
+  const engine = await startSpqrEngine({ home, cwd: repoDir, port: 0, logUnknown: false })
+  try {
+    await rpcCall(engine, 'projects.create', { name: 'Repo', folders: [repoDir], use: true })
+    const encoded = encodeURIComponent(repoDir)
+
+    const status = await httpJson(`${engine.baseUrl}/api/git/status?path=${encoded}`, engine.token)
+    assert.equal(status.body.ok, true)
+    assert.equal(status.body.repo, true)
+
+    const worktrees = await httpJson(`${engine.baseUrl}/api/git/worktrees?path=${encoded}`, engine.token)
+    assert.equal(worktrees.body.worktrees.length, 1)
+
+    const rev = await httpJson(`${engine.baseUrl}/api/git/review/rev-parse?path=${encoded}&ref=HEAD`, engine.token)
+    assert.match(rev.body.sha, /^[0-9a-f]{40}$/)
+
+    await httpJson(`${engine.baseUrl}/api/fs/default-cwd`, engine.token)
+    await rpcCall(engine, 'projects.tree', {})
+
+    assert.equal(fs.existsSync(fsmonitorMarker), false, 'core.fsmonitor must not run')
+    assert.equal(fs.existsSync(cleanMarker), false, 'clean filter must not run')
+  } finally {
+    await engine.close()
+  }
+})
+
+test('projects.tree honours preview_limit, scoped ids, symlinked sessions and git lanes', async () => {
+  const home = tmpHome()
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'spqr-tree-'))
+  const repoDir = path.join(base, 'repo')
+  const plainDir = path.join(base, 'plain')
+  const repoLink = path.join(base, 'repo-link')
+  makeRepo(repoDir, 'work')
+  fs.mkdirSync(plainDir)
+  fs.symlinkSync(repoDir, repoLink, 'dir')
+
+  fs.mkdirSync(home, { recursive: true })
+  fs.writeFileSync(path.join(home, 'sessions.json'), JSON.stringify({
+    version: 1,
+    sessions: [
+      sessionRow(1, { cwd: repoLink, lastActive: 4 }),
+      sessionRow(2, { cwd: repoLink, lastActive: 3 }),
+      sessionRow(3, { cwd: repoLink, lastActive: 2 }),
+      sessionRow(4, { cwd: plainDir, lastActive: 1 })
+    ]
+  }))
+
+  const engine = await startSpqrEngine({ home, cwd: process.cwd(), port: 0, logUnknown: false })
+  try {
+    const created = await rpcCall(engine, 'projects.create', {
+      name: 'Both',
+      folders: [repoDir, plainDir],
+      use: true
+    })
+    const realRepo = fs.realpathSync(repoDir)
+    const realPlain = fs.realpathSync(plainDir)
+
+    const two = await rpcCall(engine, 'projects.tree', { preview_limit: 2 })
+    assert.equal(two.projects.length, 1)
+    const project = two.projects[0]
+    assert.equal(project.id, created.project.id)
+    assert.equal(project.sessionCount, 4)
+    assert.equal(project.previewSessions.length, 2)
+    assert.deepEqual(project.previewSessions.map(s => s.id), ['sess_1', 'sess_2'])
+    assert.deepEqual([...two.scoped_session_ids].sort(), ['sess_1', 'sess_2', 'sess_3', 'sess_4'])
+
+    const repo = project.repos.find(r => r.path === realRepo)
+    assert.ok(repo)
+    assert.equal(repo.sessionCount, 3)
+    const main = repo.groups.find(g => g.isMain)
+    assert.ok(main)
+    assert.equal(main.isGit, true)
+    assert.equal(main.label, 'work')
+    assert.equal(main.path, realRepo)
+
+    const plain = project.repos.find(r => r.path === realPlain)
+    assert.ok(plain)
+    const plainMain = plain.groups.find(g => g.isMain)
+    assert.ok(plainMain)
+    assert.equal(plainMain.isGit, false)
+
+    const one = await rpcCall(engine, 'projects.tree', { preview_limit: 0 })
+    assert.equal(one.projects[0].previewSessions.length, 1)
+
+    const many = await rpcCall(engine, 'projects.tree', { preview_limit: 5000 })
+    assert.equal(many.projects[0].previewSessions.length, 4)
+  } finally {
+    await engine.close()
+  }
+})
+
+test('projects.tree handles a project whose folder went missing', async () => {
+  const home = tmpHome()
+  const projectDir = fs.mkdtempSync(path.join(os.tmpdir(), 'spqr-tree-missing-'))
+  const engine1 = await startSpqrEngine({ home, cwd: process.cwd(), port: 0, logUnknown: false })
+  let id
+  try {
+    const created = await rpcCall(engine1, 'projects.create', { name: 'Gone', folders: [projectDir], use: true })
+    id = created.project.id
+  } finally {
+    await engine1.close()
+  }
+
+  fs.rmSync(projectDir, { recursive: true, force: true })
+  fs.writeFileSync(path.join(home, 'sessions.json'), JSON.stringify({
+    version: 1,
+    sessions: [sessionRow(1, { cwd: projectDir, lastActive: 5 })]
+  }))
+
+  const engine2 = await startSpqrEngine({ home, cwd: process.cwd(), port: 0, logUnknown: false })
+  try {
+    const tree = await rpcCall(engine2, 'projects.tree', { preview_limit: 3 })
+    assert.equal(tree.projects.length, 1)
+    assert.equal(tree.projects[0].id, id)
+    assert.deepEqual(tree.projects[0].repos, [])
+    assert.equal(tree.projects[0].sessionCount, 0)
+    assert.deepEqual(tree.scoped_session_ids, [])
+  } finally {
+    await engine2.close()
+  }
+})
+
+test('every new HTTP route requires the token', async () => {
+  const home = tmpHome()
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'spqr-auth-'))
+  makeRepo(dir, 'main')
+  const engine = await startSpqrEngine({ home, cwd: dir, port: 0, logUnknown: false })
+  try {
+    const encoded = encodeURIComponent(dir)
+    const routes = [
+      ['GET', '/api/config'],
+      ['GET', '/api/config/defaults'],
+      ['PUT', '/api/config'],
+      ['GET', `/api/git/status?path=${encoded}`],
+      ['GET', `/api/git/worktrees?path=${encoded}`],
+      ['GET', `/api/git/review/rev-parse?path=${encoded}&ref=HEAD`]
+    ]
+    for (const [method, route] of routes) {
+      const res = await httpJson(`${engine.baseUrl}${route}`, 'wrong', {
+        method,
+        headers: { 'content-type': 'application/json' },
+        body: method === 'PUT' ? JSON.stringify({ config: { model: 'x' } }) : undefined
+      })
+      assert.equal(res.status, 401, `${method} ${route} must require the token`)
+      const unauth = await fetch(`${engine.baseUrl}${route}`, {
+        method,
+        headers: { 'content-type': 'application/json' },
+        body: method === 'PUT' ? JSON.stringify({ config: { model: 'x' } }) : undefined
+      })
+      assert.equal(unauth.status, 401, `${method} ${route} without auth must fail`)
+    }
   } finally {
     await engine.close()
   }
