@@ -108,6 +108,7 @@ function text(value: unknown, field: string, max: number, required = true): stri
 
 export class BridgeService {
   private clients = new Map<string, Pick<McpStdioClient, 'callTool' | 'close'>>()
+  private readonly answering = new Set<string>()
   private readonly jobsFile: string
   private readonly forumTeamsFile: string
   private readonly runSystemctl: SystemctlRunner
@@ -374,7 +375,7 @@ export class BridgeService {
     const local = this.jobs()
     if (!existsSync(this.socket)) {return local}
     const jobs = new Map(local.map(job => [`${job.slot}\0${job.task_id}`, job]))
-    const listings = await Promise.all([...this.clients.keys()].map(async slot => ({ slot, tasks: await this.listTasks(slot) })))
+    const listings = await Promise.all([...this.answering].map(async slot => ({ slot, tasks: await this.listTasks(slot) })))
 
     for (const { slot, tasks } of listings) {
       for (const row of tasks) {
@@ -404,7 +405,10 @@ export class BridgeService {
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error)
 
-      if (!reason.includes('Unknown tool: list_tasks')) {console.warn(`[spqr] Rubicon jobs for slot ${slot} could not be read: ${reason}`)}
+      if (!reason.includes('Unknown tool: list_tasks')) {
+        this.answering.delete(slot)
+        console.warn(`[spqr] Rubicon jobs for slot ${slot} could not be read: ${reason}`)
+      }
 
       return []
     }
@@ -438,6 +442,7 @@ export class BridgeService {
   close() {
     for (const client of this.clients.values()) {client.close()}
     this.clients.clear()
+    this.answering.clear()
   }
 
   /** SPQR setup chose a Bridge folder: drop connections made through the old one. */
@@ -470,7 +475,10 @@ export class BridgeService {
       this.clients.set(slot, client)
     }
 
-    return client.callTool(tool, args, timeoutMs)
+    const result = await client.callTool(tool, args, timeoutMs)
+    if (this.clients.get(slot) === client) {this.answering.add(slot)}
+
+    return result
   }
 
   private remember(job: StoredJob) {

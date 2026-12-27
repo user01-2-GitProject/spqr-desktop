@@ -92,7 +92,7 @@ test('lists external bridge tasks alongside locally started jobs without trustin
 test.each([
   ['fails', async () => {throw new Error('expired credential')}],
   ['answers without a task list', async () => ({ tasks: 'none' })]
-])('a slot that %s is logged and does not hide local jobs or other slots', async (_case, broken) => {
+])('a slot that %s is logged once, not retried, and does not hide local jobs or other slots', async (_case, broken) => {
   const { configDir, jobsFile, root } = sandbox()
   writeFileSync(path.join(configDir, 'codex.token'), '')
   writeFileSync(path.join(configDir, 'other.token'), '')
@@ -110,6 +110,8 @@ test.each([
   expect((await service.listedJobs()).map(job => [job.task_id, job.access])).toEqual([['external', 'unknown'], ['local', 'read_only']])
   expect(warn).toHaveBeenCalledTimes(1)
   expect(warn.mock.calls[0]?.[0]).toContain('codex')
+  await service.listedJobs()
+  expect(warn).toHaveBeenCalledTimes(1)
   warn.mockRestore()
 })
 
