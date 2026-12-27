@@ -10,9 +10,12 @@ import path from 'node:path'
 
 import simpleGit from 'simple-git'
 
+import { requireUserFilters, type TrustedGit, trustedGit } from './git-trusted-config'
 import { resolveRequestedPathForIpc } from './hardening'
 import { execGit, noConsoleGitEnv, simpleGitBinary, windowsGitHost } from './no-console-git'
 
+// The project's own diff programs are never run.
+const PLAIN_DIFF = ['--no-ext-diff', '--no-textconv']
 const COMMIT_CONTEXT_DIFF_MAX_CHARS = 120_000
 const COMMIT_CONTEXT_UNTRACKED_MAX = 80
 const REVIEW_FILE_CAP = 2_000
@@ -34,29 +37,86 @@ export const SIMPLE_GIT_UNSAFE_BINARY_WARN =
 // /opt/homebrew/bin or /usr/local/bin), so `gh` — and the `git` gh shells out
 // to — aren't found. Augment PATH with the resolved gh dir + the common
 // package-manager bins so gh runs the same way it does in a terminal.
-function ghEnv(ghBin) {
+function ghEnv(ghBin, env: NodeJS.ProcessEnv) {
   const extra = [ghBin ? path.dirname(ghBin) : '', '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin'].filter(
     dir => dir && dir !== '.'
   )
 
-  return { ...process.env, PATH: [...extra, process.env.PATH].filter(Boolean).join(path.delimiter) }
+  return { ...env, PATH: [...extra, env.PATH].filter(Boolean).join(path.delimiter) }
 }
 
 // Run the `gh` CLI in a repo. Resolves { ok, stdout, stderr } so callers branch
 // on availability/auth without a throw. gh missing/unauthed → ok:false.
-function runGh(args, cwd, ghBin): Promise<{ ok: boolean; stdout: string; stderr: string }> {
+async function runGh(args, cwd, ghBin): Promise<{ ok: boolean; stdout: string; stderr: string }> {
+  const trusted = await trustedGit(cwd).catch(() => null)
+
+  if (!trusted) {
+    return { ok: false, stdout: '', stderr: 'could not read the git config of this folder' }
+  }
+
   return new Promise(resolve => {
     execFile(
       ghBin || 'gh',
       args,
-      { cwd, env: ghEnv(ghBin), windowsHide: true, timeout: 30_000, maxBuffer: 8 * 1024 * 1024 },
+      { cwd, env: ghEnv(ghBin, trusted.env), windowsHide: true, timeout: 30_000, maxBuffer: 8 * 1024 * 1024 },
       (err, stdout, stderr) =>
         resolve({ ok: !err, stdout: String(stdout || ''), stderr: String(err?.stderr ?? stderr ?? '') })
     )
   })
 }
 
-function gitFor(cwd, gitBin) {
+// simple-git refuses an environment that sets any of these. The values come from
+// git-trusted-config.ts, which only ever replaces a project's setting with the user's or a harmless one.
+const TRUSTED_ENV_ALLOWED = {
+  allowUnsafeAskPass: true,
+  allowUnsafeConfigEnvCount: true,
+  allowUnsafeConfigPaths: true,
+  allowUnsafeCredentialHelper: true,
+  allowUnsafeDiffExternal: true,
+  allowUnsafeDiffTextConv: true,
+  allowUnsafeEditor: true,
+  allowUnsafeFilter: true,
+  allowUnsafeFsMonitor: true,
+  allowUnsafeGitProxy: true,
+  allowUnsafeGpgProgram: true,
+  allowUnsafeHooksPath: true,
+  allowUnsafeMergeDriver: true,
+  allowUnsafePack: true,
+  allowUnsafePager: true,
+  allowUnsafeProtocolOverride: true,
+  allowUnsafeSshCommand: true,
+  allowUnsafeTemplateDir: true
+}
+
+/** Git for a project folder whose own config is not trusted. */
+async function projectGit(cwd, gitBin, { writes = false } = {}) {
+  const trusted = await trustedGit(cwd, gitBin)
+
+  if (writes) {
+    requireUserFilters(trusted)
+  }
+
+  return gitFor(cwd, gitBin, trusted)
+}
+
+/** An all-add diff for a file git does not know yet. */
+async function untrackedDiff(cwd, filePath, gitBin) {
+  try {
+    const { env } = await trustedGit(cwd, gitBin)
+
+    const result = await execGit(
+      gitBin || 'git',
+      ['diff', '--no-ext-diff', '--no-textconv', '--no-index', '--', '/dev/null', filePath],
+      { cwd, env, timeoutMs: 30_000 }
+    )
+
+    return result.stdout
+  } catch {
+    return ''
+  }
+}
+
+function gitFor(cwd, gitBin, trusted?: TrustedGit) {
   // `gitBin` is resolved inside the Electron main process from known install
   // locations or PATH — never renderer/user input, and the Windows tuple below is
   // built there too: `gitBin` is the resolved install/path and the python host is
@@ -82,11 +142,13 @@ function gitFor(cwd, gitBin) {
       binary,
       maxConcurrentProcesses: 4,
       trimmed: false,
-      ...(unsafe ? { unsafe: { allowUnsafeCustomBinary: true } } : {})
+      ...(unsafe || trusted
+        ? { unsafe: { ...(unsafe ? { allowUnsafeCustomBinary: true } : {}), ...(trusted ? TRUSTED_ENV_ALLOWED : {}) } }
+        : {})
     })
 
   if (!unsafe) {
-    return makeGit()
+    return trusted ? makeGit().env(trusted.env) : makeGit()
   }
 
   // With the escape hatch set, simple-git still console.warns that same message on
@@ -106,7 +168,11 @@ function gitFor(cwd, gitBin) {
   try {
     const git = makeGit()
 
-    return Array.isArray(binary) ? git.env(noConsoleGitEnv(process.env, gitBin || 'git')) : git
+    if (Array.isArray(binary)) {
+      return git.env(noConsoleGitEnv(trusted?.env || process.env, gitBin || 'git'))
+    }
+
+    return trusted ? git.env(trusted.env) : git
   } finally {
     console.warn = originalWarn
   }
@@ -293,9 +359,9 @@ async function reviewList(repoPath, scope, baseRef, gitBin) {
     return { files: [], base: null }
   }
 
-  const git = gitFor(cwd, gitBin)
-
   try {
+    const git = await projectGit(cwd, gitBin)
+
     if (scope === 'branch' || scope === 'lastTurn') {
       const base = scope === 'branch' ? await branchBase(git) : baseRef
 
@@ -386,8 +452,12 @@ async function reviewDiff(repoPath, filePath, scope, baseRef, staged, gitBin) {
     return ''
   }
 
-  const git = gitFor(cwd, gitBin)
-  const safe = args => git.diff(args).catch(() => '')
+  const git = await projectGit(cwd, gitBin).catch(() => null)
+  const safe = args => git?.diff([...PLAIN_DIFF, ...args]).catch(() => '') ?? ''
+
+  if (!git) {
+    return ''
+  }
 
   if (scope === 'branch') {
     const base = await branchBase(git)
@@ -412,13 +482,7 @@ async function reviewDiff(repoPath, filePath, scope, baseRef, staged, gitBin) {
   // Untracked file: no worktree diff exists, so synthesize an all-add diff via
   // --no-index (exits non-zero by design when files differ, so go around
   // simple-git's reject-on-nonzero with a raw execFile).
-  return execGit(gitBin || 'git', ['diff', '--no-index', '--', '/dev/null', filePath], {
-    cwd,
-    timeoutMs: 30_000
-  }).then(
-    result => result.stdout,
-    () => ''
-  )
+  return untrackedDiff(cwd, filePath, gitBin)
 }
 
 // Working-tree-vs-HEAD diff for ONE file — the "what changed since the last
@@ -434,8 +498,13 @@ async function fileDiffVsHead(repoPath, filePath, gitBin) {
     return ''
   }
 
-  const git = gitFor(cwd, gitBin)
-  const head = await git.diff(['HEAD', '--', filePath]).catch(() => '')
+  const git = await projectGit(cwd, gitBin).catch(() => null)
+
+  if (!git) {
+    return ''
+  }
+
+  const head = await git.diff([...PLAIN_DIFF, 'HEAD', '--', filePath]).catch(() => '')
 
   if (head.trim()) {
     return head
@@ -449,19 +518,13 @@ async function fileDiffVsHead(repoPath, filePath, gitBin) {
     return ''
   }
 
-  return execGit(gitBin || 'git', ['diff', '--no-index', '--', '/dev/null', filePath], {
-    cwd,
-    timeoutMs: 30_000
-  }).then(
-    result => result.stdout,
-    () => ''
-  )
+  return untrackedDiff(cwd, filePath, gitBin)
 }
 
 async function reviewStage(repoPath, filePath, gitBin) {
   const cwd = resolveRequestedPathForIpc(repoPath, { purpose: 'Review stage' })
 
-  await gitFor(cwd, gitBin).raw(filePath ? ['add', '--', filePath] : ['add', '-A'])
+  await (await projectGit(cwd, gitBin, { writes: true })).raw(filePath ? ['add', '--', filePath] : ['add', '-A'])
 
   return { ok: true }
 }
@@ -469,7 +532,7 @@ async function reviewStage(repoPath, filePath, gitBin) {
 async function reviewUnstage(repoPath, filePath, gitBin) {
   const cwd = resolveRequestedPathForIpc(repoPath, { purpose: 'Review unstage' })
 
-  await gitFor(cwd, gitBin).raw(filePath ? ['reset', '-q', 'HEAD', '--', filePath] : ['reset', '-q', 'HEAD'])
+  await (await projectGit(cwd, gitBin)).raw(filePath ? ['reset', '-q', 'HEAD', '--', filePath] : ['reset', '-q', 'HEAD'])
 
   return { ok: true }
 }
@@ -478,7 +541,7 @@ async function reviewUnstage(repoPath, filePath, gitBin) {
 // confirms first. Restores tracked files and removes untracked ones.
 async function reviewRevert(repoPath, filePath, gitBin) {
   const cwd = resolveRequestedPathForIpc(repoPath, { purpose: 'Review revert' })
-  const git = gitFor(cwd, gitBin)
+  const git = await projectGit(cwd, gitBin, { writes: true })
 
   if (filePath) {
     await git.raw(['checkout', 'HEAD', '--', filePath]).catch(() => undefined)
@@ -502,7 +565,7 @@ async function reviewRevParse(repoPath, ref, gitBin) {
   }
 
   try {
-    return (await gitFor(cwd, gitBin).revparse([ref || 'HEAD'])).trim() || null
+    return (await (await projectGit(cwd, gitBin)).revparse([ref || 'HEAD'])).trim() || null
   } catch {
     return null
   }
@@ -513,7 +576,7 @@ async function reviewRevParse(repoPath, ref, gitBin) {
 // setting upstream on the first push.
 async function reviewCommit(repoPath, message, push, gitBin) {
   const cwd = resolveRequestedPathForIpc(repoPath, { purpose: 'Review commit' })
-  const git = gitFor(cwd, gitBin)
+  const git = await projectGit(cwd, gitBin, { writes: true })
   const status = await git.status()
 
   if (status.staged.length === 0) {
@@ -549,13 +612,13 @@ async function reviewCommitContext(repoPath, gitBin) {
     return { diff: '', recent: '' }
   }
 
-  const git = gitFor(cwd, gitBin)
-  const safe = args => git.diff(args).catch(() => '')
+  const git = await projectGit(cwd, gitBin).catch(() => null)
+  const safe = args => git?.diff([...PLAIN_DIFF, ...args]).catch(() => '') ?? ''
 
   let status
 
   try {
-    status = await git.status()
+    status = await git!.status()
   } catch {
     return { diff: '', recent: '' }
   }
@@ -588,7 +651,7 @@ async function reviewCommitContext(repoPath, gitBin) {
 
 async function reviewPush(repoPath, gitBin) {
   const cwd = resolveRequestedPathForIpc(repoPath, { purpose: 'Review push' })
-  const git = gitFor(cwd, gitBin)
+  const git = await projectGit(cwd, gitBin)
   const status = await git.status()
 
   if (status.tracking) {
@@ -789,7 +852,7 @@ async function repoStatus(repoPath, gitBin) {
   let git
 
   try {
-    git = gitFor(cwd, gitBin)
+    git = await projectGit(cwd, gitBin)
   } catch {
     return null
   }
