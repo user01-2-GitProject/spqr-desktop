@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { TRANSLATIONS } from '@/i18n'
 
@@ -128,5 +128,23 @@ describe('settings subpage routing', () => {
         TRANSLATIONS.en.settings.about.updates
       ])
     )
+  })
+})
+
+describe('the pet page', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.resetModules()
+  })
+
+  it.each([
+    { scheme: 'hermes', page: 'pet' },
+    { scheme: 'spqr', page: 'general' }
+  ])('resolves to $page in $scheme', async ({ scheme, page }) => {
+    vi.stubGlobal('hermesDesktop', { deepLinkSchemes: [scheme] })
+    vi.resetModules()
+    const subpages = await import('./subpages')
+
+    expect(subpages.resolveSettingsSubpage('config:appearance', new URLSearchParams('page=pet'))).toBe(page)
   })
 })
