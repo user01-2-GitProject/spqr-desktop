@@ -80,6 +80,7 @@ test('lists external bridge tasks alongside locally started jobs without trustin
     { task_id: 'local', agent_id: 'a', state: 'succeeded', created_at: 1, started_at: 2, finished_at: 3 }
   ] }))
   const service = new BridgeService({ configDir, repo }, stateDir, () => ({ callTool, close: vi.fn() }))
+  await service.agents('codex')
 
   expect(await service.listedJobs()).toEqual([
     { slot: 'codex', task_id: 'external', agent_id: 'a', task: '', workspace: '', access: 'unknown', created_at: 42000, state: 'running', terminal: false },
@@ -88,29 +89,42 @@ test('lists external bridge tasks alongside locally started jobs without trustin
   expect(callTool).toHaveBeenCalledWith('list_tasks', { limit: 100 }, undefined)
 })
 
-test('one unreadable slot does not hide local jobs or other slots', async () => {
+test.each([
+  ['fails', async () => {throw new Error('expired credential')}],
+  ['answers without a task list', async () => ({ tasks: 'none' })]
+])('a slot that %s is logged and does not hide local jobs or other slots', async (_case, broken) => {
   const { configDir, jobsFile, root } = sandbox()
   writeFileSync(path.join(configDir, 'codex.token'), '')
   writeFileSync(path.join(configDir, 'other.token'), '')
   writeFileSync(path.join(configDir, 'bridge.sock'), '')
   writeFileSync(jobsFile, JSON.stringify([storedJob('local')]))
-  const callTool = vi.fn(async (_name, _args) => ({ tasks: [{ task_id: 'external', agent_id: 'a', state: 'running', created_at: 42, finished_at: null }] }))
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+  const listed = async () => ({ tasks: [{ task_id: 'external', agent_id: 'a', state: 'running', created_at: 42, finished_at: null }] })
   const service = new BridgeService({ configDir, repo: path.join(root, 'bridge') }, path.join(root, 'state'), spec => ({
-    callTool: spec.args[0] === 'codex' ? vi.fn(async () => {throw new Error('expired credential')}) : callTool,
+    callTool: vi.fn(async (tool: string) => tool === 'list_agents' ? { agents: [] } : spec.args[0] === 'codex' ? broken() : listed()),
     close: vi.fn()
   }))
-  expect((await service.listedJobs()).map(job => job.task_id)).toEqual(['external', 'local'])
-  expect((await service.listedJobs())[0].access).toBe('unknown')
+  await service.agents('codex')
+  await service.agents('other')
+
+  expect((await service.listedJobs()).map(job => [job.task_id, job.access])).toEqual([['external', 'unknown'], ['local', 'read_only']])
+  expect(warn).toHaveBeenCalledTimes(1)
+  expect(warn.mock.calls[0]?.[0]).toContain('codex')
+  warn.mockRestore()
 })
 
-test('a real not found error is not mistaken for an absent list_tasks tool', async () => {
+test('listing jobs starts no launcher for a slot this desktop has not used', async () => {
   const { configDir, root } = sandbox()
-  writeFileSync(path.join(configDir, 'codex.token'), '')
+  for (const slot of ['codex', 'other', 'third']) {writeFileSync(path.join(configDir, `${slot}.token`), '')}
   writeFileSync(path.join(configDir, 'bridge.sock'), '')
-  const service = new BridgeService({ configDir, repo: path.join(root, 'bridge') }, path.join(root, 'state'), () => ({
-    callTool: vi.fn(async () => {throw new Error('workspace not found')}), close: vi.fn()
-  }))
-  expect(await service.listedJobs()).toEqual([])
+  const makeClient = vi.fn(() => ({ callTool: vi.fn(async () => ({ tasks: [] })), close: vi.fn() }))
+  const service = new BridgeService({ configDir, repo: path.join(root, 'bridge') }, path.join(root, 'state'), makeClient)
+  await service.agents('codex')
+
+  await service.listedJobs()
+  await service.listedJobs()
+
+  expect(makeClient).toHaveBeenCalledTimes(1)
 })
 
 test('older bridge without list_tasks retains local history', async () => {
@@ -120,10 +134,20 @@ test('older bridge without list_tasks retains local history', async () => {
   writeFileSync(path.join(configDir, 'codex.token'), '')
   writeFileSync(path.join(configDir, 'bridge.sock'), '')
   writeFileSync(jobsFile, JSON.stringify([storedJob('local')]))
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
   const service = new BridgeService({ configDir, repo }, stateDir, () => ({
-    callTool: vi.fn(async () => {throw new Error('Unknown tool: list_tasks')}), close: vi.fn()
+    callTool: vi.fn(async (tool: string) => {
+      if (tool === 'list_tasks') {throw new Error('Unknown tool: list_tasks')}
+
+      return { agents: [] }
+    }),
+    close: vi.fn()
   }))
+  await service.agents('codex')
+
   expect(await service.listedJobs()).toEqual([storedJob('local')])
+  expect(warn).not.toHaveBeenCalled()
+  warn.mockRestore()
 })
 
 test('reads forum room teams, treating only a missing file as empty', () => {

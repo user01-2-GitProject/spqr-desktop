@@ -374,15 +374,9 @@ export class BridgeService {
     const local = this.jobs()
     if (!existsSync(this.socket)) {return local}
     const jobs = new Map(local.map(job => [`${job.slot}\0${job.task_id}`, job]))
-    for (const slot of this.slots()) {
-      let response: unknown
-      try {
-        response = await this.call(slot, 'list_tasks', { limit: 100 })
-      } catch {
-        continue
-      }
-      const tasks = (response as { tasks?: unknown })?.tasks
-      if (!Array.isArray(tasks)) {throw new Error('invalid list_tasks response')}
+    const listings = await Promise.all([...this.clients.keys()].map(async slot => ({ slot, tasks: await this.listTasks(slot) })))
+
+    for (const { slot, tasks } of listings) {
       for (const row of tasks) {
         if (!row || typeof row.task_id !== 'string' || typeof row.agent_id !== 'string'
           || typeof row.state !== 'string' || typeof row.created_at !== 'number') {continue}
@@ -398,6 +392,22 @@ export class BridgeService {
       }
     }
     return [...jobs.values()].sort((a, b) => b.created_at - a.created_at)
+  }
+
+  private async listTasks(slot: string) {
+    try {
+      const { tasks } = (await this.call(slot, 'list_tasks', { limit: 100 })) as { tasks?: unknown }
+
+      if (!Array.isArray(tasks)) {throw new Error('invalid list_tasks response')}
+
+      return tasks
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error)
+
+      if (!reason.includes('Unknown tool: list_tasks')) {console.warn(`[spqr] Rubicon jobs for slot ${slot} could not be read: ${reason}`)}
+
+      return []
+    }
   }
 
   jobs(): StoredJob[] {
