@@ -37,6 +37,7 @@ import {
 } from '@/store/profile'
 import { $projectScope, ALL_PROJECTS } from '@/store/project-scope'
 import {
+  $connection,
   $currentCwd,
   $selectedStoredSessionId,
   $sessions,
@@ -871,7 +872,7 @@ function syncReposScanning(): void {
 $gateway.subscribe(syncReposScanning)
 
 export async function scanAndRecordRepos(force = false): Promise<void> {
-  if (isDesktopFsRemoteMode()) {
+  if (isDesktopFsRemoteMode() || $connection.get()?.localFiles) {
     // On a remote backend the desktop can't crawl the host filesystem.
     // Ask the host to scan its own discovery roots (`projects.discover_repos`
     // with `scan: true` — added in #81723) so repos with zero Hermes

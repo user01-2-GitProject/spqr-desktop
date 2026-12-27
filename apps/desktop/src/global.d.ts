@@ -1013,6 +1013,8 @@ export interface HermesConnection {
   // 'cloud' saved-config entry resolves to a 'remote' connection under the hood
   // (cloud-auto-discovery Q3/Q6), so this never carries 'cloud'.
   mode?: 'local' | 'remote'
+  // The backend runs on this machine (SPQR's own engine), so the app reads files and git here.
+  localFiles?: boolean
   // 'native': this machine's gateway; no static token, per-call private grants.
   authMode?: 'native' | 'oauth' | 'token'
   remoteHost?: string
