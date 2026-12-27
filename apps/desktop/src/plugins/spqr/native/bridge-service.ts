@@ -378,9 +378,8 @@ export class BridgeService {
       let response: unknown
       try {
         response = await this.call(slot, 'list_tasks', { limit: 100 })
-      } catch (error) {
-        if (/unknown tool|not found|not handled/i.test(error instanceof Error ? error.message : String(error))) {continue}
-        throw error
+      } catch {
+        continue
       }
       const tasks = (response as { tasks?: unknown })?.tasks
       if (!Array.isArray(tasks)) {throw new Error('invalid list_tasks response')}
@@ -392,7 +391,7 @@ export class BridgeService {
         jobs.set(key, {
           slot, task_id: row.task_id, agent_id: row.agent_id,
           task: previous?.task ?? '', workspace: previous?.workspace ?? '',
-          access: previous?.access ?? 'read_only', created_at: previous?.created_at ?? row.created_at * 1000,
+          access: previous?.access ?? 'unknown', created_at: previous?.created_at ?? row.created_at * 1000,
           state: row.state, terminal: row.finished_at != null,
           ...(previous?.forum_room_id ? { forum_room_id: previous.forum_room_id } : {})
         })

@@ -132,7 +132,10 @@ try {
   page.on('pageerror', error => faults.push(error.stack || error.message))
   await app.evaluate(({ BrowserWindow }) => { const window = BrowserWindow.getAllWindows()[0]; window.show(); window.focus() })
 
-  await page.getByRole('heading', { name: 'Home', exact: true }).waitFor({ timeout: 30000 })
+  const setup = page.getByRole('button', { name: 'Skip for now' })
+  await setup.waitFor({ timeout: 60000 })
+  await setup.click()
+  await page.getByRole('heading', { name: 'Atrium', exact: true }).waitFor({ timeout: 30000 })
   if (spqrProduct) {
     const desktopLog = path.join(spqrHome, 'logs', 'desktop.log')
     await expect.poll(() => fs.existsSync(desktopLog) ? fs.readFileSync(desktopLog, 'utf8') : '', { timeout: 15000 })
@@ -205,7 +208,7 @@ try {
     assert.ok(persistedBeforeReload.seals)
 
     await page.reload()
-    await page.getByRole('heading', { name: 'Home', exact: true }).waitFor({ timeout: 30000 })
+    await page.getByRole('heading', { name: 'Atrium', exact: true }).waitFor({ timeout: 30000 })
     await expect(status).toContainText("LOCAL PREVIEW · Emperor's Court")
     await expect.poll(() => page.evaluate(() => {
       const saved = JSON.parse(localStorage.getItem('spqr.station.forum') ?? 'null')
@@ -326,7 +329,7 @@ process.stdin.on('data', chunk => {
     assert.match(startedTask.args.context, /location: Basilica/)
     assert.equal(startedTask.args.workspace, taskWorkspace)
     await page.reload()
-    await page.getByRole('heading', { name: 'Home', exact: true }).waitFor({ timeout: 30000 })
+    await page.getByRole('heading', { name: 'Atrium', exact: true }).waitFor({ timeout: 30000 })
     await page.getByRole('tab', { name: 'SPQR', exact: true }).click()
     await expect(taskDock.getByRole('button', { name: /Inspect the Basilica route safely/ })).toBeVisible()
     await taskDock.getByRole('button', { name: /Inspect the Basilica route safely/ }).click()

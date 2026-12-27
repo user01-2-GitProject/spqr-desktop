@@ -82,10 +82,35 @@ test('lists external bridge tasks alongside locally started jobs without trustin
   const service = new BridgeService({ configDir, repo }, stateDir, () => ({ callTool, close: vi.fn() }))
 
   expect(await service.listedJobs()).toEqual([
-    { slot: 'codex', task_id: 'external', agent_id: 'a', task: '', workspace: '', access: 'read_only', created_at: 42000, state: 'running', terminal: false },
+    { slot: 'codex', task_id: 'external', agent_id: 'a', task: '', workspace: '', access: 'unknown', created_at: 42000, state: 'running', terminal: false },
     { ...storedJob('local'), state: 'succeeded', terminal: true }
   ])
   expect(callTool).toHaveBeenCalledWith('list_tasks', { limit: 100 }, undefined)
+})
+
+test('one unreadable slot does not hide local jobs or other slots', async () => {
+  const { configDir, jobsFile, root } = sandbox()
+  writeFileSync(path.join(configDir, 'codex.token'), '')
+  writeFileSync(path.join(configDir, 'other.token'), '')
+  writeFileSync(path.join(configDir, 'bridge.sock'), '')
+  writeFileSync(jobsFile, JSON.stringify([storedJob('local')]))
+  const callTool = vi.fn(async (_name, _args) => ({ tasks: [{ task_id: 'external', agent_id: 'a', state: 'running', created_at: 42, finished_at: null }] }))
+  const service = new BridgeService({ configDir, repo: path.join(root, 'bridge') }, path.join(root, 'state'), spec => ({
+    callTool: spec.args[0] === 'codex' ? vi.fn(async () => {throw new Error('expired credential')}) : callTool,
+    close: vi.fn()
+  }))
+  expect((await service.listedJobs()).map(job => job.task_id)).toEqual(['external', 'local'])
+  expect((await service.listedJobs())[0].access).toBe('unknown')
+})
+
+test('a real not found error is not mistaken for an absent list_tasks tool', async () => {
+  const { configDir, root } = sandbox()
+  writeFileSync(path.join(configDir, 'codex.token'), '')
+  writeFileSync(path.join(configDir, 'bridge.sock'), '')
+  const service = new BridgeService({ configDir, repo: path.join(root, 'bridge') }, path.join(root, 'state'), () => ({
+    callTool: vi.fn(async () => {throw new Error('workspace not found')}), close: vi.fn()
+  }))
+  expect(await service.listedJobs()).toEqual([])
 })
 
 test('older bridge without list_tasks retains local history', async () => {
