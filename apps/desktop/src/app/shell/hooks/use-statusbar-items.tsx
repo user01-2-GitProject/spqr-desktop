@@ -437,7 +437,7 @@ export function useStatusbarItems({
   ])
 
   const backendVersionItem = useMemo<StatusbarItem | null>(() => {
-    if (connection?.mode !== 'remote') {
+    if (SPQR_DESKTOP || connection?.mode !== 'remote') {
       return null
     }
 
