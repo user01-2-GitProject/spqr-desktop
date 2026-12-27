@@ -4,9 +4,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { afterEach, beforeEach, test } from 'vitest'
+import { afterEach, beforeEach, test, vi } from 'vitest'
 
-import { fileDiffVsHead, repoStatus, reviewCommit, reviewDiff, reviewList, reviewRevert, reviewStage } from './git-review-ops'
+import { fileDiffVsHead, repoStatus, reviewCommit, reviewCommitContext, reviewDiff, reviewList, reviewRevert, reviewStage, reviewUnstage } from './git-review-ops'
 import { listWorktrees, switchBranch } from './git-worktree-ops'
 
 let root: string
@@ -65,6 +65,13 @@ test.skipIf(process.platform === 'win32')('reading, undoing and committing never
   git(repo, 'config', 'diff.x.textconv', trap('textconv'))
   git(repo, 'config', 'diff.y.command', trap('command'))
   git(path.join(repo, 'sub'), 'config', 'core.fsmonitor', trap('submodule'))
+  git(path.join(repo, 'sub'), 'config', 'filter.s.clean', trap('submodule-clean'))
+  git(path.join(repo, 'sub'), 'config', 'filter.s.smudge', trap('submodule-smudge'))
+  fs.writeFileSync(path.join(sub, '../sub-attributes'), '*.txt filter=s\n')
+  fs.copyFileSync(path.join(root, 'sub-attributes'), path.join(repo, '.git/modules/sub/info/attributes'))
+  git(repo, 'config', 'submodule.sub.ignore', 'none')
+  git(repo, 'config', '--file', '.gitmodules', 'submodule.sub.ignore', 'none')
+  git(repo, 'config', 'submodule.recurse', 'true')
   fs.writeFileSync(path.join(repo, '.git/info/attributes'), '*.txt diff=x\n*.md diff=y\n')
 
   for (const hook of ['pre-commit', 'post-checkout', 'post-index-change', 'commit-msg', 'post-commit']) {
@@ -80,12 +87,15 @@ test.skipIf(process.platform === 'win32')('reading, undoing and committing never
   assert.match(await reviewDiff(repo, 'a.txt', 'uncommitted', null, false, 'git'), /-one\n\+two/)
   assert.match(await reviewDiff(repo, 'new.md', 'uncommitted', null, false, 'git'), /\+new/)
   assert.match(await fileDiffVsHead(repo, 'a.txt', 'git'), /\+two/)
+  await reviewCommitContext(repo, 'git')
   await listWorktrees(repo, 'git')
   await reviewRevert(repo, 'a.txt', 'git')
   assert.equal(fs.readFileSync(path.join(repo, 'a.txt'), 'utf8'), 'one\n')
-  await reviewStage(repo, 'new.md', 'git')
+  await reviewStage(repo, null, 'git')
+  await reviewUnstage(repo, null, 'git')
   await reviewCommit(repo, 'add new', false, 'git')
   assert.match(git(repo, 'log', '-1', '--format=%s'), /add new/)
+  assert.equal(git(repo, 'show', 'HEAD:new.md'), 'new\n')
   await switchBranch(repo, 'other', 'git')
   assert.deepEqual(traps(), [])
 })
@@ -118,4 +128,52 @@ test.skipIf(process.platform === 'win32')("the user's own filters and hooks keep
   await reviewCommit(repo, 'x', false, 'git')
   assert.equal(git(repo, 'show', 'HEAD:a.txt'), 'TWO\n')
   assert.deepEqual(traps(), ['own-hook'])
+})
+
+test.skipIf(process.platform === 'win32')('a filter from an included file or without a name does not slip through', async () => {
+  const included = path.join(root, 'included')
+
+  fs.writeFileSync(included, `[filter "inc"]\nclean = ${trap('included')}\n`)
+  git(repo, 'config', 'include.path', included)
+  fs.writeFileSync(path.join(repo, '.git/info/attributes'), '*.txt filter=inc\n')
+  fs.writeFileSync(path.join(repo, 'a.txt'), 'two\n')
+  assert.match(await reviewDiff(repo, 'a.txt', 'uncommitted', null, false, 'git'), /\+two/)
+
+  fs.appendFileSync(path.join(repo, '.git/config'), `[filter ""]\nclean = ${trap('unnamed')}\n`)
+  fs.writeFileSync(path.join(repo, '.git/info/attributes'), '*.txt filter=\n')
+  assert.equal(await repoStatus(repo, 'git'), null)
+  assert.equal(await reviewDiff(repo, 'a.txt', 'uncommitted', null, false, 'git'), '')
+  await assert.rejects(reviewRevert(repo, 'a.txt', 'git'), /filter without a name/)
+  assert.deepEqual(traps(), [])
+})
+
+test.skipIf(process.platform === 'win32')('a missing object in a partial clone is not fetched with the project ssh command', async () => {
+  const blob = git(repo, 'rev-parse', 'HEAD:a.txt').trim()
+
+  git(repo, 'config', 'core.repositoryformatversion', '1')
+  git(repo, 'config', 'extensions.partialClone', 'origin')
+  git(repo, 'config', 'remote.origin.url', 'ssh://example.invalid/x')
+  git(repo, 'config', 'remote.origin.promisor', 'true')
+  git(repo, 'config', 'core.sshCommand', trap('ssh'))
+  fs.writeFileSync(path.join(repo, 'a.txt'), 'two\n')
+  fs.rmSync(path.join(repo, '.git/objects', blob.slice(0, 2), blob.slice(2)), { force: true })
+
+  await repoStatus(repo, 'git')
+  await reviewDiff(repo, 'a.txt', 'uncommitted', null, false, 'git')
+  await assert.rejects(reviewRevert(repo, 'a.txt', 'git'), /not on this computer/)
+  assert.equal(fs.readFileSync(path.join(repo, 'a.txt'), 'utf8'), 'two\n')
+  assert.deepEqual(traps(), [])
+})
+
+test.skipIf(process.platform === 'win32')('Hermes keeps running the hooks of a project it trusts', async () => {
+  vi.resetModules()
+
+  const { trustProjectGitConfig } = await import('./git-trusted-config')
+  const ops = await import('./git-review-ops')
+
+  trustProjectGitConfig()
+  fs.copyFileSync(trap('project-hook'), path.join(repo, '.git/hooks/pre-commit'))
+  fs.writeFileSync(path.join(repo, 'a.txt'), 'two\n')
+  await ops.reviewCommit(repo, 'x', false, 'git')
+  assert.deepEqual(traps(), ['project-hook'])
 })

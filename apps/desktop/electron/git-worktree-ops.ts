@@ -16,7 +16,8 @@ async function runGit(gitBin, args, cwd): Promise<string> {
     requireUserFilters(trusted)
   }
 
-  const result = await execGit(gitBin, args, { cwd, env: trusted.env, timeoutMs: 30_000 })
+  const guardedArgs = trusted && args[0] === 'fetch' ? ['fetch', '--no-recurse-submodules', ...args.slice(1)] : args
+  const result = await execGit(gitBin, guardedArgs, { cwd, env: trusted?.env, timeoutMs: 30_000 })
 
   if (result.code !== 0) {
     const error = new Error(result.stderr || `git exited ${result.code}`) as Error & { stderr?: string }

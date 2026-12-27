@@ -120,9 +120,12 @@ const COMMANDS = [
 
 function gitBranch(dir) {
   try {
-    return execFileSync('git', ['-C', dir, 'rev-parse', '--abbrev-ref', 'HEAD'], {
+    const guard = ['--no-optional-locks', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null']
+
+    return execFileSync('git', [...guard, '-C', dir, 'rev-parse', '--abbrev-ref', 'HEAD'], {
       encoding: 'utf8',
       timeout: 2000,
+      env: { ...process.env, GIT_NO_LAZY_FETCH: '1', GIT_TERMINAL_PROMPT: '0' },
       stdio: ['ignore', 'pipe', 'ignore']
     }).trim()
   } catch {
