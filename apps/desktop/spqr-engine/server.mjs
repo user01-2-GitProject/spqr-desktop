@@ -20,16 +20,62 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { WebSocketServer } from 'ws'
 
 import { chatRpc, initSessions, listSessions, modelInfo, modelOptions, sessionRest } from './chat.mjs'
+import { createProjectStore } from './projects.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 
+const GIT_TIMEOUT_MS = 5000
+const GIT_MAX_OUTPUT = 1024 * 1024
+const GIT_GLOBAL_ARGS = ['--no-optional-locks', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null']
+
+function gitExec(dir, args) {
+  return execFileSync('git', [...GIT_GLOBAL_ARGS, '-C', dir, ...args], {
+    encoding: 'utf8',
+    timeout: GIT_TIMEOUT_MS,
+    maxBuffer: GIT_MAX_OUTPUT,
+    stdio: ['ignore', 'pipe', 'ignore'],
+    env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }
+  })
+}
+
+function gitFilterOverrides(dir) {
+  let out
+  try {
+    out = gitExec(dir, ['config', '--includes', '--name-only', '-z', '--get-regexp', '^filter\\.'])
+  } catch (error) {
+    if (error?.status === 1) return []
+    return null
+  }
+  const drivers = new Set()
+  for (const key of out.split('\0')) {
+    const match = /^filter\.(.+)\.(?:clean|smudge|process)$/.exec(key)
+    if (!match) continue
+    const driver = match[1]
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(driver)) return null
+    drivers.add(driver)
+  }
+  const overrides = []
+  for (const driver of drivers) {
+    const prefix = `filter.${driver}`
+    overrides.push(
+      '-c', `${prefix}.clean=cat`,
+      '-c', `${prefix}.smudge=cat`,
+      '-c', `${prefix}.process=`,
+      '-c', `${prefix}.required=false`
+    )
+  }
+  return overrides
+}
+
+function git(dir, args) {
+  const overrides = gitFilterOverrides(dir)
+  if (!overrides) throw new Error('Unsupported git filter configuration')
+  return gitExec(dir, [...overrides, ...args])
+}
+
 function gitBranch(dir) {
   try {
-    return execFileSync('git', ['-C', dir, 'rev-parse', '--abbrev-ref', 'HEAD'], {
-      encoding: 'utf8',
-      timeout: 2000,
-      stdio: ['ignore', 'pipe', 'ignore']
-    }).trim()
+    return git(dir, ['rev-parse', '--abbrev-ref', 'HEAD']).trim()
   } catch {
     return null
   }
@@ -48,13 +94,303 @@ function fixture(name, SPQR_HOME, CWD) {
   )
 }
 
+const MAX_CONFIG_BYTES = 1024 * 1024
+const CONFIG_FILE_MODE = 0o600
+
+function isPlainObject(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const proto = Object.getPrototypeOf(value)
+  return proto === Object.prototype || proto === null
+}
+
+function hasUnsafeKey(value) {
+  if (Array.isArray(value)) return value.some(hasUnsafeKey)
+  if (!isPlainObject(value)) return false
+  for (const key of Object.keys(value)) {
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') return true
+    if (hasUnsafeKey(value[key])) return true
+  }
+  return false
+}
+
+function validGitRef(ref) {
+  if (typeof ref !== 'string' || !ref) return false
+  if (ref.startsWith('-')) return false
+  return !/[\s\p{Cc}]/u.test(ref)
+}
+
+function deepMerge(base, patch) {
+  if (!isPlainObject(base) || !isPlainObject(patch)) return patch
+  const out = { ...base }
+  for (const [key, value] of Object.entries(patch)) {
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue
+    out[key] = isPlainObject(value) && isPlainObject(base[key]) ? deepMerge(base[key], value) : value
+  }
+  return out
+}
+
+function readJsonFile(file) {
+  let raw
+  try {
+    raw = fs.readFileSync(file, 'utf8')
+  } catch {
+    return { missing: true, value: null }
+  }
+  try {
+    return { missing: false, value: JSON.parse(raw) }
+  } catch {
+    return { missing: false, corrupt: true, value: null }
+  }
+}
+
+function loadConfig(file, defaults) {
+  const saved = readJsonFile(file)
+  if (saved.missing) return structuredClone(defaults)
+  if (saved.corrupt || !isPlainObject(saved.value) || hasUnsafeKey(saved.value)) {
+    try { fs.renameSync(file, `${file}.corrupt-${Date.now()}`) } catch {}
+    return structuredClone(defaults)
+  }
+  return deepMerge(structuredClone(defaults), saved.value)
+}
+
+function saveConfig(file, config) {
+  const tmp = `${file}.tmp-${process.pid}`
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(tmp, JSON.stringify(config), { mode: CONFIG_FILE_MODE })
+  fs.renameSync(tmp, file)
+}
+
+async function readBody(req, maxBytes = MAX_CONFIG_BYTES) {
+  const chunks = []
+  let total = 0
+  for await (const chunk of req) {
+    total += chunk.length
+    if (total > maxBytes) {
+      const err = new Error('Request body too large')
+      err.status = 413
+      throw err
+    }
+    chunks.push(chunk)
+  }
+  if (chunks.length === 0) return ''
+  return Buffer.concat(chunks).toString('utf8')
+}
+
+function cleanFolderInput(folder) {
+  const obj = isPlainObject(folder) ? folder : null
+  const raw = obj ? obj.path : folder
+  if (typeof raw !== 'string') return null
+  return raw
+}
+
+function normalizeFolders(params) {
+  const folders = []
+  if (Array.isArray(params.folders)) {
+    for (const f of params.folders) {
+      const p = cleanFolderInput(f)
+      if (p) folders.push(p)
+    }
+  }
+  if (folders.length === 0) {
+    const primary = params.primary_path ?? params.primaryPath ?? params.path
+    if (typeof primary === 'string' && primary) folders.push(primary)
+  }
+  return folders
+}
+
+function realDirectory(value) {
+  if (typeof value !== 'string' || !value || !path.isAbsolute(value)) return null
+  let real
+  try {
+    real = fs.realpathSync(value)
+  } catch {
+    return null
+  }
+  try {
+    if (!fs.statSync(real).isDirectory()) return null
+  } catch {
+    return null
+  }
+  return real
+}
+
+function realOrResolved(value) {
+  if (typeof value !== 'string' || !value) return null
+  const resolved = path.resolve(value)
+  try {
+    return fs.realpathSync(resolved)
+  } catch {
+    return resolved
+  }
+}
+
+function knownProjectDirs(projects) {
+  const dirs = new Set()
+  for (const p of projects.list().projects) {
+    for (const f of p.folders || []) {
+      const dir = realDirectory(f.path)
+      if (dir) dirs.add(dir)
+    }
+  }
+  return dirs
+}
+
+function resolveKnownDir(dir, known) {
+  const resolved = realDirectory(dir)
+  if (!resolved) return null
+  for (const root of known) {
+    const real = realDirectory(root)
+    if (!real) continue
+    const prefix = real.endsWith(path.sep) ? real : real + path.sep
+    if (resolved === real || resolved.startsWith(prefix)) return resolved
+  }
+  return null
+}
+
+function gitRepoInfo(dir) {
+  try {
+    const inside = git(dir, ['rev-parse', '--is-inside-work-tree']).trim()
+    if (inside !== 'true') return { isGit: false, branch: null }
+    const branch = git(dir, ['rev-parse', '--abbrev-ref', 'HEAD']).trim()
+    return { isGit: true, branch: branch || null }
+  } catch {
+    return { isGit: false, branch: null }
+  }
+}
+
+function gitStatusFor(dir) {
+  const info = gitRepoInfo(dir)
+  if (!info.isGit) return { ok: false, repo: false }
+  try {
+    const status = git(dir, ['status', '--porcelain'])
+    const dirty = status.trim().length > 0
+    return { ok: true, repo: true, branch: info.branch, dirty, clean: !dirty }
+  } catch {
+    return { ok: false, repo: false }
+  }
+}
+
+function gitWorktreesFor(dir) {
+  try {
+    const out = git(dir, ['worktree', 'list', '--porcelain'])
+    const worktrees = []
+    let current = null
+    for (const line of out.split(/\n/)) {
+      if (line.startsWith('worktree ')) {
+        if (current) worktrees.push(current)
+        current = { path: line.slice('worktree '.length).trim(), branch: null, detached: false, isMain: worktrees.length === 0, locked: false }
+      } else if (line.startsWith('branch ') && current) {
+        const ref = line.slice('branch '.length).trim()
+        current.branch = ref.startsWith('refs/heads/') ? ref.slice('refs/heads/'.length) : ref
+      } else if (line === 'detached' && current) {
+        current.detached = true
+      } else if (line === '' && current) {
+        worktrees.push(current)
+        current = null
+      }
+    }
+    if (current) worktrees.push(current)
+    return { worktrees }
+  } catch {
+    return { worktrees: [] }
+  }
+}
+
+function normalizePreviewLimit(value) {
+  if (value === undefined || value === null || value === '') return 3
+  const n = Number(value)
+  if (!Number.isFinite(n)) return 3
+  return Math.min(2000, Math.max(1, Math.trunc(n)))
+}
+
+function buildProjectTree(projects, sessions, previewLimit = 3) {
+  const payload = projects.list()
+  const limit = normalizePreviewLimit(previewLimit)
+  const scoped = new Set()
+  const items = payload.projects.map(project => {
+    const folders = project.folders || []
+    const repos = folders.map(folder => {
+      const folderPath = realOrResolved(folder.path) || folder.path
+      const groupsMap = new Map()
+      for (const session of sessions) {
+        const cwd = realOrResolved(session.cwd)
+        if (!cwd) continue
+        const prefix = folderPath.endsWith(path.sep) ? folderPath : folderPath + path.sep
+        if (cwd !== folderPath && !cwd.startsWith(prefix)) continue
+        const key = cwd
+        if (!groupsMap.has(key)) {
+          const isMain = cwd === folderPath
+          const info = gitRepoInfo(cwd)
+          const label = isMain
+            ? (info.isGit ? (info.branch || 'main') : path.basename(cwd) || cwd)
+            : path.basename(cwd) || cwd
+          groupsMap.set(key, {
+            id: `g:${project.id}:${folderPath}:${cwd}`,
+            label,
+            path: cwd,
+            sessions: [],
+            isMain,
+            isHome: isMain,
+            isGit: info.isGit,
+            mode: 'workspace',
+            sourceId: project.id
+          })
+        }
+        groupsMap.get(key).sessions.push(session)
+        if (typeof session.id === 'string' && session.id) scoped.add(session.id)
+      }
+      const groups = [...groupsMap.values()]
+      return {
+        id: `r:${project.id}:${folderPath}`,
+        label: folder.label || path.basename(folderPath) || folderPath,
+        path: folderPath,
+        groups,
+        sessionCount: groups.reduce((n, g) => n + g.sessions.length, 0)
+      }
+    })
+    const previewSessions = []
+    const seen = new Set()
+    for (const repo of repos) {
+      for (const group of repo.groups) {
+        for (const s of group.sessions) {
+          if (seen.has(s.id)) continue
+          seen.add(s.id)
+          previewSessions.push(s)
+        }
+      }
+    }
+    previewSessions.sort((a, b) => (b.last_active || 0) - (a.last_active || 0))
+    return {
+      id: project.id,
+      label: project.name,
+      path: project.primary_path,
+      color: project.color,
+      icon: project.icon,
+      archived: project.archived,
+      isAuto: false,
+      repos,
+      sessionCount: repos.reduce((n, r) => n + r.sessionCount, 0),
+      previewSessions: previewSessions.slice(0, limit),
+      sessionIds: previewSessions.map(s => s.id),
+      lastActive: previewSessions[0]?.last_active || 0
+    }
+  })
+  return { projects: items, active_id: payload.active_id, scoped_session_ids: [...scoped] }
+}
+
+function projectSessionsPayload(projects, projectId, sessions) {
+  const tree = buildProjectTree(projects, sessions)
+  const project = tree.projects.find(p => p.id === projectId) || null
+  return { project }
+}
+
 // GET routes the app calls at startup. Values follow upstream app defaults, with
 // provider updates, logins, and external gateway state turned off in this local fixture.
-const GET = (SPQR_HOME, CWD) => ({
+const GET = (SPQR_HOME, CWD, configState, projectsState, sessionsProvider) => ({
   '/api/health': () => fixture('health', SPQR_HOME, CWD),
   '/api/status': () => fixture('status', SPQR_HOME, CWD),
-  '/api/config': () => fixture('config', SPQR_HOME, CWD),
-  '/api/config/defaults': () => fixture('config_defaults', SPQR_HOME, CWD),
+  '/api/config': () => configState.current(),
+  '/api/config/defaults': () => structuredClone(configState.defaults),
   '/api/cron/jobs': () => fixture('cron_jobs', SPQR_HOME, CWD),
   '/api/fs/default-cwd': () => ({ cwd: CWD, branch: gitBranch(CWD) }),
   '/api/model/info': () => modelInfo(),
@@ -62,7 +398,7 @@ const GET = (SPQR_HOME, CWD) => ({
   '/api/profiles': () => fixture('profiles', SPQR_HOME, CWD),
   '/api/profiles/active': () => fixture('profiles_active', SPQR_HOME, CWD),
   '/api/profiles/sessions': url => {
-    const sessions = listSessions(Number(url.searchParams.get('limit')) || 50)
+    const sessions = sessionsProvider(Number(url.searchParams.get('limit')) || 50)
 
     return {
       ...fixture('profiles_sessions', SPQR_HOME, CWD),
@@ -76,15 +412,29 @@ const GET = (SPQR_HOME, CWD) => ({
 
     return {
       ...base,
-      recents: { ...base.recents, sessions: listSessions(Number(url.searchParams.get('recents_limit')) || 50) }
+      recents: { ...base.recents, sessions: sessionsProvider(Number(url.searchParams.get('recents_limit')) || 50) }
     }
   },
   '/api/providers/oauth': () => fixture('providers_oauth', SPQR_HOME, CWD),
   '/api/tools/terminal/backends': () => fixture('tools_terminal_backends', SPQR_HOME, CWD),
   '/api/audio/voice-live/status': () => fixture('audio_voice-live_status', SPQR_HOME, CWD),
   '/api/hermes/update/check': () => fixture('hermes_update_check', SPQR_HOME, CWD),
-  '/api/git/status': () => ({ ok: false, repo: false }),
-  '/api/git/worktrees': () => ({ worktrees: [] })
+  '/api/git/status': url => {
+    const known = knownProjectDirs(projectsState)
+    const cwdReal = realDirectory(CWD)
+    if (cwdReal) known.add(cwdReal)
+    const dir = resolveKnownDir(url.searchParams.get('path') || CWD, known)
+    if (!dir) return { ok: false, repo: false }
+    return gitStatusFor(dir)
+  },
+  '/api/git/worktrees': url => {
+    const known = knownProjectDirs(projectsState)
+    const cwdReal = realDirectory(CWD)
+    if (cwdReal) known.add(cwdReal)
+    const dir = resolveKnownDir(url.searchParams.get('path') || CWD, known)
+    if (!dir) return { worktrees: [] }
+    return gitWorktreesFor(dir)
+  }
 })
 
 const POST = (SPQR_HOME, CWD) => ({
@@ -136,20 +486,37 @@ export async function startSpqrEngine({
   fs.mkdirSync(SPQR_HOME, { recursive: true })
   initSessions(path.join(SPQR_HOME, 'sessions.json'))
 
-  const server = http.createServer((req, res) => {
+  const projects = createProjectStore(path.join(SPQR_HOME, 'projects.json'))
+  const configFile = path.join(SPQR_HOME, 'config.json')
+  const defaults = fixture('config_defaults', SPQR_HOME, CWD)
+  let config = loadConfig(configFile, defaults)
+  const configState = {
+    defaults,
+    current: () => config,
+    patch(patch) {
+      config = deepMerge(config, patch)
+      saveConfig(configFile, config)
+      return config
+    }
+  }
+
+  const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost')
 
     if (!authorized(req, url, TOKEN)) {
+      req.resume()
       return send(res, 401, { detail: 'Unauthorized' })
     }
 
-    const table = req.method === 'GET' ? GET(SPQR_HOME, CWD) : req.method === 'POST' ? POST(SPQR_HOME, CWD) : {}
+    const table = req.method === 'GET'
+      ? GET(SPQR_HOME, CWD, configState, projects, limit => listSessions(limit))
+      : req.method === 'POST'
+        ? POST(SPQR_HOME, CWD)
+        : {}
+
     const handler = table[url.pathname]
-
-    // Drain any body before answering.
-    req.resume()
-
     if (handler) {
+      req.resume()
       try {
         return send(res, 200, handler(url))
       } catch (error) {
@@ -157,38 +524,57 @@ export async function startSpqrEngine({
       }
     }
 
+    if (req.method === 'PUT' && url.pathname === '/api/config') {
+      try {
+        const raw = await readBody(req)
+        const parsed = raw ? JSON.parse(raw) : {}
+        const body = isPlainObject(parsed) ? parsed : null
+        const next = body && Object.prototype.hasOwnProperty.call(body, 'config') ? body.config : parsed
+        if (!isPlainObject(next) || hasUnsafeKey(next)) {
+          return send(res, 400, { detail: 'Config must be a plain object' })
+        }
+        const saved = configState.patch(next)
+        return send(res, 200, { ok: true, config: saved })
+      } catch (error) {
+        if (error?.status === 413) return send(res, 413, { detail: 'Config is too large' })
+        if (error instanceof SyntaxError) return send(res, 400, { detail: 'Invalid JSON' })
+        return send(res, 500, { detail: String(error?.message || error) })
+      }
+    }
+
     if (req.method === 'GET') {
       const session = sessionRest(url.pathname)
-
       if (session === null) {
+        req.resume()
         return send(res, 404, { detail: 'Session not found' })
       }
-
       if (session) {
+        req.resume()
         return send(res, 200, session)
       }
     }
 
     if (req.method === 'GET' && url.pathname === '/api/git/review/rev-parse') {
+      req.resume()
       let sha = null
-
-      try {
-        sha = execFileSync(
-          'git',
-          ['-C', url.searchParams.get('path') || CWD, 'rev-parse', url.searchParams.get('ref') || 'HEAD'],
-          {
-            encoding: 'utf8',
-            timeout: 2000,
-            stdio: ['ignore', 'pipe', 'ignore']
-          }
-        ).trim()
-      } catch {
-        // not a repository
+      const known = knownProjectDirs(projects)
+      const cwdReal = realDirectory(CWD)
+      if (cwdReal) known.add(cwdReal)
+      const dir = resolveKnownDir(url.searchParams.get('path') || CWD, known)
+      const ref = url.searchParams.get('ref') || 'HEAD'
+      if (dir && validGitRef(ref)) {
+        try {
+          const out = git(dir, ['rev-parse', '--verify', '--end-of-options', ref]).trim()
+          if (/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(out)) sha = out
+        } catch {
+          // not a repository
+        }
       }
 
       return send(res, 200, { sha })
     }
 
+    req.resume()
     noteUnknown(`${req.method} ${url.pathname}`, unknownSeen, LOG_UNKNOWN)
     send(res, 404, { detail: 'Not available in SPQR yet' })
   })
@@ -273,9 +659,76 @@ export async function startSpqrEngine({
 
   const childEnv = { ...process.env, HERMES_HOME: SPQR_HOME }
   delete childEnv.SPQR_ENGINE_TOKEN
-  const chat = chatRpc({ broadcast, defaultCwd: CWD, childEnv })
+  const chat = chatRpc({
+    broadcast,
+    defaultCwd: CWD,
+    getDefaultCwd: () => projects.activeProject()?.primary_path,
+    childEnv
+  })
   const RPC = createRpc(SPQR_HOME)
   Object.assign(RPC, chat)
+
+  const asObject = value => (value && typeof value === 'object' && !Array.isArray(value) ? value : {})
+
+  RPC['projects.list'] = () => projects.list()
+
+  RPC['projects.create'] = params => {
+    const p = asObject(params)
+    const project = projects.create({
+      name: p.name,
+      folders: normalizeFolders(p),
+      primary_path: p.primary_path ?? p.primaryPath,
+      slug: p.slug,
+      description: p.description,
+      icon: p.icon,
+      color: p.color,
+      board_slug: p.board_slug ?? p.boardSlug,
+      use: Boolean(p.use)
+    })
+    return { project }
+  }
+
+  RPC['projects.update'] = params => {
+    const p = asObject(params)
+    if (typeof p.id !== 'string' || !p.id) throw new Error('Project id is required')
+    const project = projects.update(p.id, p)
+    return { project }
+  }
+
+  RPC['projects.add_folder'] = params => {
+    const p = asObject(params)
+    if (typeof p.id !== 'string' || !p.id) throw new Error('Project id is required')
+    const project = projects.addFolder(p.id, p)
+    return { project }
+  }
+
+  RPC['projects.delete'] = params => {
+    const p = asObject(params)
+    if (typeof p.id !== 'string' || !p.id) throw new Error('Project id is required')
+    return projects.delete(p.id)
+  }
+
+  RPC['projects.set_active'] = params => {
+    const p = asObject(params)
+    const id = p.id === null || p.id === undefined || p.id === '' ? null : p.id
+    return projects.setActive(id)
+  }
+
+  RPC['projects.project_sessions'] = params => {
+    const p = asObject(params)
+    const id = typeof p.project_id === 'string' ? p.project_id : typeof p.id === 'string' ? p.id : ''
+    return projectSessionsPayload(projects, id, listSessions(500))
+  }
+
+  RPC['projects.discover_repos'] = params => {
+    const p = asObject(params)
+    // Scan not supported in SPQR engine; return empty repo list shape.
+    return { repos: [], discovery_policy: p.discovery_policy ?? null }
+  }
+
+  RPC['projects.record_repos'] = () => ({ ok: true })
+
+  RPC['projects.tree'] = params => buildProjectTree(projects, listSessions(500), asObject(params).preview_limit)
 
   wss.on('connection', ws => {
     ws.send(
