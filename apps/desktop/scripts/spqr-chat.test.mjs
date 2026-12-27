@@ -173,7 +173,20 @@ test('can_edit is refused for the disk, the home folder and an agent SPQR can no
   const limited = openChat(fakeBrain([], { access: ['read_only'] }))
   const { session_id: id } = limited['session.create']({ cwd: project })
 
-  assert.throws(() => limited['session.access.set']({ session_id: id, access: 'can_edit' }), /only be used read-only/)
+  assert.throws(() => limited['session.access.set']({ session_id: id, access: 'can_edit' }), /can not be used with "Can edit"/)
+})
+
+test('Hermes is refused in both modes, because nothing SPQR starts can confine it', async () => {
+  const chat = openChat(makeBrain('hermes'))
+  const { session_id: id } = chat['session.create']({ cwd: project })
+
+  assert.throws(() => chat['session.access.set']({ session_id: id, access: 'can_edit' }), /turned off in SPQR chat/)
+  process.env.SPQR_HERMES_BIN = script('fake-hermes', `#!/bin/sh\ntouch ${path.join(root, 'started')}\n`)
+  await send(chat, id, 'go')
+  delete process.env.SPQR_HERMES_BIN
+  assert.equal(completions(id)[0].payload.status, 'error')
+  assert.match(completions(id)[0].payload.text, /turned off in SPQR chat/)
+  assert.ok(!fs.existsSync(path.join(root, 'started')))
 })
 
 test('access picked before the first message applies to the next new chat only', () => {
@@ -182,6 +195,21 @@ test('access picked before the first message applies to the next new chat only',
   chat['session.access.set']({ access: 'can_edit' })
   assert.equal(chat['session.create']({ cwd: project }).info.access, 'can_edit')
   assert.equal(chat['session.create']({ cwd: project }).info.access, 'read_only')
+})
+
+test('a new chat starts in the active project unless a folder is named', () => {
+  let active = project
+  const chat = chatRpc({
+    broadcast: () => {},
+    defaultCwd: '/',
+    getDefaultCwd: () => active,
+    brains: { opencode: fakeBrain([]) }
+  })
+
+  assert.equal(chat['session.create']({}).info.cwd, project)
+  assert.equal(chat['session.create']({ cwd: root }).info.cwd, root)
+  active = undefined
+  assert.equal(chat['session.create']({}).info.cwd, '/')
 })
 
 test('moving a chat to another folder takes the edit permission away', () => {
@@ -316,7 +344,7 @@ const hasBwrap = (() => {
 test.skipIf(!hasBwrap)('the sandbox holds an agent to the project folder', async () => {
   const outside = path.join(root, 'outside.txt')
   const inside = path.join(project, 'inside.txt')
-  const bin = path.join(project, 'fake-hermes')
+  const bin = path.join(project, 'fake-opencode')
 
   fs.mkdirSync(path.join(project, '.git'))
   fs.writeFileSync(
@@ -325,15 +353,14 @@ test.skipIf(!hasBwrap)('the sandbox holds an agent to the project folder', async
 echo x > "${outside}"
 echo x > "${inside}"
 echo x > "${project}/.git/hook"
-echo '{"type":"text","text":"done"}'
-echo '{"type":"result","session_id":"s"}'
+echo '{"type":"text","part":{"text":"done"}}'
 `,
     { mode: 0o755 }
   )
-  process.env.SPQR_HERMES_BIN = bin
+  process.env.SPQR_OPENCODE_BIN = bin
 
   try {
-    const run = access => makeBrain('hermes').run({ text: 'go', cwd: project, access, home: path.join(root, 'engine') })
+    const run = access => makeBrain('opencode').run({ text: 'go', cwd: project, access, home: path.join(root, 'engine') })
 
     assert.equal((await run('read_only')).text, 'done')
     assert.ok(!fs.existsSync(inside))
@@ -342,6 +369,6 @@ echo '{"type":"result","session_id":"s"}'
     assert.ok(!fs.existsSync(outside))
     assert.ok(!fs.existsSync(path.join(project, '.git', 'hook')))
   } finally {
-    delete process.env.SPQR_HERMES_BIN
+    delete process.env.SPQR_OPENCODE_BIN
   }
 })

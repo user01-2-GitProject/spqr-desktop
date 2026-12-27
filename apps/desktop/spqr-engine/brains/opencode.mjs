@@ -67,7 +67,7 @@ export const spec = {
       OPENCODE_CONFIG_CONTENT: JSON.stringify({
         permission: {
           '*': 'deny',
-          read: 'allow',
+          read: { '*': 'allow', '*.env': 'deny', '*.env.*': 'deny', '*.env.example': 'allow' },
           grep: 'allow',
           glob: 'allow',
           list: 'allow',

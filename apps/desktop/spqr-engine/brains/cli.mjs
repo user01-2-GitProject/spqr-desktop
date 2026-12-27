@@ -77,7 +77,7 @@ export function bridgeFor(slot, env) {
   const token = path.join(dir, `${slot}.token`)
 
   return slot && fs.existsSync(launcher) && fs.existsSync(token)
-    ? { launcher, slot, files: [token, path.join(dir, 'registry.toml'), path.join(dir, 'bridge.sock')] }
+    ? { launcher, slot, files: [launcher, token, path.join(dir, 'registry.toml'), path.join(dir, 'bridge.sock')] }
     : null
 }
 
@@ -327,17 +327,9 @@ export const SPECS = {
 
   hermes: {
     label: 'Hermes',
-    access: ['read_only', 'can_edit'],
-    // Hermes runs its tools in a gateway it finds through HERMES_HOME. Its own folder under the
-    // engine home gives SPQR a private gateway, started and ended inside the sandbox.
-    sandbox: ({ home }) => ({
-      state: [path.join(home, 'hermes')],
-      readable: inHome('.hermes/hermes-agent', '.hermes/tools', '.hermes/installs')
-    }),
-    env: ({ home }) => ({
-      HERMES_HOME: path.join(home, 'hermes'),
-      XDG_CACHE_HOME: path.join(home, 'hermes', 'cache')
-    }),
+    // Hermes hands its tools to the running Hermes gateway, outside any sandbox SPQR starts, so
+    // neither mode can be enforced. An empty list makes the chat refuse it.
+    access: [],
     bin: () =>
       process.env.SPQR_HERMES_BIN ||
       firstExisting(path.join(os.homedir(), '.hermes', 'hermes-agent', '.hermes', 'bin', 'hermes')) ||
@@ -369,6 +361,15 @@ export const SPECS = {
   }
 }
 
+/** Why SPQR does not offer an access mode for an agent, in words for the user. */
+export function accessRefusal({ label, access }, wanted) {
+  if (!access.length) {
+    return `${label} is turned off in SPQR chat: its tools run outside SPQR's control, so neither "Read only" nor "Can edit" can be enforced. Pick another agent`
+  }
+
+  return `${label} can not be used with "${wanted === 'can_edit' ? 'Can edit' : 'Read only'}" in SPQR`
+}
+
 export function makeBrain(id) {
   const spec = SPECS[id]
 
@@ -389,6 +390,8 @@ export function makeBrain(id) {
       home = path.join(os.tmpdir(), 'spqr-engine'),
       attachments = path.join(home, 'attachments')
     }) {
+      if (!spec.access.includes(access)) throw new Error(accessRefusal(spec, access))
+
       const bridge = bridgeFor(spec.slot, env)
       const options = { text, cwd, access, model, resume, home, attachments, bridge }
       const prepared = await spec.prepare?.()

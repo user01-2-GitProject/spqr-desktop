@@ -111,6 +111,7 @@ export function confined(bin, args, { cwd, access, state = [], readable = [], bi
       '--die-with-parent',
       '--new-session',
       '--unshare-pid',
+      ...['--unsetenv', 'DISPLAY', '--unsetenv', 'WAYLAND_DISPLAY'],
       ...['--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/tmp'],
       ...(fs.existsSync(RUNTIME_DIR) ? ['--tmpfs', RUNTIME_DIR] : []),
       ...project,
@@ -119,7 +120,7 @@ export function confined(bin, args, { cwd, access, state = [], readable = [], bi
       ...state.flatMap(d => ['--bind', d, d]),
       ...readable.flatMap(f => ['--ro-bind-try', f, f]),
       ...binds.flatMap(([from, to]) => ['--bind', from, to]),
-      ...(state.some(d => isWithin(cwd, d)) ? project : []),
+      ...([...state, ...readable].some(d => isWithin(cwd, d)) ? project : []),
       ...(access === 'can_edit' ? ['--ro-bind-try', path.join(cwd, '.git'), path.join(cwd, '.git')] : []),
       ...['--chdir', cwd, '--', bin, ...args]
     ]
@@ -134,8 +135,10 @@ export async function keyringBus() {
   const proxy = spawn('xdg-dbus-proxy', ['--fd=3', bus, socket, '--filter', '--talk=org.freedesktop.secrets'], {
     stdio: ['ignore', 'ignore', 'ignore', 'pipe']
   })
-  const dispose = () => {
+  const gone = new Promise(resolve => proxy.once('close', resolve).once('error', resolve))
+  const dispose = async () => {
     proxy.kill()
+    await gone
     fs.rmSync(dir, { recursive: true, force: true })
   }
 
@@ -146,7 +149,7 @@ export async function keyringBus() {
       proxy.stdio[3].once('data', resolve)
     })
   } catch (error) {
-    dispose()
+    await dispose()
     throw new Error(`could not reach the desktop keyring: ${error.message}`)
   }
 

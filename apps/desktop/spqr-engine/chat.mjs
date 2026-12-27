@@ -8,7 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { storeBase64, storeCopy } from './attachments.mjs'
-import { makeBrain, SPECS } from './brains/cli.mjs'
+import { accessRefusal, makeBrain, SPECS } from './brains/cli.mjs'
 import { isWithin } from './brains/process.mjs'
 import { loadSessions, saveSessions } from './store.mjs'
 
@@ -72,9 +72,7 @@ function getSession(id) {
 
 // Why an agent may not edit in this chat, or null when it may.
 function editRefusal(brain, cwd) {
-  if (!brain.access?.includes('can_edit')) {
-    return `${brain.label} can only be used read-only in SPQR`
-  }
+  if (!brain.access.includes('can_edit')) return accessRefusal(brain, 'can_edit')
 
   let folder
 
@@ -210,11 +208,12 @@ export function modelInfo() {
   }
 }
 
-export function chatRpc({ broadcast, defaultCwd, childEnv = process.env, brains = BRAINS }) {
+export function chatRpc({ broadcast, defaultCwd, getDefaultCwd, childEnv = process.env, brains = BRAINS }) {
   let seq = 0
   const activeTurns = new Map()
   const activePromises = new Set()
   const scheduledTurns = new Map()
+  const newChatCwd = cwd => cwd || getDefaultCwd?.() || defaultCwd
   const branches = new Map()
   let nextAccess = 'read_only'
   let closing = false
@@ -455,7 +454,7 @@ export function chatRpc({ broadcast, defaultCwd, childEnv = process.env, brains 
       await Promise.allSettled([...activePromises])
     },
     'session.create': params => {
-      const cwd = params.cwd || defaultCwd
+      const cwd = newChatCwd(params.cwd)
       const seeded = Array.isArray(params.messages) ? params.messages : []
       const s = addSession({
         cwd,
@@ -479,7 +478,7 @@ export function chatRpc({ broadcast, defaultCwd, childEnv = process.env, brains 
       if (s) requireIdle(s)
 
       const brain = s ? brainFor(s) : brains[currentBrain]
-      const refusal = access === 'can_edit' ? editRefusal(brain, s?.cwd || params.cwd || defaultCwd) : null
+      const refusal = access === 'can_edit' ? editRefusal(brain, s?.cwd || newChatCwd(params.cwd)) : null
 
       if (refusal) throw new Error(refusal)
 
