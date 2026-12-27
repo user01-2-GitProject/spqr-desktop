@@ -34,7 +34,7 @@ function gitExec(dir, args) {
     timeout: GIT_TIMEOUT_MS,
     maxBuffer: GIT_MAX_OUTPUT,
     stdio: ['ignore', 'pipe', 'ignore'],
-    env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }
+    env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_NO_LAZY_FETCH: '1' }
   })
 }
 
@@ -48,7 +48,7 @@ function gitFilterOverrides(dir) {
   }
   const drivers = new Set()
   for (const key of out.split('\0')) {
-    const match = /^filter\.(.+)\.(?:clean|smudge|process)$/.exec(key)
+    const match = /^filter\.(.*)\.(?:clean|smudge|process)$/.exec(key)
     if (!match) continue
     const driver = match[1]
     if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(driver)) return null
@@ -143,14 +143,14 @@ function readJsonFile(file) {
   }
 }
 
-function loadConfig(file, defaults) {
+function loadConfig(file) {
   const saved = readJsonFile(file)
-  if (saved.missing) return structuredClone(defaults)
+  if (saved.missing) return {}
   if (saved.corrupt || !isPlainObject(saved.value) || hasUnsafeKey(saved.value)) {
     try { fs.renameSync(file, `${file}.corrupt-${Date.now()}`) } catch {}
-    return structuredClone(defaults)
+    return {}
   }
-  return deepMerge(structuredClone(defaults), saved.value)
+  return saved.value
 }
 
 function saveConfig(file, config) {
@@ -262,7 +262,7 @@ function gitStatusFor(dir) {
   const info = gitRepoInfo(dir)
   if (!info.isGit) return { ok: false, repo: false }
   try {
-    const status = git(dir, ['status', '--porcelain'])
+    const status = git(dir, ['status', '--porcelain', '--ignore-submodules=dirty'])
     const dirty = status.trim().length > 0
     return { ok: true, repo: true, branch: info.branch, dirty, clean: !dirty }
   } catch {
@@ -389,7 +389,8 @@ function projectSessionsPayload(projects, projectId, sessions) {
 const GET = (SPQR_HOME, CWD, configState, projectsState, sessionsProvider) => ({
   '/api/health': () => fixture('health', SPQR_HOME, CWD),
   '/api/status': () => fixture('status', SPQR_HOME, CWD),
-  '/api/config': () => configState.current(),
+  '/api/config': url =>
+    url.searchParams.get('include_defaults') === 'false' ? configState.saved() : configState.current(),
   '/api/config/defaults': () => structuredClone(configState.defaults),
   '/api/cron/jobs': () => fixture('cron_jobs', SPQR_HOME, CWD),
   '/api/fs/default-cwd': () => ({ cwd: CWD, branch: gitBranch(CWD) }),
@@ -489,14 +490,15 @@ export async function startSpqrEngine({
   const projects = createProjectStore(path.join(SPQR_HOME, 'projects.json'))
   const configFile = path.join(SPQR_HOME, 'config.json')
   const defaults = fixture('config_defaults', SPQR_HOME, CWD)
-  let config = loadConfig(configFile, defaults)
+  let config = loadConfig(configFile)
   const configState = {
     defaults,
-    current: () => config,
+    saved: () => config,
+    current: () => deepMerge(structuredClone(defaults), config),
     patch(patch) {
       config = deepMerge(config, patch)
       saveConfig(configFile, config)
-      return config
+      return configState.current()
     }
   }
 

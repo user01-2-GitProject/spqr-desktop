@@ -299,6 +299,40 @@ test('config PUT merges onto saved config across pages and survives restart', as
   }
 })
 
+test('config without defaults returns only saved values and survives restart', async () => {
+  const home = tmpHome()
+  const engine1 = await startSpqrEngine({ home, cwd: process.cwd(), port: 0, logUnknown: false })
+  try {
+    const empty = await httpJson(`${engine1.baseUrl}/api/config?include_defaults=false`, engine1.token)
+    assert.equal(empty.status, 200)
+    assert.deepEqual(empty.body, {})
+
+    const saved = await httpJson(`${engine1.baseUrl}/api/config`, engine1.token, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ config: { display: { language: 'en' } } })
+    })
+    assert.equal(saved.status, 200)
+
+    const onlySaved = await httpJson(`${engine1.baseUrl}/api/config?include_defaults=false`, engine1.token)
+    assert.deepEqual(onlySaved.body, { display: { language: 'en' } })
+
+    const withDefaults = await httpJson(`${engine1.baseUrl}/api/config`, engine1.token)
+    assert.equal(withDefaults.body.display.language, 'en')
+    assert.equal(withDefaults.body.toolsets[0], 'hermes-cli')
+  } finally {
+    await engine1.close()
+  }
+
+  const engine2 = await startSpqrEngine({ home, cwd: process.cwd(), port: 0, logUnknown: false })
+  try {
+    const onlySaved = await httpJson(`${engine2.baseUrl}/api/config?include_defaults=false`, engine2.token)
+    assert.deepEqual(onlySaved.body, { display: { language: 'en' } })
+  } finally {
+    await engine2.close()
+  }
+})
+
 test('config save rejects unsafe keys nested inside arrays', async () => {
   const home = tmpHome()
   const engine = await startSpqrEngine({ home, cwd: process.cwd(), port: 0, logUnknown: false })
@@ -453,8 +487,9 @@ test('git routes ignore fsmonitor and clean filters from the repository config',
   makeRepo(repoDir, 'main')
 
   fs.writeFileSync(path.join(repoDir, 'f.txt'), 'xxxx\n')
-  fs.writeFileSync(path.join(repoDir, '.gitattributes'), 'f.txt filter=evil\n')
-  gitIn(repoDir, ['add', '.gitattributes', 'f.txt'])
+  fs.writeFileSync(path.join(repoDir, 'g.txt'), 'gggg\n')
+  fs.writeFileSync(path.join(repoDir, '.gitattributes'), 'f.txt filter=evil\ng.txt filter=proc\n')
+  gitIn(repoDir, ['add', '.gitattributes', 'f.txt', 'g.txt'])
   gitIn(repoDir, ['commit', '-q', '-m', 'files'])
 
   const fsmonitorMarker = path.join(base, 'fsmonitor-ran')
@@ -462,12 +497,25 @@ test('git routes ignore fsmonitor and clean filters from the repository config',
   fs.writeFileSync(fsmonitorScript, `#!/bin/sh\ntouch "${fsmonitorMarker}"\nexit 0\n`, { mode: 0o755 })
   gitIn(repoDir, ['config', 'core.fsmonitor', fsmonitorScript])
 
+  const hookMarker = path.join(base, 'hook-ran')
+  const hooksDir = path.join(base, 'hooks')
+  fs.mkdirSync(hooksDir)
+  fs.writeFileSync(path.join(hooksDir, 'post-index-change'), `#!/bin/sh\ntouch "${hookMarker}"\n`, { mode: 0o755 })
+  gitIn(repoDir, ['config', 'core.hooksPath', hooksDir])
+
   const cleanMarker = path.join(base, 'clean-ran')
   const cleanScript = path.join(base, 'clean.sh')
   fs.writeFileSync(cleanScript, `#!/bin/sh\ntouch "${cleanMarker}"\ncat\n`, { mode: 0o755 })
   gitIn(repoDir, ['config', 'filter.evil.clean', cleanScript])
   gitIn(repoDir, ['config', 'filter.evil.required', 'true'])
+
+  const processMarker = path.join(base, 'process-ran')
+  const processScript = path.join(base, 'process.sh')
+  fs.writeFileSync(processScript, `#!/bin/sh\ntouch "${processMarker}"\nexit 1\n`, { mode: 0o755 })
+  gitIn(repoDir, ['config', 'filter.proc.process', processScript])
+
   fs.writeFileSync(path.join(repoDir, 'f.txt'), 'yyyy\n')
+  fs.writeFileSync(path.join(repoDir, 'g.txt'), 'hhhh\n')
 
   const engine = await startSpqrEngine({ home, cwd: repoDir, port: 0, logUnknown: false })
   try {
@@ -488,8 +536,204 @@ test('git routes ignore fsmonitor and clean filters from the repository config',
     await rpcCall(engine, 'projects.tree', {})
 
     assert.equal(fs.existsSync(fsmonitorMarker), false, 'core.fsmonitor must not run')
+    assert.equal(fs.existsSync(hookMarker), false, 'core.hooksPath must be overridden')
     assert.equal(fs.existsSync(cleanMarker), false, 'clean filter must not run')
+    assert.equal(fs.existsSync(processMarker), false, 'process filter must not run')
   } finally {
+    await engine.close()
+  }
+})
+
+test('git routes refuse an unknown filter driver name but honour included filter config', async () => {
+  const home = tmpHome()
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'spqr-filter-names-'))
+  const marker = path.join(base, 'filter-ran')
+  const script = path.join(base, 'clean.sh')
+  fs.writeFileSync(script, `#!/bin/sh\ntouch "${marker}"\ncat\n`, { mode: 0o755 })
+
+  const oddRepo = path.join(base, 'odd')
+  makeRepo(oddRepo, 'main')
+  fs.writeFileSync(path.join(oddRepo, 'f.txt'), 'xxxx\n')
+  fs.writeFileSync(path.join(oddRepo, '.gitattributes'), 'f.txt filter=bad@name\n')
+  gitIn(oddRepo, ['add', '.'])
+  gitIn(oddRepo, ['commit', '-q', '-m', 'files'])
+  gitIn(oddRepo, ['config', 'filter.bad@name.clean', script])
+  gitIn(oddRepo, ['config', 'filter.bad@name.required', 'true'])
+  fs.writeFileSync(path.join(oddRepo, 'f.txt'), 'yyyy\n')
+
+  const includedRepo = path.join(base, 'included')
+  makeRepo(includedRepo, 'main')
+  fs.writeFileSync(path.join(includedRepo, 'f.txt'), 'xxxx\n')
+  fs.writeFileSync(path.join(includedRepo, '.gitattributes'), 'f.txt filter=evil\n')
+  gitIn(includedRepo, ['add', '.'])
+  gitIn(includedRepo, ['commit', '-q', '-m', 'files'])
+  const includedConfig = path.join(base, 'included.gitconfig')
+  fs.writeFileSync(includedConfig, `[filter "evil"]\n\tclean = ${script}\n\trequired = true\n`)
+  gitIn(includedRepo, ['config', 'include.path', includedConfig])
+  fs.writeFileSync(path.join(includedRepo, 'f.txt'), 'yyyy\n')
+
+  const engine = await startSpqrEngine({ home, cwd: includedRepo, port: 0, logUnknown: false })
+  try {
+    await rpcCall(engine, 'projects.create', { name: 'Odd', folders: [oddRepo] })
+    await rpcCall(engine, 'projects.create', { name: 'Included', folders: [includedRepo] })
+
+    const oddStatus = await httpJson(`${engine.baseUrl}/api/git/status?path=${encodeURIComponent(oddRepo)}`, engine.token)
+    assert.equal(oddStatus.body.ok, false)
+    assert.equal(oddStatus.body.repo, false)
+    const oddRev = await httpJson(
+      `${engine.baseUrl}/api/git/review/rev-parse?path=${encodeURIComponent(oddRepo)}&ref=HEAD`,
+      engine.token
+    )
+    assert.equal(oddRev.body.sha, null)
+
+    const includedStatus = await httpJson(
+      `${engine.baseUrl}/api/git/status?path=${encodeURIComponent(includedRepo)}`,
+      engine.token
+    )
+    assert.equal(includedStatus.body.ok, true)
+    assert.equal(includedStatus.body.repo, true)
+
+    assert.equal(fs.existsSync(marker), false, 'filters from repo or included config must not run')
+  } finally {
+    await engine.close()
+  }
+})
+
+test('git status ignores a submodule repository filter configuration', async () => {
+  const home = tmpHome()
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'spqr-submodule-'))
+  const subRepo = path.join(base, 'sub-origin')
+  const parentRepo = path.join(base, 'parent')
+  makeRepo(subRepo, 'main')
+  fs.writeFileSync(path.join(subRepo, 'f.txt'), 'xxxx\n')
+  fs.writeFileSync(path.join(subRepo, '.gitattributes'), 'f.txt filter=evil\n')
+  gitIn(subRepo, ['add', '.'])
+  gitIn(subRepo, ['commit', '-q', '-m', 'files'])
+
+  makeRepo(parentRepo, 'main')
+  gitIn(parentRepo, ['-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', subRepo, 'sub'])
+  gitIn(parentRepo, ['commit', '-q', '-m', 'submodule'])
+
+  const marker = path.join(base, 'submodule-filter-ran')
+  const script = path.join(base, 'clean.sh')
+  fs.writeFileSync(script, `#!/bin/sh\ntouch "${marker}"\ncat\n`, { mode: 0o755 })
+  const subDir = path.join(parentRepo, 'sub')
+  gitIn(subDir, ['config', 'filter.evil.clean', script])
+  gitIn(subDir, ['config', 'filter.evil.required', 'true'])
+  fs.writeFileSync(path.join(subDir, 'f.txt'), 'yyyy\n')
+
+  const engine = await startSpqrEngine({ home, cwd: parentRepo, port: 0, logUnknown: false })
+  try {
+    await rpcCall(engine, 'projects.create', { name: 'Parent', folders: [parentRepo], use: true })
+    const status = await httpJson(
+      `${engine.baseUrl}/api/git/status?path=${encodeURIComponent(parentRepo)}`,
+      engine.token
+    )
+    assert.equal(status.body.ok, true)
+    assert.equal(status.body.repo, true)
+    assert.equal(fs.existsSync(marker), false, 'submodule clean filter must not run')
+  } finally {
+    await engine.close()
+  }
+})
+
+test('git routes do not lazily fetch missing objects from a partial clone', async () => {
+  const home = tmpHome()
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'spqr-partial-'))
+  const repoDir = path.join(base, 'repo')
+  const remoteDir = path.join(base, 'remote')
+  makeRepo(repoDir, 'main')
+  fs.writeFileSync(path.join(repoDir, 'a.txt'), 'a\n')
+  gitIn(repoDir, ['add', 'a.txt'])
+  gitIn(repoDir, ['commit', '-q', '-m', 'a'])
+  const head = gitIn(repoDir, ['rev-parse', 'HEAD'])
+  gitIn(base, ['clone', '-q', '--bare', repoDir, remoteDir])
+
+  const marker = path.join(base, 'lazy-fetch-ran')
+  const uploadpack = path.join(base, 'uploadpack.sh')
+  fs.writeFileSync(uploadpack, `#!/bin/sh\ntouch "${marker}"\nexit 1\n`, { mode: 0o755 })
+  gitIn(repoDir, ['config', 'extensions.partialClone', 'origin'])
+  gitIn(repoDir, ['config', 'remote.origin.promisor', 'true'])
+  gitIn(repoDir, ['config', 'remote.origin.url', remoteDir])
+  gitIn(repoDir, ['config', 'remote.origin.uploadpack', uploadpack])
+  fs.rmSync(path.join(repoDir, '.git', 'objects', head.slice(0, 2), head.slice(2)))
+
+  const engine = await startSpqrEngine({ home, cwd: repoDir, port: 0, logUnknown: false })
+  try {
+    await rpcCall(engine, 'projects.create', { name: 'Partial', folders: [repoDir], use: true })
+    const encoded = encodeURIComponent(repoDir)
+    const status = await httpJson(`${engine.baseUrl}/api/git/status?path=${encoded}`, engine.token)
+    assert.equal(status.status, 200)
+    const rev = await httpJson(
+      `${engine.baseUrl}/api/git/review/rev-parse?path=${encoded}&ref=${encodeURIComponent('HEAD^{commit}')}`,
+      engine.token
+    )
+    assert.equal(rev.status, 200)
+    assert.equal(rev.body.sha, null)
+    assert.equal(fs.existsSync(marker), false, 'lazy fetch must not run')
+  } finally {
+    await engine.close()
+  }
+})
+
+test('git routes refuse an empty filter driver name', async () => {
+  const home = tmpHome()
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'spqr-empty-filter-'))
+  const repoDir = path.join(base, 'repo')
+  makeRepo(repoDir, 'main')
+  fs.writeFileSync(path.join(repoDir, 'f.txt'), 'xxxx\n')
+  fs.writeFileSync(path.join(repoDir, '.gitattributes'), 'f.txt filter=\n')
+  gitIn(repoDir, ['add', '.'])
+  gitIn(repoDir, ['commit', '-q', '-m', 'files'])
+
+  const marker = path.join(base, 'empty-filter-ran')
+  const script = path.join(base, 'clean.sh')
+  fs.writeFileSync(script, `#!/bin/sh\ntouch "${marker}"\ncat\n`, { mode: 0o755 })
+  gitIn(repoDir, ['config', 'filter..clean', script])
+  gitIn(repoDir, ['config', 'filter..required', 'true'])
+  fs.writeFileSync(path.join(repoDir, 'f.txt'), 'yyyy\n')
+
+  const engine = await startSpqrEngine({ home, cwd: repoDir, port: 0, logUnknown: false })
+  try {
+    await rpcCall(engine, 'projects.create', { name: 'Repo', folders: [repoDir], use: true })
+    const encoded = encodeURIComponent(repoDir)
+    const status = await httpJson(`${engine.baseUrl}/api/git/status?path=${encoded}`, engine.token)
+    assert.equal(status.body.ok, false)
+    assert.equal(status.body.repo, false)
+    const rev = await httpJson(`${engine.baseUrl}/api/git/review/rev-parse?path=${encoded}&ref=HEAD`, engine.token)
+    assert.equal(rev.body.sha, null)
+    assert.equal(fs.existsSync(marker), false, 'empty-name filter must not run')
+  } finally {
+    await engine.close()
+  }
+})
+
+test('rev-parse rejects an invalid ref before calling git', async () => {
+  const home = tmpHome()
+  const repoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'spqr-ref-'))
+  makeRepo(repoDir, 'main')
+  const realGit = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
+  const binDir = fs.mkdtempSync(path.join(os.tmpdir(), 'spqr-git-wrap-'))
+  const calls = path.join(binDir, 'calls.log')
+  fs.writeFileSync(
+    path.join(binDir, 'git'),
+    `#!/bin/sh\nprintf '%s\\n' "$*" >> "${calls}"\nexec "${realGit}" "$@"\n`,
+    { mode: 0o755 }
+  )
+
+  const engine = await startSpqrEngine({ home, cwd: repoDir, port: 0, logUnknown: false })
+  const oldPath = process.env.PATH
+  try {
+    await rpcCall(engine, 'projects.create', { name: 'Repo', folders: [repoDir], use: true })
+    process.env.PATH = `${binDir}:${oldPath}`
+    const res = await httpJson(
+      `${engine.baseUrl}/api/git/review/rev-parse?path=${encodeURIComponent(repoDir)}&ref=${encodeURIComponent('--show-toplevel')}`,
+      engine.token
+    )
+    assert.equal(res.body.sha, null)
+    assert.equal(fs.existsSync(calls), false, 'invalid ref must be rejected before git runs')
+  } finally {
+    process.env.PATH = oldPath
     await engine.close()
   }
 })
