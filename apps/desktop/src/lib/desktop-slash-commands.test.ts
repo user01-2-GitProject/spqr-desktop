@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
   type CommandCatalogMeta,
@@ -458,5 +458,39 @@ describe('registry-derived block-list (contract with hermes_cli/commands.py)', (
         expect(isDesktopSlashCommand(name)).toBe(false)
       }
     }
+  })
+})
+
+describe('commands that need Hermes itself', () => {
+  const commands = ['/handoff', '/export', '/import', '/pet', '/hatch', '/generate-pet']
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.resetModules()
+  })
+
+  async function load(scheme: string) {
+    vi.stubGlobal('hermesDesktop', { deepLinkSchemes: [scheme] })
+    vi.resetModules()
+
+    return import('./desktop-slash-commands')
+  }
+
+  it('run in Hermes', async () => {
+    const { isDesktopSlashCommand } = await load('hermes')
+
+    expect(commands.filter(command => !isDesktopSlashCommand(command))).toEqual([])
+  })
+
+  it('are neither offered nor run in SPQR, even when a catalog lists them', async () => {
+    const slash = await load('spqr')
+    const pairs = [...commands, '/title', '/stop'].map((command): [string, string] => [command, 'from the engine'])
+
+    expect(slash.filterDesktopCommandsCatalog({ pairs }).pairs?.map(([command]) => command)).toEqual([
+      '/title',
+      '/stop'
+    ])
+    expect(commands.filter(command => slash.isDesktopSlashCommand(command))).toEqual([])
+    expect(slash.desktopSlashUnavailableMessage('/pet')).toBe('/pet needs Hermes and is not available in SPQR Desktop.')
   })
 })
