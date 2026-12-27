@@ -446,3 +446,21 @@ test('a failed answer names the agent that failed', async () => {
   await send(chat, id, 'go')
   assert.equal(completions(id)[0].payload.error_surface.provider_label, 'Fake')
 })
+
+test('an agent picked before the chat exists answers its first message', async () => {
+  const picked = []
+  const chat = chatRpc({
+    broadcast: m => events.push(m.params),
+    defaultCwd: project,
+    brains: { opencode: fakeBrain([]), codex: fakeBrain(picked, { id: 'codex', models: () => ['codex'] }) }
+  })
+  const { session_id: id } = chat['session.create']({ cwd: project, provider: 'codex', model: 'codex' })
+
+  await send(chat, id, 'go')
+  assert.equal(picked.length, 1)
+  assert.equal(picked[0].model, 'codex')
+
+  const unknown = chat['session.create']({ cwd: project, provider: 'nobody' })
+
+  assert.equal(unknown.info.provider, 'opencode')
+})

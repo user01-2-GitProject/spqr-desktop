@@ -463,9 +463,13 @@ export function chatRpc({ broadcast, defaultCwd, getDefaultCwd, childEnv = proce
     'session.create': params => {
       const cwd = newChatCwd(params.cwd)
       const seeded = Array.isArray(params.messages) ? params.messages : []
+      const brain = Object.hasOwn(brains, params.provider ?? '') ? params.provider : currentBrain
+      const models = brains[brain].models()
       const s = addSession({
         cwd,
-        access: nextAccess === 'can_edit' && !editRefusal(brains[currentBrain], cwd) ? 'can_edit' : 'read_only',
+        brain,
+        model: models.includes(params.model) ? params.model : models[0],
+        access: nextAccess === 'can_edit' && !editRefusal(brains[brain], cwd) ? 'can_edit' : 'read_only',
         messages: seeded
           .filter(m => (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
           .map(m => ({ role: m.role, content: m.content, row: ++rowCounter, at: Date.now() / 1000 })),
