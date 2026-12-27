@@ -103,6 +103,7 @@ const {
   $updateOverlayTarget,
   requestActiveUpdate,
   resetUpdateApplyState,
+  setUpdateChannel,
   startUpdatePoller,
   stopUpdatePoller,
   $updateStatus,
@@ -1899,5 +1900,78 @@ describe('discontinued retirement notice', () => {
     await checkUpdates({ force: true })
 
     expect(notifySpy.mock.calls.filter(call => call[0]?.id === 'desktop-build-discontinued')).toHaveLength(0)
+  })
+})
+
+describe('in SPQR Desktop', () => {
+  const apply = vi.fn()
+  const check = vi.fn()
+  const setChannel = vi.fn()
+  const updateAll = vi.fn()
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    storage.clear()
+    resetUpdateApplyState()
+    $updateOverlayOpen.set(false)
+    $updateStatus.set(status())
+    $backendUpdateStatus.set(status())
+    $mockConnectionsRegistry.set(registryOf(['local', 'box']))
+    setRemote(true)
+    vi.stubGlobal('window', {
+      addEventListener: vi.fn(),
+      hermesDesktop: {
+        connections: { updateAll },
+        deepLinkSchemes: ['spqr'],
+        updates: { apply, check, onProgress: vi.fn(), setChannel }
+      },
+      removeEventListener: vi.fn()
+    })
+  })
+
+  afterEach(() => {
+    stopUpdatePoller()
+    vi.unstubAllGlobals()
+    $updateStatus.set(null)
+    $backendUpdateStatus.set(null)
+    $mockConnectionsRegistry.set(null)
+    setRemote(false)
+  })
+
+  it('never warns that the backend or the app is out of date', () => {
+    reportBackendContract(undefined)
+    reportBackendContract(REQUIRED_BACKEND_CONTRACT + 1)
+
+    expect(notifySpy).not.toHaveBeenCalled()
+  })
+
+  it('starts no Hermes update and opens no update window from any entry point', async () => {
+    requestActiveUpdate()
+    startActiveUpdate()
+    startActiveUpdate('client')
+    startActiveUpdate('backend')
+    openUpdatesWindow('client')
+    await applyEverythingUpdate()
+
+    expect(await applyUpdates()).toMatchObject({ ok: false, error: 'unavailable' })
+    expect(await applyBackendUpdate()).toMatchObject({ ok: false, error: 'unavailable' })
+    await expect(setUpdateChannel('stable')).rejects.toThrow()
+
+    for (const spy of [apply, setChannel, updateAll, updateHermesSpy]) {
+      expect(spy).not.toHaveBeenCalled()
+    }
+
+    expect($updateOverlayOpen.get()).toBe(false)
+    expect($updateApply.get().applying).toBe(false)
+    expect($backendUpdateApply.get().applying).toBe(false)
+  })
+
+  it('does not look for Hermes updates in the background', async () => {
+    startUpdatePoller()
+    await checkUpdates({ force: true })
+    await checkBackendUpdates({ force: true })
+
+    expect(check).not.toHaveBeenCalled()
+    expect(checkHermesUpdateSpy).not.toHaveBeenCalled()
   })
 })
