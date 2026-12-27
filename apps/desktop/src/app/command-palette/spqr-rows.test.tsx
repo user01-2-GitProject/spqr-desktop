@@ -51,7 +51,6 @@ describe('palette rows that need Hermes itself', () => {
     'Import profile…',
     'Pets',
     'Generate a pet',
-    'Gateways',
     'About'
   ]
 
@@ -63,7 +62,8 @@ describe('palette rows that need Hermes itself', () => {
     'Memory Graph',
     'Import session',
     'Usage',
-    'Keyboard shortcuts'
+    'Keyboard shortcuts',
+    'Gateways'
   ]
 
   afterEach(() => {

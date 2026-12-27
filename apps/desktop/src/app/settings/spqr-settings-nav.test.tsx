@@ -38,17 +38,27 @@ describe('settings pages that need Hermes itself', () => {
   ])('are listed in $scheme: $listed', async ({ scheme, listed }) => {
     await openSettings(scheme, 'notifications')
 
-    expect(['Billing', 'Gateways', 'About'].map(inNav)).toEqual([listed, listed, listed])
-    expect(['Notifications', 'Plugins', 'Sessions'].map(inNav)).toEqual([true, true, true])
+    expect(['Billing', 'About'].map(inNav)).toEqual([listed, listed])
+    expect(['Notifications', 'Plugins', 'Sessions', 'Gateways'].map(inNav)).toEqual([true, true, true, true])
   })
 
   it.each([
     { scheme: 'hermes', opens: true },
     { scheme: 'spqr', opens: false }
   ])('open from a saved link in $scheme: $opens', async ({ scheme, opens }) => {
-    await openSettings(scheme, 'gateway')
+    await openSettings(scheme, 'about')
 
-    expect(screen.queryAllByText('Remote updates').length > 0).toBe(opens)
+    expect(screen.queryAllByText('Version & updates').length > 0).toBe(opens)
+  })
+
+  it.each([
+    { scheme: 'hermes', updates: true },
+    { scheme: 'spqr', updates: false }
+  ])('Gateways opens in $scheme, with remote Hermes updates: $updates', async ({ scheme, updates }) => {
+    await openSettings(scheme, 'connections')
+
+    expect(inNav('Saved connections')).toBe(true)
+    expect(inNav('Remote updates')).toBe(updates)
   })
 
   it('keep their entry in a settings window pinned to them', async () => {
