@@ -102,3 +102,63 @@ test('the engine reloads saved chats and reopens them by stored id', async () =>
   assert.equal(sessionRest(`/api/sessions/${chat(1).stored}/messages`).messages.length, 2)
   assert.throws(() => rpc['session.resume']({ session_id: 'nope' }), /unknown session/)
 })
+
+test('loadSessions preserves can_edit access and defaults missing/unknown to read_only', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'spqr-store-'))
+  const file = path.join(dir, 'sessions.json')
+  fs.writeFileSync(file, JSON.stringify({
+    version: 1,
+    sessions: [
+      {
+        stored: 'sess_keep',
+        title: 'Old',
+        cwd: '/tmp',
+        brain: 'codex',
+        model: null,
+        messages: [{ role: 'user', content: 'hi', row: 0, at: 1 }],
+        resume: null,
+        started: 1,
+        lastActive: 2,
+        access: 'can_edit'
+      },
+      {
+        stored: 'sess_default',
+        title: 'Old2',
+        cwd: '/tmp',
+        brain: 'codex',
+        model: null,
+        messages: [{ role: 'user', content: 'yo', row: 0, at: 1 }],
+        resume: null,
+        started: 1,
+        lastActive: 1,
+        access: 'weird'
+      },
+      {
+        stored: 'sess_missing',
+        title: 'Old3',
+        cwd: '/tmp',
+        brain: 'codex',
+        model: null,
+        messages: [{ role: 'user', content: 'hey', row: 0, at: 1 }],
+        resume: null,
+        started: 1,
+        lastActive: 0
+      }
+    ]
+  }))
+
+  const sessions = loadSessions(file)
+  assert.deepEqual(sessions.map(s => [s.stored, s.access]), [
+    ['sess_keep', 'can_edit'],
+    ['sess_default', 'read_only'],
+    ['sess_missing', 'read_only']
+  ])
+
+  saveSessions(file, sessions)
+  const saved = JSON.parse(fs.readFileSync(file, 'utf8'))
+  assert.deepEqual(saved.sessions.map(s => [s.stored, s.access]), [
+    ['sess_keep', 'can_edit'],
+    ['sess_default', 'read_only'],
+    ['sess_missing', 'read_only']
+  ])
+})

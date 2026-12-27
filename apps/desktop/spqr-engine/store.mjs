@@ -9,7 +9,7 @@ export const STORE_VERSION = 1
 export const MAX_SAVED_SESSIONS = 50
 
 // The fields worth keeping. Runtime-only state (running, the live id) is rebuilt on load.
-const KEPT = ['stored', 'cwd', 'brain', 'model', 'title', 'messages', 'resume', 'started', 'lastActive']
+const KEPT = ['stored', 'cwd', 'brain', 'model', 'title', 'messages', 'resume', 'started', 'lastActive', 'access']
 
 function valid(s) {
   return s && typeof s === 'object' && typeof s.stored === 'string' && s.stored && Array.isArray(s.messages)
@@ -20,15 +20,21 @@ function cleanMessage(m) {
     return null
   }
 
-  return {
+  const out = {
     role: m.role,
     content: typeof m.content === 'string' ? m.content : String(m.content ?? ''),
     row: Number.isFinite(m.row) ? m.row : 0,
     at: Number.isFinite(m.at) ? m.at : 0
   }
+  if (typeof m.access === 'string') out.access = m.access
+  return out
 }
 
 /** The saved chats, newest first. Missing file: []. Unreadable file: moved aside, []. */
+function cleanAccess(value) {
+  return value === 'can_edit' ? 'can_edit' : 'read_only'
+}
+
 export function loadSessions(file) {
   let raw
 
@@ -47,7 +53,11 @@ export function loadSessions(file) {
 
     return data.sessions
       .filter(valid)
-      .map(s => ({ ...s, messages: s.messages.map(cleanMessage).filter(Boolean) }))
+      .map(s => ({
+        ...s,
+        access: cleanAccess(s.access),
+        messages: s.messages.map(cleanMessage).filter(Boolean)
+      }))
       .slice(0, MAX_SAVED_SESSIONS)
   } catch {
     try {
@@ -66,7 +76,11 @@ export function saveSessions(file, sessions) {
     .filter(s => valid(s) && s.messages.length > 0)
     .sort((a, b) => (b.lastActive || 0) - (a.lastActive || 0))
     .slice(0, MAX_SAVED_SESSIONS)
-    .map(s => Object.fromEntries(KEPT.map(k => [k, s[k] ?? null])))
+    .map(s => {
+      const out = Object.fromEntries(KEPT.map(k => [k, s[k] ?? null]))
+      out.access = cleanAccess(s.access)
+      return out
+    })
 
   const tmp = `${file}.tmp-${process.pid}`
 
