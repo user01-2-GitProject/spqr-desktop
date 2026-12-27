@@ -12,9 +12,17 @@ async function openPalette(scheme: string, search?: string) {
   vi.resetModules()
   const { CommandPalette } = await import('./index')
   const { openCommandPalette } = await import('@/store/command-palette')
+  const { registry } = await import('@/contrib/registry')
   const { MemoryRouter } = await import('react-router')
   const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query')
 
+  registry.registerMany(
+    [
+      { id: 'keybinds.panel', label: 'Keyboard shortcuts' },
+      { id: 'profile.export', label: 'Export profile…' },
+      { id: 'profile.import', label: 'Import profile…' }
+    ].map(row => ({ id: row.id, area: 'palette', data: { ...row, run: () => {} } }))
+  )
   openCommandPalette()
   render(
     <MemoryRouter>
@@ -35,8 +43,28 @@ async function openPalette(scheme: string, search?: string) {
 const matching = (rows: string[], names: string[]) => names.filter(name => rows.some(row => row.startsWith(name)))
 
 describe('palette rows that need Hermes itself', () => {
-  const hermesOnly = ['Cron', 'Restart gateway', 'Update Hermes', 'Pets', 'Generate a pet', 'Gateways', 'About']
-  const kept = ['Capabilities', 'Messaging', 'Artifacts', 'Profiles', 'Memory Graph', 'Import session', 'Usage']
+  const hermesOnly = [
+    'Cron',
+    'Restart gateway',
+    'Update Hermes',
+    'Export profile…',
+    'Import profile…',
+    'Pets',
+    'Generate a pet',
+    'Gateways',
+    'About'
+  ]
+
+  const kept = [
+    'Capabilities',
+    'Messaging',
+    'Artifacts',
+    'Profiles',
+    'Memory Graph',
+    'Import session',
+    'Usage',
+    'Keyboard shortcuts'
+  ]
 
   afterEach(() => {
     cleanup()

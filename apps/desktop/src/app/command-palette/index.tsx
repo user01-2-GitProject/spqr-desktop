@@ -481,6 +481,8 @@ const HERMES_ONLY_ROWS: ReadonlySet<string> = new Set([
   'appearance-pets',
   'cc-restart-gateway',
   'cc-update-hermes',
+  'core:profile.export',
+  'core:profile.import',
   'nav-cron'
 ])
 
