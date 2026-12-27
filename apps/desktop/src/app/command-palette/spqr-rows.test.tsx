@@ -5,6 +5,8 @@ import { stubResizeObserver } from '@/test/jsdom'
 
 stubResizeObserver()
 
+await import('./index')
+
 const desktop = window.hermesDesktop
 
 async function openPalette(scheme: string, search?: string) {
