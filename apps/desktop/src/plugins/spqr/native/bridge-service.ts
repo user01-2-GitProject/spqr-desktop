@@ -2,8 +2,8 @@
  * Desktop side of the SPQR bridge. Each slot (caesar, claude-code, codex, …) is reached the
  * documented way: run `scripts/spqr-v2 SLOT`, which forwards to the shared `spqr-bridge` daemon.
  * The desktop never reads token contents; the launcher does. Slots are discovered from the
- * `*.token` files in the SPQR config dir. Jobs the page starts are remembered locally because
- * the bridge has no "list my jobs" tool.
+ * `*.token` files in the SPQR config dir. Local job details are remembered in jobs.json;
+ * the bridge ledger supplies jobs started elsewhere when list_tasks is available.
  */
 import { execFile } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
@@ -368,6 +368,37 @@ export class BridgeService {
     this.update(slot, taskId, view)
 
     return view
+  }
+
+  async listedJobs(): Promise<StoredJob[]> {
+    const local = this.jobs()
+    if (!existsSync(this.socket)) {return local}
+    const jobs = new Map(local.map(job => [`${job.slot}\0${job.task_id}`, job]))
+    for (const slot of this.slots()) {
+      let response: unknown
+      try {
+        response = await this.call(slot, 'list_tasks', { limit: 100 })
+      } catch (error) {
+        if (/unknown tool|not found|not handled/i.test(error instanceof Error ? error.message : String(error))) {continue}
+        throw error
+      }
+      const tasks = (response as { tasks?: unknown })?.tasks
+      if (!Array.isArray(tasks)) {throw new Error('invalid list_tasks response')}
+      for (const row of tasks) {
+        if (!row || typeof row.task_id !== 'string' || typeof row.agent_id !== 'string'
+          || typeof row.state !== 'string' || typeof row.created_at !== 'number') {continue}
+        const key = `${slot}\0${row.task_id}`
+        const previous = jobs.get(key)
+        jobs.set(key, {
+          slot, task_id: row.task_id, agent_id: row.agent_id,
+          task: previous?.task ?? '', workspace: previous?.workspace ?? '',
+          access: previous?.access ?? 'read_only', created_at: previous?.created_at ?? row.created_at * 1000,
+          state: row.state, terminal: row.finished_at != null,
+          ...(previous?.forum_room_id ? { forum_room_id: previous.forum_room_id } : {})
+        })
+      }
+    }
+    return [...jobs.values()].sort((a, b) => b.created_at - a.created_at)
   }
 
   jobs(): StoredJob[] {

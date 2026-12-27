@@ -1,7 +1,8 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { afterEach, expect, test } from 'vitest'
+
+import { afterEach, expect, test, vi } from 'vitest'
 
 import { BridgeService } from './bridge-service'
 
@@ -65,6 +66,39 @@ test('refuses to turn an unreadable job history into an empty list', () => {
   rmSync(jobsFile)
   mkdirSync(jobsFile)
   expect(() => service.jobs()).toThrow(/could not be read/)
+})
+
+test('lists external bridge tasks alongside locally started jobs without trusting task text', async () => {
+  const { configDir, jobsFile, root } = sandbox()
+  const repo = path.join(root, 'bridge')
+  const stateDir = path.join(root, 'state')
+  writeFileSync(path.join(configDir, 'codex.token'), '')
+  writeFileSync(path.join(configDir, 'bridge.sock'), '')
+  writeFileSync(jobsFile, JSON.stringify([storedJob('local')]))
+  const callTool = vi.fn(async () => ({ tasks: [
+    { task_id: 'external', agent_id: 'a', state: 'running', created_at: 42, started_at: 43, finished_at: null, task: '<img src=x onerror=alert(1)>' },
+    { task_id: 'local', agent_id: 'a', state: 'succeeded', created_at: 1, started_at: 2, finished_at: 3 }
+  ] }))
+  const service = new BridgeService({ configDir, repo }, stateDir, () => ({ callTool, close: vi.fn() }))
+
+  expect(await service.listedJobs()).toEqual([
+    { slot: 'codex', task_id: 'external', agent_id: 'a', task: '', workspace: '', access: 'read_only', created_at: 42000, state: 'running', terminal: false },
+    { ...storedJob('local'), state: 'succeeded', terminal: true }
+  ])
+  expect(callTool).toHaveBeenCalledWith('list_tasks', { limit: 100 }, undefined)
+})
+
+test('older bridge without list_tasks retains local history', async () => {
+  const { configDir, jobsFile, root } = sandbox()
+  const repo = path.join(root, 'bridge')
+  const stateDir = path.join(root, 'state')
+  writeFileSync(path.join(configDir, 'codex.token'), '')
+  writeFileSync(path.join(configDir, 'bridge.sock'), '')
+  writeFileSync(jobsFile, JSON.stringify([storedJob('local')]))
+  const service = new BridgeService({ configDir, repo }, stateDir, () => ({
+    callTool: vi.fn(async () => {throw new Error('Unknown tool: list_tasks')}), close: vi.fn()
+  }))
+  expect(await service.listedJobs()).toEqual([storedJob('local')])
 })
 
 test('reads forum room teams, treating only a missing file as empty', () => {
