@@ -1,13 +1,20 @@
-// Command-line agents as SPQR Brains: Claude Code, Codex, Gemini, omp and Hermes.
+// Command-line agents as SPQR Brains: opencode, Claude Code, Codex, agy, Gemini, omp and Hermes.
 //
 // Each agent is described by a small spec (how to call it, how to read its answer and its
-// conversation id), and makeBrain() turns a spec into the same Brain shape opencode.mjs has:
-//   id, label, models(), run({ text, cwd, resume, onText, signal }) -> { text, resume, usage }
+// conversation id), and makeBrain() turns a spec into a Brain:
+//   id, label, access, models(), run({ text, cwd, access, resume, onText, signal }) -> { text, resume, usage }
+//
+// `access` lists the modes SPQR can enforce for that agent. Claude Code and Codex enforce them
+// with their own flags. The others run inside bubblewrap (`sandbox`), which holds them to the
+// project folder whatever their own settings say.
 
-import { execFileSync, spawn } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+
+import { spec as opencode } from './opencode.mjs'
+import { abortError, confined, keyringBus, spawnAgent } from './process.mjs'
 
 const MISE = path.join(os.homedir(), '.local', 'share', 'mise', 'installs')
 
@@ -59,9 +66,45 @@ function miseNewest(tool, name) {
   return null
 }
 
+const inHome = (...dirs) => dirs.map(d => path.join(os.homedir(), d))
+const bridgeServer = bridge => ({ command: bridge.launcher, args: [bridge.slot] })
+
+/** The bridge launcher for an agent's own slot, or null when this machine has no such slot. */
+export function bridgeFor(slot, env) {
+  const launcher =
+    env.SPQR_BRIDGE_LAUNCHER || path.join(os.homedir(), 'Projects', 'SPQR', 'bridge', 'scripts', 'spqr-v2')
+  const dir = env.SPQR_CONFIG_DIR || path.join(os.homedir(), '.config', 'spqr')
+  const token = path.join(dir, `${slot}.token`)
+
+  return slot && fs.existsSync(launcher) && fs.existsSync(token)
+    ? { launcher, slot, files: [token, path.join(dir, 'registry.toml'), path.join(dir, 'bridge.sock')] }
+    : null
+}
+
+// Codex runs with --ignore-user-config so the user's own MCP servers and plugins, which work
+// outside its sandbox, stay out of a read-only chat. The chosen model is carried over.
+function codexModel() {
+  try {
+    const file = path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'config.toml')
+    const top = fs.readFileSync(file, 'utf8').split(/^\[/m)[0]
+
+    return ['model', 'model_reasoning_effort'].flatMap(key => {
+      const value = top.match(new RegExp(`^${key}\\s*=\\s*"([^"]+)"`, 'm'))?.[1]
+
+      return value ? ['-c', `${key}=${JSON.stringify(value)}`] : []
+    })
+  } catch {
+    return []
+  }
+}
+
 export const SPECS = {
+  opencode,
+
   crush: {
     label: 'crush',
+    access: ['read_only'],
+    sandbox: () => ({ state: inHome('.local/share/crush') }),
     bin: () => process.env.SPQR_CRUSH_BIN || miseNewest('crush', 'crush') || 'crush',
     // Defaults to the local llama 3.2 (free, runs on this machine); SPQR_CRUSH_MODEL picks another.
     // The prompt goes after `--` so text starting with "-" is never read as a flag. (crush reads a
@@ -95,12 +138,24 @@ export const SPECS = {
 
   claude: {
     label: 'Claude Code',
+    access: ['read_only', 'can_edit'],
+    slot: 'claude-code',
     bin: () => process.env.SPQR_CLAUDE_BIN || firstExisting(path.join(MISE, 'claude', 'latest', 'claude')) || 'claude',
-    args: ({ resume }) => [
+    args: ({ resume, access, attachments, bridge }) => [
       '-p',
       '--output-format',
       'stream-json',
       '--verbose',
+      '--restricted',
+      ...['--permission-prompts', 'none'],
+      ...(access === 'can_edit'
+        ? ['--permission-mode', 'acceptEdits', '--tools', 'Read,Glob,Grep,Edit,Write,NotebookEdit']
+        : ['--permission-mode', 'dontAsk', '--tools', 'Read,Glob,Grep']),
+      ...['--allowedTools', 'mcp__spqr'],
+      ...['--add-dir', attachments],
+      ...['--settings', JSON.stringify({ permissions: { deny: [`Edit(/${attachments}/**)`] } })],
+      '--strict-mcp-config',
+      ...['--mcp-config', JSON.stringify({ mcpServers: bridge ? { spqr: bridgeServer(bridge) } : {} })],
       ...(resume ? ['--resume', resume] : [])
     ],
     stdin: true,
@@ -131,12 +186,30 @@ export const SPECS = {
 
   codex: {
     label: 'Codex',
+    access: ['read_only', 'can_edit'],
+    slot: 'codex',
     bin: () =>
       process.env.SPQR_CODEX_BIN || firstExisting(path.join(MISE, 'codex', 'latest', 'bin', 'codex')) || 'codex',
-    args: ({ resume }) =>
-      resume
-        ? ['exec', 'resume', resume, '--json', '--skip-git-repo-check', '-']
-        : ['exec', '--json', '--skip-git-repo-check', '-'],
+    args: ({ resume, access, bridge }) => [
+      'exec',
+      '--json',
+      '--skip-git-repo-check',
+      '--ignore-user-config',
+      ...['--sandbox', access === 'can_edit' ? 'workspace-write' : 'read-only'],
+      ...codexModel(),
+      ...['-c', 'approval_policy="never"'],
+      ...['-c', 'sandbox_workspace_write.exclude_slash_tmp=true'],
+      ...['-c', 'sandbox_workspace_write.exclude_tmpdir_env_var=true'],
+      ...(bridge
+        ? [
+            ...['-c', `mcp_servers.spqr.command=${JSON.stringify(bridge.launcher)}`],
+            ...['-c', `mcp_servers.spqr.args=${JSON.stringify([bridge.slot])}`],
+            ...['-c', 'mcp_servers.spqr.default_tools_approval_mode="approve"']
+          ]
+        : []),
+      ...(resume ? ['resume', resume] : []),
+      '-'
+    ],
     stdin: true,
     onEvent(e, turn) {
       if (e.type === 'thread.started') {
@@ -152,14 +225,64 @@ export const SPECS = {
     }
   },
 
+  agy: {
+    label: 'agy',
+    access: ['read_only', 'can_edit'],
+    bin: () => process.env.SPQR_AGY_BIN || 'agy',
+    sandbox: () => ({ state: inHome('.gemini') }),
+    prepare: keyringBus,
+    // --no-server: the shared agy server would run the tools outside the sandbox. Commands stay
+    // denied because the keyring holds other programs' secrets too.
+    args: ({ text, resume, access, cwd, attachments }) => [
+      '--no-server',
+      '--sandbox',
+      '--disable-slash-commands',
+      ...['--output-format', 'stream-json'],
+      ...(access === 'can_edit' ? ['--mode', 'accept-edits'] : []),
+      ...[
+        '--settings',
+        JSON.stringify({
+          permissions:
+            access === 'can_edit'
+              ? { allow: ['read_file(*)', 'write_file(*)'], deny: ['command(*)'] }
+              : { allow: ['read_file(*)'], deny: ['command(*)', 'write_file(*)'] }
+        })
+      ],
+      ...['--add-dir', cwd, '--add-dir', attachments],
+      ...(resume ? ['--conversation', resume] : []),
+      `--print=${text}`
+    ],
+    stdin: false,
+    onEvent(e, turn) {
+      const step = e.step_update
+
+      if (step?.step_type === 'agent_response' && step.text_delta) {
+        turn.emit(step.text_delta, { delta: turn.step === step.step_index })
+        turn.step = step.step_index
+      } else if (e.event === 'result' && e.result) {
+        turn.resume = e.result.conversation_id || turn.resume
+        turn.usage.input = e.result.usage?.input_tokens || 0
+        turn.usage.output = e.result.usage?.output_tokens || 0
+        turn.usage.reasoning = e.result.usage?.thinking_tokens || 0
+        turn.usage.total = e.result.usage?.total_tokens || 0
+
+        if (e.result.status !== 'SUCCESS') {
+          turn.error = e.result.error || e.result.response || `agy ended with ${e.result.status}`
+        }
+      }
+    }
+  },
+
   gemini: {
     label: 'Gemini',
+    access: ['read_only'],
+    sandbox: () => ({ state: inHome('.gemini') }),
     bin: () =>
       process.env.SPQR_GEMINI_BIN ||
       firstExisting(path.join(MISE, 'gemini', 'latest', 'node_modules', '.bin', 'gemini')) ||
       'gemini',
     // Gemini's headless mode takes the prompt as an argument and resumes by session id.
-    args: ({ text, resume }) => ['-p', text, '-o', 'stream-json', ...(resume ? ['--resume', resume] : [])],
+    args: ({ text, resume }) => [`--prompt=${text}`, '-o', 'stream-json', ...(resume ? ['--resume', resume] : [])],
     stdin: false,
     onEvent(e, turn) {
       if (e.session_id) {
@@ -179,6 +302,8 @@ export const SPECS = {
 
   omp: {
     label: 'omp',
+    access: ['read_only'],
+    sandbox: () => ({ state: inHome('.omp') }),
     bin: () => process.env.SPQR_OMP_BIN || 'omp',
     args: ({ resume }) => ['-p', '--mode', 'json', ...(resume ? ['--resume', resume] : [])],
     stdin: true,
@@ -202,20 +327,31 @@ export const SPECS = {
 
   hermes: {
     label: 'Hermes',
+    access: ['read_only', 'can_edit'],
+    // Hermes runs its tools in a gateway it finds through HERMES_HOME. Its own folder under the
+    // engine home gives SPQR a private gateway, started and ended inside the sandbox.
+    sandbox: ({ home }) => ({
+      state: [path.join(home, 'hermes')],
+      readable: inHome('.hermes/hermes-agent', '.hermes/tools', '.hermes/installs')
+    }),
+    env: ({ home }) => ({
+      HERMES_HOME: path.join(home, 'hermes'),
+      XDG_CACHE_HOME: path.join(home, 'hermes', 'cache')
+    }),
     bin: () =>
       process.env.SPQR_HERMES_BIN ||
       firstExisting(path.join(os.homedir(), '.hermes', 'hermes-agent', '.hermes', 'bin', 'hermes')) ||
       'hermes',
-    args: ({ text, resume }) => [
+    args: ({ resume }) => [
       'chat',
-      '-q',
-      text,
+      '--query-file',
+      '-',
       '--oneshot',
       '--format',
       'stream-json',
       ...(resume ? ['--resume', resume] : [])
     ],
-    stdin: false,
+    stdin: true,
     onEvent(e, turn) {
       if (e.type === 'text' && e.text) {
         turn.emit(e.text, { delta: true })
@@ -239,12 +375,39 @@ export function makeBrain(id) {
   return {
     id,
     label: spec.label,
-    models: () => [id],
-    run({ text, cwd, resume, onText, signal, env = process.env }) {
+    access: spec.access,
+    models: () => spec.models || [id],
+    async run({
+      text,
+      cwd = os.homedir(),
+      access = 'read_only',
+      model,
+      resume,
+      onText,
+      signal,
+      env = process.env,
+      home = path.join(os.tmpdir(), 'spqr-engine'),
+      attachments = path.join(home, 'attachments')
+    }) {
+      const bridge = bridgeFor(spec.slot, env)
+      const options = { text, cwd, access, model, resume, home, attachments, bridge }
+      const prepared = await spec.prepare?.()
+      const sandbox = spec.sandbox?.(options)
+      const command = [spec.bin(), spec.args(options)]
+      const [bin, args] = sandbox
+        ? confined(...command, {
+            ...sandbox,
+            cwd,
+            access,
+            readable: [...(sandbox.readable || []), attachments, ...(bridge?.files || [])],
+            binds: prepared?.binds
+          })
+        : command
+
       return new Promise((resolve, reject) => {
-        const child = spawn(spec.bin(), spec.args({ text, resume }), {
-          cwd: cwd || os.homedir(),
-          env,
+        const child = spawnAgent(bin, args, {
+          cwd,
+          env: { ...env, ...spec.env?.(options), ...prepared?.env },
           stdio: [spec.stdin ? 'pipe' : 'ignore', 'pipe', 'pipe'],
           signal
         })
@@ -289,10 +452,17 @@ export function makeBrain(id) {
         child.stderr.on('data', chunk => {
           stderr = (stderr + chunk).slice(-4000)
         })
-        child.on('error', reject)
-        child.on('close', code => {
+        child.on('error', error =>
+          reject(
+            sandbox && error.code === 'ENOENT'
+              ? new Error('bubblewrap (bwrap) is needed to keep this agent inside the project folder')
+              : error
+          )
+        )
+        child.on('close', async code => {
           if (signal?.aborted) {
-            reject(signal.reason || new Error(`${spec.label} was interrupted`))
+            await child.stopped
+            reject(abortError(signal))
             return
           }
 
@@ -314,7 +484,7 @@ export function makeBrain(id) {
           }
 
           if (spec.plain && !turn.error && spec.afterRun) {
-            turn.resume = spec.afterRun(cwd || os.homedir(), spec.bin()) || turn.resume
+            turn.resume = spec.afterRun(cwd, spec.bin()) || turn.resume
           }
 
           if (turn.error || code !== 0) {
@@ -327,9 +497,10 @@ export function makeBrain(id) {
         })
 
         if (spec.stdin) {
+          child.stdin.on('error', () => {})
           child.stdin.end(text)
         }
-      })
+      }).finally(() => prepared?.dispose())
     }
   }
 }

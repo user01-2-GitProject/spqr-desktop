@@ -1,12 +1,5 @@
-// opencode as an SPQR Brain.
-//
-// Every Brain adapter has the same shape, so the engine can route chat to any agent:
-//   id, label, models()                       -> what the model picker shows
-//   run({ text, cwd, model, resume, onText, signal }) -> { text, resume, usage }
-// `resume` is the agent's own conversation id, handed back on the next turn so the
-// agent keeps its context.
+// opencode as an SPQR Brain, described by the same kind of spec as the agents in cli.mjs.
 
-import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -40,94 +33,68 @@ function findBinary() {
   return 'opencode'
 }
 
-const BIN = findBinary()
-
 // opencode's built-in default model has been retired; use a free one unless told otherwise.
 export const DEFAULT_MODEL = process.env.SPQR_OPENCODE_MODEL || 'opencode/deepseek-v4.1-flash-free'
 
-export const id = 'opencode'
-export const label = 'opencode'
+const home = os.homedir()
 
-export function models() {
-  return [DEFAULT_MODEL]
-}
+export const spec = {
+  label: 'opencode',
+  models: [DEFAULT_MODEL],
+  access: ['read_only', 'can_edit'],
+  slot: 'opencode',
+  bin: findBinary,
+  sandbox: () => ({
+    state: ['.local/share/opencode', '.local/state/opencode', '.cache/opencode'].map(d => path.join(home, d))
+  }),
+  // --standalone: the shared background server would run the tools outside the sandbox.
+  args: ({ text, model, resume }) => [
+    'run',
+    '--standalone',
+    '--format',
+    'json',
+    '-m',
+    model || DEFAULT_MODEL,
+    ...(resume ? ['-s', resume] : []),
+    '--',
+    text
+  ],
+  env: ({ access, attachments, bridge }) => {
+    const change = access === 'can_edit' ? 'allow' : 'deny'
 
-export function run({ text, cwd, model, resume, onText, signal, env = process.env }) {
-  const args = ['run', '--format', 'json', '-m', model || DEFAULT_MODEL]
+    return {
+      OPENCODE_DISABLE_AUTOUPDATE: '1',
+      OPENCODE_CONFIG_CONTENT: JSON.stringify({
+        permission: {
+          '*': 'deny',
+          read: 'allow',
+          grep: 'allow',
+          glob: 'allow',
+          list: 'allow',
+          'spqr_*': 'allow',
+          edit: change,
+          bash: change,
+          external_directory: { '*': 'deny', [`${attachments}/*`]: 'allow' }
+        },
+        ...(bridge ? { mcp: { spqr: { type: 'local', command: [bridge.launcher, bridge.slot], enabled: true } } } : {})
+      })
+    }
+  },
+  onEvent(e, turn) {
+    turn.resume = e.sessionID || turn.resume
 
-  if (resume) {
-    args.push('-s', resume)
+    if (e.type === 'text' && e.part?.text) {
+      turn.emit(e.part.text)
+    } else if (e.type === 'step_finish' && e.part?.tokens) {
+      const t = e.part.tokens
+
+      turn.usage.input += t.input || 0
+      turn.usage.output += t.output || 0
+      turn.usage.reasoning += t.reasoning || 0
+      turn.usage.total += t.total || 0
+      turn.usage.cost += e.part.cost || 0
+    } else if (e.type === 'error') {
+      turn.error = e.error?.data?.message || e.error?.name || 'opencode reported an error'
+    }
   }
-
-  args.push(text)
-
-  return new Promise((resolve, reject) => {
-    const child = spawn(BIN, args, { cwd: cwd || os.homedir(), env, stdio: ['ignore', 'pipe', 'pipe'], signal })
-    let buffer = ''
-    let stderr = ''
-    let answer = ''
-    let sessionId = resume || null
-    let error = null
-    const usage = { input: 0, output: 0, reasoning: 0, total: 0, cost: 0 }
-
-    child.stdout.on('data', chunk => {
-      buffer += chunk
-      let nl
-
-      while ((nl = buffer.indexOf('\n')) >= 0) {
-        const line = buffer.slice(0, nl).trim()
-
-        buffer = buffer.slice(nl + 1)
-
-        if (!line) {
-          continue
-        }
-
-        let event
-
-        try {
-          event = JSON.parse(line)
-        } catch {
-          continue
-        }
-
-        sessionId = event.sessionID || sessionId
-
-        if (event.type === 'text' && event.part?.text) {
-          const piece = (answer ? '\n\n' : '') + event.part.text
-
-          answer += piece
-          onText?.(piece)
-        } else if (event.type === 'step_finish' && event.part?.tokens) {
-          const t = event.part.tokens
-
-          usage.input += t.input || 0
-          usage.output += t.output || 0
-          usage.reasoning += t.reasoning || 0
-          usage.total += t.total || 0
-          usage.cost += event.part.cost || 0
-        } else if (event.type === 'error') {
-          error = event.error?.data?.message || event.error?.name || 'opencode reported an error'
-        }
-      }
-    })
-
-    child.stderr.on('data', chunk => {
-      stderr = (stderr + chunk).slice(-4000)
-    })
-
-    child.on('error', reject)
-    child.on('close', code => {
-      if (signal?.aborted) {
-        reject(signal.reason || new Error('opencode was interrupted'))
-        return
-      }
-
-      if (error || code !== 0) {
-        reject(new Error(error || stderr.trim().split('\n').pop() || `opencode exited with code ${code}`))
-      } else {
-        resolve({ text: answer, resume: sessionId, usage })
-      }
-    })
-  })
 }

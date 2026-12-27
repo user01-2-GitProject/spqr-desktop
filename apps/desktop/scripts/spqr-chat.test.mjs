@@ -1,0 +1,347 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { afterEach, beforeEach, test } from 'vitest'
+
+import { bridgeFor, makeBrain, SPECS } from '../spqr-engine/brains/cli.mjs'
+import { chatRpc, initSessions } from '../spqr-engine/chat.mjs'
+
+let root
+let project
+let events
+
+beforeEach(() => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'spqr-chat-'))
+  project = path.join(root, 'project')
+  events = []
+  fs.mkdirSync(project)
+  fs.mkdirSync(path.join(root, 'engine'))
+  initSessions(path.join(root, 'engine', 'sessions.json'))
+})
+
+afterEach(() => {
+  delete process.env.SPQR_CODEX_BIN
+  delete process.env.SPQR_AGY_BIN
+  fs.rmSync(root, { recursive: true, force: true })
+})
+
+const waitFor = async check => {
+  for (let i = 0; i < 200; i++) {
+    const value = check()
+
+    if (value) return value
+    await new Promise(resolve => setTimeout(resolve, 20))
+  }
+  throw new Error('timed out')
+}
+
+const usage = { input: 0, output: 0, reasoning: 0, total: 0 }
+
+function fakeBrain(calls, over = {}) {
+  return {
+    id: 'opencode',
+    label: 'Fake',
+    access: ['read_only', 'can_edit'],
+    models: () => ['fake'],
+    async run(options) {
+      calls.push(options)
+
+      return { text: `answer ${calls.length}`, resume: `agent-${calls.length}`, usage }
+    },
+    ...over
+  }
+}
+
+const openChat = brain =>
+  chatRpc({ broadcast: m => events.push(m.params), defaultCwd: project, brains: { opencode: brain } })
+
+const completions = id => events.filter(e => e.type === 'message.complete' && e.session_id === id)
+
+async function send(chat, id, text, extra = {}) {
+  const before = completions(id).length
+
+  chat['prompt.submit']({ session_id: id, text, ...extra })
+  await waitFor(() => completions(id).length > before)
+  await waitFor(() => !chat['session.resume']({ session_id: id }).running)
+}
+
+const contents = (chat, id) => chat['session.resume']({ session_id: id }).messages.map(m => m.content)
+
+function script(name, body) {
+  const file = path.join(root, name)
+
+  fs.writeFileSync(file, body, { mode: 0o755 })
+
+  return file
+}
+
+const alive = pid => {
+  try {
+    process.kill(pid, 0)
+
+    return true
+  } catch {
+    return false
+  }
+}
+
+test('Stop ends the whole process tree, keeps the partial answer and leaves the chat usable', async () => {
+  const pids = path.join(root, 'pids')
+  process.env.SPQR_CODEX_BIN = script(
+    'fake-codex',
+    `#!/bin/sh
+setsid sh -c 'trap "" TERM; echo $$ >> ${pids}; while :; do sleep 1; done' >/dev/null 2>&1 &
+sleep 0.2
+echo '{"type":"item.completed","item":{"type":"agent_message","text":"partial"}}'
+echo $$ >> ${pids}
+sleep 600
+`
+  )
+  const chat = openChat(makeBrain('codex'))
+  const { session_id: id } = chat['session.create']({ cwd: project })
+
+  chat['prompt.submit']({ session_id: id, text: 'go' })
+  await waitFor(() => events.some(e => e.type === 'message.delta'))
+  const started = await waitFor(() => {
+    const seen = fs.readFileSync(pids, 'utf8').trim().split('\n').map(Number)
+
+    return seen.length === 2 && seen
+  })
+
+  await chat['session.interrupt']({ session_id: id })
+
+  assert.deepEqual(started.filter(alive), [])
+  assert.deepEqual(completions(id)[0].payload, { text: 'partial', status: 'interrupted' })
+  assert.deepEqual(contents(chat, id), ['go', 'partial'])
+  process.env.SPQR_CODEX_BIN = script(
+    'fake-codex-2',
+    `#!/bin/sh
+text=$(cat | tr '\\n' ' ')
+printf '{"type":"item.completed","item":{"type":"agent_message","text":"got: %s"}}\\n' "$text"
+`
+  )
+  await send(chat, id, 'again')
+  assert.match(contents(chat, id).at(-1), /User: go.*Assistant: partial.*again/)
+})
+
+test('Stop drops a turn that has not started yet', async () => {
+  const calls = []
+  const chat = openChat(fakeBrain(calls))
+  const { session_id: id } = chat['session.create']({ cwd: project })
+
+  chat['prompt.submit']({ session_id: id, text: 'go' })
+  await chat['session.interrupt']({ session_id: id })
+  await new Promise(resolve => setTimeout(resolve, 40))
+
+  assert.equal(calls.length, 0)
+  assert.equal(completions(id)[0].payload.status, 'interrupted')
+  await send(chat, id, 'now')
+  assert.equal(calls.length, 1)
+})
+
+test('a chat is read-only until it is switched, and the switch is refused mid-turn', async () => {
+  const calls = []
+  const chat = openChat(fakeBrain(calls))
+  const { session_id: id, info } = chat['session.create']({ cwd: project })
+
+  assert.equal(info.access, 'read_only')
+  await send(chat, id, 'one')
+  assert.equal(chat['session.access.set']({ session_id: id, access: 'can_edit' }).access, 'can_edit')
+  assert.equal(events.findLast(e => e.type === 'session.info').payload.access, 'can_edit')
+  chat['prompt.submit']({ session_id: id, text: 'two' })
+  assert.throws(() => chat['session.access.set']({ session_id: id, access: 'read_only' }), /session busy/)
+  await waitFor(() => calls.length === 2)
+  assert.deepEqual(
+    calls.map(c => c.access),
+    ['read_only', 'can_edit']
+  )
+  await waitFor(() => !chat['session.resume']({ session_id: id }).running)
+  assert.equal(chat['session.access.set']({ session_id: id, access: 'everything' }).access, 'read_only')
+})
+
+test('can_edit is refused for the disk, the home folder and an agent SPQR can not hold to a folder', () => {
+  const chat = openChat(fakeBrain([]))
+
+  for (const cwd of ['/', os.homedir(), path.dirname(os.homedir())]) {
+    const { session_id: id } = chat['session.create']({ cwd })
+
+    assert.throws(() => chat['session.access.set']({ session_id: id, access: 'can_edit' }), /project folder/)
+  }
+
+  const limited = openChat(fakeBrain([], { access: ['read_only'] }))
+  const { session_id: id } = limited['session.create']({ cwd: project })
+
+  assert.throws(() => limited['session.access.set']({ session_id: id, access: 'can_edit' }), /only be used read-only/)
+})
+
+test('access picked before the first message applies to the next new chat only', () => {
+  const chat = openChat(fakeBrain([]))
+
+  chat['session.access.set']({ access: 'can_edit' })
+  assert.equal(chat['session.create']({ cwd: project }).info.access, 'can_edit')
+  assert.equal(chat['session.create']({ cwd: project }).info.access, 'read_only')
+})
+
+test('moving a chat to another folder takes the edit permission away', () => {
+  const chat = openChat(fakeBrain([]))
+  const { session_id: id } = chat['session.create']({ cwd: project })
+
+  chat['session.access.set']({ session_id: id, access: 'can_edit' })
+  const info = chat['session.cwd.set']({ session_id: id, cwd: root })
+
+  assert.equal(info.cwd, root)
+  assert.equal(info.access, 'read_only')
+})
+
+test('rewind, edit and branch hand the agent only the messages that are left', async () => {
+  const calls = []
+  const chat = openChat(fakeBrain(calls))
+  const { session_id: id } = chat['session.create']({ cwd: project })
+
+  await send(chat, id, 'first')
+  await send(chat, id, 'second')
+  assert.equal(calls[1].resume, 'agent-1')
+
+  const rows = chat['session.resume']({ session_id: id }).messages
+  const receipt = chat['session.rewind']({ session_id: id, target_message_id: rows[2].row_id })
+
+  assert.equal(receipt.rewound_count, 1)
+  assert.equal(receipt.target_message.content, 'second')
+  await send(chat, id, 'third')
+  assert.equal(calls[2].resume, null)
+  assert.match(calls[2].text, /first[\s\S]*answer 1[\s\S]*third/)
+  assert.doesNotMatch(calls[2].text, /second/)
+
+  const child = chat['session.branch']({ session_id: id, count: 2, idempotency_key: 'k' })
+
+  assert.deepEqual(
+    child.messages.map(m => m.content),
+    ['first', 'answer 1']
+  )
+  assert.equal(chat['session.branch']({ session_id: id, count: 2, idempotency_key: 'k' }).session_id, child.session_id)
+
+  await send(chat, id, 'edited', { confirm_truncate: true, truncate_before_user_ordinal: 0 })
+  assert.deepEqual(contents(chat, id), ['edited', 'answer 4'])
+  assert.equal(calls[3].text, 'edited')
+  assert.equal(calls[3].resume, null)
+})
+
+test('rename and close keep a chat that has messages', async () => {
+  const chat = openChat(fakeBrain([]))
+  const { session_id: id, stored_session_id: stored } = chat['session.create']({ cwd: project })
+
+  await send(chat, id, 'hello')
+  assert.equal(chat['session.title']({ session_id: id, title: ' New name ' }).title, 'New name')
+  await chat['session.close']({ session_id: id })
+  assert.deepEqual(contents(chat, stored), ['hello', 'answer 1'])
+  assert.ok(fs.existsSync(project))
+})
+
+test('attached files are private copies whose paths reach the agent once', async () => {
+  const calls = []
+  const chat = openChat(fakeBrain(calls))
+  const { session_id: id } = chat['session.create']({ cwd: project })
+  const image = chat['image.attach_bytes']({
+    session_id: id,
+    filename: '../../evil name.png',
+    content_base64: Buffer.from('png').toString('base64')
+  })
+
+  assert.equal(fs.statSync(image.path).mode & 0o777, 0o600)
+  assert.ok(image.path.startsWith(path.join(root, 'engine', 'attachments')))
+  assert.match(path.basename(image.path), /^[0-9a-f]{8}-evil-name\.png$/)
+  await send(chat, id, 'look')
+  await send(chat, id, 'more')
+  assert.ok(calls[0].text.includes(image.path))
+  assert.ok(!calls[1].text.includes(image.path))
+
+  fs.writeFileSync(path.join(project, 'own.txt'), 'x')
+  fs.writeFileSync(path.join(root, 'other file.txt'), 'x')
+  const attach = file => chat['file.attach']({ session_id: id, path: file, name: path.basename(file) })
+
+  assert.equal(attach(path.join(project, 'own.txt')).ref_text, `@file:${path.join(project, 'own.txt')}`)
+  assert.equal(attach(path.join(root, 'other file.txt')).uploaded, true)
+  assert.throws(() => attach(root), /not a file/)
+  fs.truncateSync(path.join(root, 'other file.txt'), 26 * 1024 * 1024)
+  assert.throws(() => attach(path.join(root, 'other file.txt')), /larger than 25 MB/)
+})
+
+test('no agent is started with a bypass flag, and message text is never read as a flag', () => {
+  const text = '--yolo'
+
+  for (const [id, spec] of Object.entries(SPECS)) {
+    for (const access of spec.access) {
+      const args = spec.args({ text, access, cwd: project, home: root, attachments: root })
+      const at = args.indexOf(text)
+
+      assert.ok(!args.some(a => /dangerously|bypass|^--auto$|danger-full/.test(a)), id)
+      assert.ok(at < 0 || args[at - 1] === '--', `${id} passes text unguarded`)
+    }
+  }
+
+  const flags = (id, access) =>
+    SPECS[id].args({ text, access, cwd: project, home: root, attachments: root, resume: 'r' }).join(' ')
+
+  assert.match(flags('codex', 'read_only'), /--sandbox read-only .*resume r/)
+  assert.match(flags('codex', 'can_edit'), /--sandbox workspace-write .*resume r/)
+  assert.match(flags('claude', 'read_only'), /--restricted .*--tools Read,Glob,Grep /)
+  assert.match(flags('claude', 'can_edit'), /--restricted .*--permission-mode acceptEdits/)
+})
+
+test('an agent gets its own bridge slot only when this machine has it', () => {
+  const env = { SPQR_BRIDGE_LAUNCHER: script('launcher', '#!/bin/sh\n'), SPQR_CONFIG_DIR: root }
+
+  assert.equal(bridgeFor('codex', env), null)
+  fs.writeFileSync(path.join(root, 'codex.token'), 'secret-value')
+
+  const bridge = bridgeFor('codex', env)
+  const args = SPECS.codex.args({ access: 'read_only', bridge }).join(' ')
+
+  assert.ok(args.includes(`mcp_servers.spqr.args=["codex"]`))
+  assert.ok(!args.includes('secret-value'))
+})
+
+const hasBwrap = (() => {
+  try {
+    execFileSync('bwrap', ['--ro-bind', '/', '/', 'true'], { stdio: 'ignore' })
+
+    return true
+  } catch {
+    return false
+  }
+})()
+
+test.skipIf(!hasBwrap)('the sandbox holds an agent to the project folder', async () => {
+  const outside = path.join(root, 'outside.txt')
+  const inside = path.join(project, 'inside.txt')
+  const bin = path.join(project, 'fake-hermes')
+
+  fs.mkdirSync(path.join(project, '.git'))
+  fs.writeFileSync(
+    bin,
+    `#!/bin/sh
+echo x > "${outside}"
+echo x > "${inside}"
+echo x > "${project}/.git/hook"
+echo '{"type":"text","text":"done"}'
+echo '{"type":"result","session_id":"s"}'
+`,
+    { mode: 0o755 }
+  )
+  process.env.SPQR_HERMES_BIN = bin
+
+  try {
+    const run = access => makeBrain('hermes').run({ text: 'go', cwd: project, access, home: path.join(root, 'engine') })
+
+    assert.equal((await run('read_only')).text, 'done')
+    assert.ok(!fs.existsSync(inside))
+    await run('can_edit')
+    assert.ok(fs.existsSync(inside))
+    assert.ok(!fs.existsSync(outside))
+    assert.ok(!fs.existsSync(path.join(project, '.git', 'hook')))
+  } finally {
+    delete process.env.SPQR_HERMES_BIN
+  }
+})
