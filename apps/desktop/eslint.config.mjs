@@ -7,7 +7,7 @@ const pluginFence = depth => ({
     {
       patterns: [
         {
-          regex: `^(@/|@hermes/shared(/|$)|(\\./)*(\\.\\.(/|$)(\\./)*){${depth}}|\\.{1,2}/.*[^./][^/]*/\\.\\.(/|$))`,
+          regex: `^(@/|@hermes/shared(/|$)|(\\./+)*(\\.\\.(/+|$)(\\./+)*){${depth}}|\\.{1,2}/.*[^./][^/]*/+(\\./+)*\\.\\.(/|$))`,
           message: 'Plugins import only @hermes/plugin-sdk (and react). Missing something? Add it to the SDK.'
         }
       ]
