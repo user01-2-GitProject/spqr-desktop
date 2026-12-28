@@ -1,6 +1,7 @@
 import type { SessionInfo } from '@/hermes'
 import { getAllSessionMessages } from '@/hermes'
 import { translateNow } from '@/i18n'
+import { isSpqrDesktop } from '@/lib/spqr-desktop'
 import { notify, notifyError } from '@/store/notifications'
 
 interface ExportSessionParams {
@@ -26,6 +27,15 @@ function sessionExportFilename(sessionId: string, title?: string | null) {
   return `${titlePart || 'session'}-${idPart}.json`
 }
 
+function downloadJson(content: string, filename: string) {
+  const downloadUrl = URL.createObjectURL(new Blob([content], { type: 'application/json' }))
+  const anchor = document.createElement('a')
+  anchor.href = downloadUrl
+  anchor.download = filename
+  anchor.click()
+  URL.revokeObjectURL(downloadUrl)
+}
+
 export async function exportSession(sessionId: string, params: Omit<ExportSessionParams, 'sessionId'> = {}) {
   if (!sessionId) {
     return
@@ -44,13 +54,19 @@ export async function exportSession(sessionId: string, params: Omit<ExportSessio
       messages
     }
 
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
-    const downloadUrl = URL.createObjectURL(blob)
-    const anchor = document.createElement('a')
-    anchor.href = downloadUrl
-    anchor.download = sessionExportFilename(sessionId, params.title)
-    anchor.click()
-    URL.revokeObjectURL(downloadUrl)
+    const content = JSON.stringify(payload, null, 2)
+    const filename = sessionExportFilename(sessionId, params.title)
+    const saveAs = isSpqrDesktop() ? window.hermesDesktop?.saveTextFileAs : undefined
+
+    if (saveAs) {
+      const { saved } = await saveAs({ content, defaultPath: filename })
+
+      if (!saved) {
+        return
+      }
+    } else {
+      downloadJson(content, filename)
+    }
 
     notify({ kind: 'success', message: translateNow('desktop.sessionExported'), durationMs: 2_000 })
   } catch (err) {
