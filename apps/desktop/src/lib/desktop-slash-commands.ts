@@ -1,5 +1,6 @@
 import { translateNow } from '@/i18n/runtime'
 import { peekCachedSlashCompletion } from '@/lib/slash-completion-cache'
+import { isSpqrDesktop } from '@/lib/spqr-desktop'
 
 import desktopSlashRegistry from './desktop-slash-registry.json'
 
@@ -94,7 +95,7 @@ export type DesktopActionId =
 export type DesktopPickerId = 'model' | 'session'
 
 /** Why a known Hermes command has no desktop UI surface. */
-export type DesktopUnavailableReason = 'advanced' | 'composer-voice' | 'messaging' | 'settings' | 'terminal'
+export type DesktopUnavailableReason = 'advanced' | 'composer-voice' | 'hermes' | 'messaging' | 'settings' | 'terminal'
 
 /**
  * How the desktop fulfils a command. This is the single discriminator the
@@ -412,6 +413,7 @@ const REGISTRY_DESKTOP_SURFACE: Readonly<Record<string, string | null>> = deskto
 export const TS_ONLY_NO_DESKTOP_SURFACE: Record<DesktopUnavailableReason, readonly string[]> = {
   advanced: [],
   'composer-voice': [],
+  hermes: [],
   messaging: [],
   settings: ['/pets'],
   terminal: ['/density', '/details', '/logs', '/mouse']
@@ -463,6 +465,9 @@ const REGISTRY_OFFERED_NAMES = new Set(
     value === null && !LOCAL_SPEC_NAMES.has(name) ? [name] : []
   )
 )
+
+/** Commands that act on a Hermes install; SPQR has none to act on. */
+const HERMES_ONLY_COMMANDS: ReadonlySet<string> = new Set(['/export', '/handoff', '/hatch', '/import', '/pet'])
 
 const ALIAS_TO_CANONICAL = new Map<string, string>(
   ALL_SPECS.flatMap(spec => (spec.aliases ?? []).map(alias => [alias, spec.name] as const))
@@ -573,6 +578,7 @@ const UNAVAILABLE_MESSAGE: Record<DesktopUnavailableReason, (command: string) =>
     `${command} is not shown in the desktop slash palette. Use the relevant desktop control or terminal interface instead.`,
   'composer-voice': () =>
     'Voice chat lives in the composer here: click the microphone button and choose "Start voice chat", or use the voice shortcut from Settings → Keyboard Shortcuts.',
+  hermes: command => `${command} needs Hermes and is not available in SPQR Desktop.`,
   messaging: command => `${command} is only used from messaging platforms.`,
   settings: command => `${command} is managed from the desktop sidebar.`,
   terminal: command => `${command} is only available in the terminal interface.`
@@ -599,6 +605,11 @@ export function canonicalDesktopSlashCommand(command: string): string {
 /** Resolve a command (or alias) to its desktop spec, or null for unknown/extension commands. */
 export function resolveDesktopCommand(command: string): DesktopCommandSpec | null {
   const canonical = canonicalDesktopSlashCommand(command)
+
+  if (isSpqrDesktop() && HERMES_ONLY_COMMANDS.has(canonical)) {
+    return { name: canonical, surface: unavailable('hermes') }
+  }
+
   const local = SPEC_BY_NAME.get(canonical)
   const catalog = specFromCatalog(command)
 

@@ -200,7 +200,7 @@
   flex: 1;
   min-width: 0;
   display: grid;
-  grid-template-columns: 6rem 9rem minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 0.5rem;
   align-items: center;
   text-align: left;
@@ -212,6 +212,8 @@
   cursor: pointer;
 }
 .bridge-task {
+  grid-row: 2;
+  grid-column: 1 / -1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

@@ -223,6 +223,31 @@ describe('the Scheduled jobs pane', () => {
     harness.dispose()
   })
 
+  it('never appears in SPQR Desktop, with or without host.paneVisibility', async () => {
+    const { host } = await import('@hermes/plugin-sdk')
+    vi.stubGlobal('hermesDesktop', { deepLinkSchemes: ['spqr'] })
+    paneStores()
+    mocks.botChatOwnsWorkspace.mockReturnValue(true)
+
+    try {
+      for (const paneVisibility of [host.paneVisibility, undefined]) {
+        // @ts-expect-error modelling an older SDK that lacks the export entirely
+        host.paneVisibility = paneVisibility
+        const harness = recordingContext()
+
+        plugin.register(harness.ctx)
+        await settle()
+
+        expect(harness.find('pane')).toBeTruthy()
+        expect(harness.find('routines')).toBeUndefined()
+        harness.dispose()
+      }
+    } finally {
+      host.paneVisibility = mocks.paneVisibility
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('unregisters when Bot Mode leaves the screen', async () => {
     const store = paneStores()
     const harness = recordingContext()

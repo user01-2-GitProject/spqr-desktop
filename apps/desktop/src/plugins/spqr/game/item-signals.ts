@@ -1,5 +1,5 @@
-import type { BridgeStatus, BridgeTask, StoredJob } from '../bridge/types'
 import { roman } from '../bridge/roman'
+import type { BridgeStatus, BridgeTask, StoredJob } from '../bridge/types'
 
 /**
  * The Bridge values each fixture is allowed to report.
@@ -68,7 +68,7 @@ export function readForumItemSignals(snapshot: ForumItemSignalSnapshot, memoryNo
   const gazetteState = snapshot === null ? 'unknown' : chatCount === undefined ? 'unknown' : chatCount === 0 ? 'blank' : 'posted'
 
   const status = snapshot?.status
-  const jobs = snapshot?.jobs
+  const jobs = snapshot?.jobs?.filter(job => job.access !== 'unknown')
   const activeJobs = jobs?.filter(job => job.state === 'queued' || job.state === 'running')
   const count = activeJobs?.length
 

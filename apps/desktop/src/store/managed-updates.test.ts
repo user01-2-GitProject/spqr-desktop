@@ -187,6 +187,16 @@ describe('runManagedUpdate', () => {
   })
 })
 
+describe('in SPQR', () => {
+  it('reports no support and never reaches the update bridge', async () => {
+    Object.assign(window.hermesDesktop, { deepLinkSchemes: ['spqr'] })
+
+    expect(managedUpdatesSupported()).toBe(false)
+    await runManagedUpdate('linux-ssh')
+    expect(updateManaged).not.toHaveBeenCalled()
+  })
+})
+
 describe('isManagedUpdateBusyMessage', () => {
   it('recognizes every busy-gate phrasing and rejects unrelated failures', () => {
     expect(isManagedUpdateBusyMessage('A managed update is already in progress.')).toBe(true)

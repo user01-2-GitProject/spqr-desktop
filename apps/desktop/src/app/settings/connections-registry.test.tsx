@@ -70,6 +70,18 @@ afterEach(() => {
 })
 
 describe('ConnectionsRegistrySection', () => {
+  it.each([
+    { scheme: 'hermes', offered: true },
+    { scheme: 'spqr', offered: false }
+  ])('offers to update every Hermes in $scheme: $offered', async ({ scheme, offered }) => {
+    Object.assign(window.hermesDesktop, { deepLinkSchemes: [scheme] })
+    Object.assign(window.hermesDesktop.connections, { updateAll: vi.fn() })
+    render(<ConnectionsRegistrySection />)
+
+    await screen.findByRole('button', { name: 'Edit' })
+    expect(screen.queryByRole('button', { name: 'Update all instances' }) !== null).toBe(offered)
+  })
+
   it('preserves, replaces and deletes stored headers through plaintext consent without selecting a source', async () => {
     const active = $connection.get()
 

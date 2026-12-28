@@ -20,9 +20,11 @@ import {
   COMPOSER_AREAS,
   HermesOnly,
   host,
+  isSpqrDesktop,
   LocalizedTabTitle,
   PALETTE_AREA,
   SIDEBAR_PROFILE_GROUP_HEADER_AREA,
+  SpqrBotsPane,
   translateNow
 } from '@hermes/plugin-sdk'
 import type { ChatEmptyProps, PluginContext, ProfileGroupRoute } from '@hermes/plugin-sdk'
@@ -86,7 +88,6 @@ import { startHideSweepScheduler } from './session-sweep'
 import { bumpBotOpenGeneration, getBotOpenGeneration, ID, setPluginCtx } from './shared'
 import type { GroupChat, RosterRow } from './types'
 import { loadBotSections } from './user-sections'
-import { SpqrBotsPane } from '@/plugins/spqr/bridge/SpqrBotsPane'
 
 // ── plugin ───────────────────────────────────────────────────────────────────
 
@@ -468,6 +469,8 @@ export default {
       )
     })
 
+    const spqrDesktop = isSpqrDesktop()
+
     // Routines — its OWN tiling pane splitting the workspace's right edge
     // (NOT the collapsible right sidebar; placement 'right' is that sidebar's
     // role and hides the pane until "Show Right Sidebar").
@@ -530,7 +533,7 @@ export default {
       let restoreDismissedOnRegister = true
 
       const syncRoutinesPane = () => {
-        if (botChatOwnsWorkspace()) {
+        if (!spqrDesktop && botChatOwnsWorkspace()) {
           if (!unregisterRoutines) {
             unregisterRoutines = registerRoutinesPane(restoreDismissedOnRegister)
             restoreDismissedOnRegister = false
@@ -703,7 +706,7 @@ export default {
           stopReclaimSync?.()
         })
       }
-    } else {
+    } else if (!spqrDesktop) {
       registerRoutinesPane(true)
     }
 

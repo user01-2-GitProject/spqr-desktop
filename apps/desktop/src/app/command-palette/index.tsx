@@ -60,6 +60,7 @@ import {
   Zap
 } from '@/lib/icons'
 import { getServers } from '@/lib/mcp-servers'
+import { HERMES_ONLY_SETTINGS, isSpqrDesktop } from '@/lib/spqr-desktop'
 import { normalize } from '@/lib/text'
 import { rollbackSentence } from '@/lib/update-copy'
 import { cn } from '@/lib/utils'
@@ -111,6 +112,7 @@ import {
   STARMAP_ROUTE
 } from '../routes'
 import { SECTIONS } from '../settings/constants'
+import { SETTING_IDS } from '../settings/settings-manifest'
 import { openSpqrSettingsQuery, type SettingsSearchEntry, settingsSearchTargetQuery } from '../settings/settings-search'
 import { useSettingsSearchCatalog } from '../settings/use-settings-search'
 
@@ -473,6 +475,28 @@ const NON_CONFIG_SETTINGS: ReadonlyArray<{
   },
   { icon: Info, keywords: ['version', 'about'], labelKey: 'about', tab: 'about' }
 ]
+
+const HERMES_ONLY_ROWS: ReadonlySet<string> = new Set([
+  'appearance-generate-pet',
+  'appearance-pets',
+  'cc-restart-gateway',
+  'cc-update-hermes',
+  'core:profile.export',
+  'core:profile.import',
+  'nav-cron'
+])
+
+const withoutHermesRows = (group: PaletteGroup): PaletteGroup => ({
+  ...group,
+  items: group.items.filter(item => !HERMES_ONLY_ROWS.has(item.id))
+})
+
+const settingsPages = isSpqrDesktop()
+  ? NON_CONFIG_SETTINGS.filter(entry => !HERMES_ONLY_SETTINGS.has(entry.tab))
+  : NON_CONFIG_SETTINGS
+
+const settingsEntryAvailable = ({ target }: SettingsSearchEntry) =>
+  !isSpqrDesktop() || !(HERMES_ONLY_SETTINGS.has(target.view) || target.setting === SETTING_IDS.appearance.pet)
 
 const THEME_MODES: ReadonlyArray<{ icon: IconComponent; mode: ThemeMode }> = [
   { icon: Sun, mode: 'light' },
@@ -1061,7 +1085,7 @@ function CommandPaletteBody({ onExited }: { onExited: () => void }) {
             label: settingsSectionLabel(section),
             run: go(settingsTab(`config:${section.id}`))
           })),
-          ...NON_CONFIG_SETTINGS.map(entry => ({
+          ...settingsPages.map(entry => ({
             icon: entry.icon,
             id: `set-${entry.tab}`,
             keywords: ['settings', ...(entry.keywords ?? [])],
@@ -1271,7 +1295,9 @@ function CommandPaletteBody({ onExited }: { onExited: () => void }) {
       ...settingsCatalog.subpageEntries,
       ...settingsCatalog.settingEntries,
       ...settingsCatalog.configEntries
-    ].map(settingsEntryItem)
+    ]
+      .filter(settingsEntryAvailable)
+      .map(settingsEntryItem)
 
     if (fieldItems.length > 0) {
       result.push({ heading: t.commandCenter.settingsFields, items: fieldItems })
@@ -1351,7 +1377,7 @@ function CommandPaletteBody({ onExited }: { onExited: () => void }) {
   // likely thing meant. Everything above is either always-present chrome or a
   // list the search itself asked for.
   const groups = useMemo(
-    () => [...baseGroups, ...searchGroups, ...branchGroup],
+    () => [...(isSpqrDesktop() ? baseGroups.map(withoutHermesRows) : baseGroups), ...searchGroups, ...branchGroup],
     [baseGroups, branchGroup, searchGroups]
   )
 
@@ -1374,7 +1400,7 @@ function CommandPaletteBody({ onExited }: { onExited: () => void }) {
             label: settingsSectionLabel(section),
             run: go(settingsTab(`config:${section.id}`))
           })),
-          ...NON_CONFIG_SETTINGS.map(entry => ({
+          ...settingsPages.map(entry => ({
             icon: entry.icon,
             id: `sp-${entry.tab}`,
             keywords: ['settings', ...(entry.keywords ?? [])],
@@ -1388,11 +1414,9 @@ function CommandPaletteBody({ onExited }: { onExited: () => void }) {
     if (search.trim()) {
       result.push({
         heading: cc.settingsFields,
-        items: [
-          ...settingsCatalog.subpageEntries,
-          ...settingsCatalog.settingEntries,
-          ...settingsCatalog.configEntries
-        ].map(settingsEntryItem)
+        items: [...settingsCatalog.subpageEntries, ...settingsCatalog.settingEntries, ...settingsCatalog.configEntries]
+          .filter(settingsEntryAvailable)
+          .map(settingsEntryItem)
       })
 
       if (settingsCatalog.credentialEntries.length > 0) {

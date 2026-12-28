@@ -8,40 +8,46 @@
 
 import './command.css'
 
-import { host, type HermesPlugin, ROUTES_AREA, SIDEBAR_NAV_AREA, STATUSBAR_AREAS, TITLEBAR_AREAS, Tip } from '@hermes/plugin-sdk'
+import {
+  type HermesPlugin,
+  host,
+  isSpqrProduct,
+  ObsidianGraph,
+  raiseSpqrWindow,
+  ROUTES_AREA,
+  setSpqrWindowHidden,
+  SettingsView,
+  setTreePaneHidden,
+  showAllHiddenSpqrWindows,
+  SIDEBAR_NAV_AREA,
+  STATUSBAR_AREAS,
+  Tip,
+  TITLEBAR_AREAS,
+  translateNow
+} from '@hermes/plugin-sdk'
 import { useStore } from '@nanostores/react'
-import { raiseSpqrWindow } from '@/components/pane-shell/tree/spqr-floating-state'
-import { setSpqrWindowHidden, setTreePaneHidden, showAllHiddenSpqrWindows } from '@/components/pane-shell/tree/store'
-import { SettingsView } from '@/app/settings'
-import { runtimeTranslations } from '@/i18n'
-import { isSpqrProduct } from '@/store/spqr-launch-splash'
+import { Suspense } from 'react'
 
-import { Praetorium } from './bridge/Praetorium'
 import { registerBridgeLocales } from './bridge/i18n'
+import { Praetorium } from './bridge/Praetorium'
 import { $forumBoard, forumUnreadCount } from './chat/board'
 import { ForumBoard } from './chat/ForumBoard'
 import { FeynmanColumn, LibraryColumn } from './Columns'
 import { PartyPane } from './CommandPane'
-import { ObsidianGraph } from '@/app/graph/obsidian-graph'
-
-import { HomeView } from './HomeView'
 import { ForumLevelView } from './game/ForumLevelView'
+import { HomeView } from './HomeView'
 import { registerMemoryLocales } from './memory/i18n'
 import { LibrarySettings } from './memory/LibrarySettings'
-import { SpqrSetupSettings } from './onboarding/SpqrSetupSettings'
-import { LibraryPane } from './LibraryPane'
-import { AllSettingsPane } from './AllSettingsPane'
-import { ForumPane } from './ForumPane'
-
 import { MemoryView } from './memory/MemoryView'
 import { startRomanNumerals } from './numerals'
-import { applySpqrWording } from './wording'
+import { SpqrSetupSettings } from './onboarding/SpqrSetupSettings'
 import {
+  listenForSettingsWindowRequests,
   restoreSettingsWindowVisibility,
   SETTINGS_WINDOWS,
-  settingsWindowPaneId,
   SettingsWindow
 } from './settings-windows'
+import { applySpqrWording } from './wording'
 
 // Before the first render, so every screen reads SPQR from the start.
 applySpqrWording()
@@ -242,13 +248,12 @@ const plugin: HermesPlugin = {
         render: () => <Praetorium />
       })
 
-      const copy = runtimeTranslations().settings
       SETTINGS_WINDOWS.forEach(window => {
-        const label = window.view.startsWith('config:')
-          ? copy.sections[window.view.slice('config:'.length)] ?? window.title
-          : window.labelKey
-            ? copy.nav[window.labelKey as keyof typeof copy.nav] ?? window.title
-            : window.title
+        const labelKey = window.view.startsWith('config:')
+          ? `settings.sections.${window.view.slice('config:'.length)}`
+          : `settings.nav.${window.labelKey}`
+        const translated = translateNow(labelKey)
+        const label = translated === labelKey ? window.title : translated
         ctx.register({
           id: window.id,
           area: 'panes',
@@ -266,6 +271,7 @@ const plugin: HermesPlugin = {
         })
       })
       restoreSettingsWindowVisibility()
+      listenForSettingsWindowRequests()
     }
 
     ctx.register({
@@ -340,7 +346,11 @@ const plugin: HermesPlugin = {
         height: 600,
         hideOnly: true
       },
-      render: () => <SettingsView onClose={() => setTreePaneHidden('spqr:settings', true)} />
+      render: () => (
+        <Suspense fallback={null}>
+          <SettingsView onClose={() => setTreePaneHidden('spqr:settings', true)} />
+        </Suspense>
+      )
     })
     if (isSpqrProduct()) {
       setTreePaneHidden('spqr:settings', true)

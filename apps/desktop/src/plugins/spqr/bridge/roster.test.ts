@@ -2,8 +2,8 @@
 
 import { beforeEach, describe, expect, it, test, vi } from 'vitest'
 
+import { $spqrRoster, agentLabel, loadSpqrRoster, resolveSpqrSlot, SPQR_SLOT_KEY } from './roster'
 import type { BridgeApi } from './types'
-import { loadSpqrRoster, resolveSpqrSlot, SPQR_SLOT_KEY, agentLabel } from './roster'
 
 beforeEach(() => localStorage.clear())
 
@@ -42,6 +42,35 @@ test('coalesces every roster consumer into one selected-slot connection', async 
   expect(new Set(first.agents.map(agent => agent.id)).size).toBe(5)
   expect(second).toEqual(first)
   expect(third).toEqual(first)
+})
+
+test.each([
+  'bridge client exited (2): spqr-connect: unauthenticated: authentication required',
+  'bridge client exited (3): expired token'
+])('says in plain language that a slot token is not accepted: %s', async reason => {
+  const bridge = api(['spqr-desktop'])
+  vi.mocked(bridge.agents).mockRejectedValue(new Error(`Error invoking remote method 'spqr:bridge:agents': Error: ${reason}`))
+
+  expect((await loadSpqrRoster(bridge)).error).toBe('Rubicon does not accept the token of this slot. It may have expired or been replaced, so the slot needs a new token.')
+})
+
+test('a refused slot is still the selected slot, so no other slot is shown in its place', async () => {
+  const bridge = api(['codex', 'spqr-desktop'])
+  await loadSpqrRoster(bridge)
+  localStorage.setItem(SPQR_SLOT_KEY, 'codex')
+  vi.mocked(bridge.agents).mockRejectedValue(new Error('expired token'))
+
+  expect((await loadSpqrRoster(bridge, true)).slot).toBe('codex')
+})
+
+test('keeps other Rubicon errors, without the technical prefix, until a read succeeds', async () => {
+  const bridge = api(['spqr-desktop'])
+  vi.mocked(bridge.agents).mockRejectedValueOnce(new Error("Error invoking remote method 'spqr:bridge:agents': Error: list_agents timed out"))
+  await loadSpqrRoster(bridge)
+  const again = loadSpqrRoster(bridge, true)
+
+  expect($spqrRoster.get().error).toBe('list_agents timed out')
+  expect((await again).error).toBe('')
 })
 
 // Jimmy (2026-11-19): "selecting bots there are 3 omp's?" — pickers showed bare

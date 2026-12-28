@@ -3,7 +3,8 @@ import { atom } from 'nanostores'
 import { useCallback, useEffect } from 'react'
 
 import { syncForumAgentJobs } from '../game/entities'
-import { loadSpqrRoster } from './roster'
+
+import { bridgeErrorText, loadSpqrRoster } from './roster'
 import type { BridgeApi, BridgeTask, ForumTaskInput, StartInput, StoredJob } from './types'
 
 const POLL_MS = 4000
@@ -12,6 +13,8 @@ export interface SpqrTasks {
   details: Record<string, BridgeTask>
   error: string
   jobs: StoredJob[]
+  /** Why `jobs` may be out of date; empty once the list and its running jobs are read again. */
+  listError: string
   loading: boolean
   slot: string
 }
@@ -21,26 +24,29 @@ export interface StartedSpqrTask {
   view: BridgeTask
 }
 
-const emptyTasks = (slot = ''): SpqrTasks => ({ details: {}, error: '', jobs: [], loading: false, slot })
+const emptyTasks = (slot = ''): SpqrTasks => ({ details: {}, error: '', jobs: [], listError: '', loading: false, slot })
 
 export const $spqrTasks = atom<SpqrTasks>(emptyTasks())
 
 let activeApi: BridgeApi | undefined
 let activeSlot = ''
 let generation = 0
+let listFailure = ''
 let loaded = false
 let pending: Promise<SpqrTasks> | undefined
+let pollFailure = ''
 let pollTimer: ReturnType<typeof setTimeout> | undefined
 let polling = false
 
-export function spqrTaskKey(slot: string, taskId: string): string {
-  return `${slot}\0${taskId}`
+/** The Bridge lists these without their task text or access, so neither may be claimed. */
+export function startedOutsideDesktop(job: Pick<StoredJob, 'access'>): boolean {
+  return job.access === 'unknown'
 }
 
-function message(error: unknown): string {
-  const text = error instanceof Error ? error.message : String(error)
+export const OUTSIDE_JOB_LABEL = 'Started outside SPQR Desktop · access unknown'
 
-  return text.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
+export function spqrTaskKey(slot: string, taskId: string): string {
+  return `${slot}\0${taskId}`
 }
 
 function stopTimer() {
@@ -53,8 +59,10 @@ function activate(api: BridgeApi, slot: string) {
   activeApi = api
   activeSlot = slot
   generation++
+  listFailure = ''
   loaded = false
   pending = undefined
+  pollFailure = ''
   polling = false
   stopTimer()
   $spqrTasks.set(emptyTasks(slot))
@@ -62,7 +70,7 @@ function activate(api: BridgeApi, slot: string) {
 }
 
 function publish(value: SpqrTasks) {
-  $spqrTasks.set(value)
+  $spqrTasks.set({ ...value, listError: listFailure || (value.jobs.some(job => !job.terminal) ? pollFailure : '') })
   syncForumAgentJobs(value.jobs, job => spqrTaskRoom({ slot: job.slot, task_id: job.task_id, forum_room_id: job.forum_room_id }))
 }
 
@@ -95,12 +103,17 @@ async function poll() {
   const live = $spqrTasks.get().jobs.filter(job => job.slot === slot && !job.terminal)
 
   try {
+    let failure = ''
+
     const views = await Promise.all(live.map(job => api.get({ slot, task_id: job.task_id }).catch(error => {
-      if (revision === generation) {$spqrTasks.set({ ...$spqrTasks.get(), error: message(error) })}
+      failure = `SPQR could not check a running job. The jobs shown may be out of date. (${bridgeErrorText(error)})`
+
       return null
     })))
 
     if (revision === generation) {
+      pollFailure = failure
+      publish($spqrTasks.get())
       views.forEach(view => {if (view) {mergeView(slot, view)}})
     }
   } finally {
@@ -117,12 +130,19 @@ export function loadSpqrTasks(api?: BridgeApi, slot = '', force = false): Promis
   if (pending) {return pending}
   if (loaded && !force) {return Promise.resolve($spqrTasks.get())}
   const revision = generation
+  const known = new Set($spqrTasks.get().jobs.map(job => job.task_id))
   $spqrTasks.set({ ...$spqrTasks.get(), error: '', loading: true })
-  pending = api.jobs().then(jobs => {
+  pending = api.jobs().then(async jobs => {
+    const unread = Boolean((await api.unreadJobSlots?.())?.includes(slot))
+
     if (revision !== generation) {return $spqrTasks.get()}
+    const current = $spqrTasks.get()
+    const listed = new Set(jobs.map(job => job.task_id))
+    const unlisted = current.jobs.filter(job => (unread || !known.has(job.task_id)) && !listed.has(job.task_id))
+    listFailure = unread ? 'SPQR could not read the job list from Rubicon. The jobs shown may be out of date.' : ''
     const value = {
-      ...$spqrTasks.get(),
-      jobs: jobs.filter(job => job.slot === slot).sort((a, b) => b.created_at - a.created_at),
+      ...current,
+      jobs: [...unlisted, ...jobs.filter(job => job.slot === slot)].sort((a, b) => b.created_at - a.created_at),
       loading: false,
       slot
     }
@@ -130,12 +150,14 @@ export function loadSpqrTasks(api?: BridgeApi, slot = '', force = false): Promis
     loaded = true
     schedulePoll()
 
-    return value
+    return $spqrTasks.get()
   }).catch(error => {
-    const value = { ...$spqrTasks.get(), error: message(error), loading: false }
-    if (revision === generation) {$spqrTasks.set(value)}
+    if (revision === generation) {
+      listFailure = `SPQR could not read the job list. The jobs shown may be out of date. (${bridgeErrorText(error)})`
+      publish({ ...$spqrTasks.get(), loading: false })
+    }
 
-    return value
+    return $spqrTasks.get()
   }).finally(() => {
     if (revision === generation) {pending = undefined}
   })
@@ -222,7 +244,7 @@ export async function startSpqrTask(api: BridgeApi, input: Omit<StartInput, 'slo
   try {
     return remember(request, await api.start(request), startedIn, undefined, roomId)
   } catch (error) {
-    if (startedIn === generation) {$spqrTasks.set({ ...$spqrTasks.get(), error: message(error) })}
+    if (startedIn === generation) {$spqrTasks.set({ ...$spqrTasks.get(), error: bridgeErrorText(error) })}
     throw error
   }
 }
@@ -235,7 +257,7 @@ export async function startSpqrForumTask(api: BridgeApi, input: Omit<ForumTaskIn
   try {
     return remember(request, await api.startForumTask(request), startedIn, input.room_id)
   } catch (error) {
-    if (startedIn === generation) {$spqrTasks.set({ ...$spqrTasks.get(), error: message(error) })}
+    if (startedIn === generation) {$spqrTasks.set({ ...$spqrTasks.get(), error: bridgeErrorText(error) })}
     throw error
   }
 }

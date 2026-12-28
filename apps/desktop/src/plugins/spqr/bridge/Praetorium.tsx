@@ -1,14 +1,12 @@
 import './bridge.css'
 
-import { Button, host, Input, Textarea, Tip } from '@hermes/plugin-sdk'
+import { Button, host, Input, raiseSpqrWindow, Textarea, Tip } from '@hermes/plugin-sdk'
 import { useStore } from '@nanostores/react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
-import { raiseSpqrWindow } from '@/components/pane-shell/tree/spqr-floating-state'
-
 import { $everyoneChatDraft } from '../chat/everyone-draft'
 import { ACTION_ROOMS } from '../game/duty'
-import { type Delegation, $workflowDelegations, delegationTree, DELEGATOR_ID, type DelegationNode } from '../workflow/delegation'
+import { $workflowDelegations, type Delegation, type DelegationNode, delegationTree, DELEGATOR_ID } from '../workflow/delegation'
 import { DelegationPanel } from '../workflow/DelegationPanel'
 import {
   addWorkflowPosition,
@@ -24,21 +22,20 @@ import {
 } from '../workflow/layout'
 import { delegateThroughBridge } from '../workflow/runtime'
 import { $workflowLayout, updateWorkflowLayout } from '../workflow/store'
-import { $bridgeBotCreateRequested, BRIDGE_BOTS_EVENT, loadBridgeBots, saveBridgeBots, type BridgeBot } from './bots'
+
 import { saveBotsFreeingTiles } from './bot-store'
+import { $bridgeBotCreateRequested, BRIDGE_BOTS_EVENT, type BridgeBot, loadBridgeBots, saveBridgeBots } from './bots'
 import { BotsDrawer } from './BotsDrawer'
-import { EMPERORS, loadEmperor, personaFor, saveEmperor, type EmperorOption } from './emperors'
+import { type EmperorOption, EMPERORS, loadEmperor, personaFor, saveEmperor } from './emperors'
 import { useBridgeText } from './i18n'
 import { roman } from './roman'
-import { agentLabel, setSpqrSlot, useSpqrRoster } from './roster'
-import { cancelSpqrTask, loadSpqrTask, spqrTaskKey, startSpqrTask, useSpqrTasks } from './tasks'
+import { agentLabel, bridgeErrorText, setSpqrSlot, useSpqrRoster } from './roster'
+import { cancelSpqrTask, loadSpqrTask, OUTSIDE_JOB_LABEL, spqrTaskKey, startedOutsideDesktop, startSpqrTask, useSpqrTasks } from './tasks'
 import { type OccupantChoice, positionTitle, Throne } from './Throne'
 import type { BridgeApi, BridgeTask, StoredJob } from './types'
 
 /** Status and jobs are re-read this often while the window is open (it unmounts when hidden). */
 const REFRESH_MS = 15_000
-
-const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 function age(ms: number): string {
   const s = Math.max(0, Math.round((Date.now() - ms) / 1000))
@@ -95,16 +92,16 @@ export function Praetorium({ api = window.spqrDesktop?.bridge }: { api?: BridgeA
   const [highlightJobs, setHighlightJobs] = useState(false)
   const jobsRef = useRef<HTMLElement>(null)
 
-  const refresh = useCallback(async (forceTasks = false) => {
+  const refresh = useCallback(async () => {
     if (!api) {return}
 
     try {
       const next = await roster.refetch(true)
-      await tasks.refetch(forceTasks)
+      await tasks.refetch(true)
       setError('')
       if (next.status) {setWorkspace(current => current || next.status!.defaultWorkspace || `${next.status!.repo}/workspaces`)}
     } catch (e) {
-      setError(message(e))
+      setError(bridgeErrorText(e))
     }
   }, [api, roster.refetch, tasks.refetch])
 
@@ -250,7 +247,7 @@ export function Praetorium({ api = window.spqrDesktop?.bridge }: { api?: BridgeA
       setBatchTargets(null)
       setActionRoom(null)
     } catch (e) {
-      setError(message(e))
+      setError(bridgeErrorText(e))
       setTask(text)
     } finally {
       setStarting(false)
@@ -311,7 +308,7 @@ export function Praetorium({ api = window.spqrDesktop?.bridge }: { api?: BridgeA
       const view = await loadSpqrTask(api!, job)
       setOpen(current => (current?.job.task_id === job.task_id ? { job, view } : current))
     } catch (e) {
-      setOpen(current => (current?.job.task_id === job.task_id ? { job, error: message(e) } : current))
+      setOpen(current => (current?.job.task_id === job.task_id ? { job, error: bridgeErrorText(e) } : current))
     }
   }
 
@@ -319,7 +316,7 @@ export function Praetorium({ api = window.spqrDesktop?.bridge }: { api?: BridgeA
     try {
       await cancelSpqrTask(api!, job)
     } catch (e) {
-      setError(message(e))
+      setError(bridgeErrorText(e))
     }
   }
 
@@ -334,7 +331,7 @@ export function Praetorium({ api = window.spqrDesktop?.bridge }: { api?: BridgeA
       await roster.refetch(true)
       await tasks.refetch(true)
     } catch (e) {
-      setError(message(e))
+      setError(bridgeErrorText(e))
       await refresh()
     } finally {
       setDaemonBusy(false)
@@ -393,7 +390,7 @@ export function Praetorium({ api = window.spqrDesktop?.bridge }: { api?: BridgeA
           </Button>
         )}
         {confirmOff && (
-          <div className="praetorium-confirm" role="alertdialog" aria-label={t('turnOff')}>
+          <div aria-label={t('turnOff')} className="praetorium-confirm" role="alertdialog">
             <p>{t('stopWarning')}</p>
             <Button onClick={() => void setDaemonEnabled(false)} size="sm" variant="destructive">{t('turnOff')}</Button>
             <Button onClick={() => setConfirmOff(false)} size="sm" variant="ghost">{t('keepRunning')}</Button>
@@ -404,7 +401,7 @@ export function Praetorium({ api = window.spqrDesktop?.bridge }: { api?: BridgeA
       {(error || roster.error) && <p className="bridge-error" role="alert">{error || roster.error}</p>}
       {status && !status.scriptFound && <p className="bridge-error">{t('scriptMissing')} <code>{status.repo}</code></p>}
       {status && !status.slots.length && <p className="bridge-error">{t('noSlots')} <code>{status.configDir}</code></p>}
-      {ready && !agents.length && <p className="bridge-muted">{t('loading')}</p>}
+      {ready && !agents.length && !roster.error && <p className="bridge-muted">{t('loading')}</p>}
 
       <div className="praetorium-body">
         <section aria-label="Chain of command" className="praetorium-chart">
@@ -523,14 +520,15 @@ export function Praetorium({ api = window.spqrDesktop?.bridge }: { api?: BridgeA
 
           <section aria-label={t('jobs')} className="bridge-panel bridge-jobs" data-emperor-focus={highlightJobs || undefined} ref={jobsRef}>
             <h2>{t('jobs')}</h2>
-            {!tasks.jobs.length && <p className="bridge-muted">{t('noJobs')}</p>}
+            {tasks.listError && <p className="bridge-error" role="alert">{tasks.listError}</p>}
+            {!tasks.jobs.length && !tasks.listError && !roster.error && <p className="bridge-muted">{t('noJobs')}</p>}
             <ul>
               {tasks.jobs.map(job => (
                 <li data-emperor-focus={highlightJobs && !job.terminal || undefined} key={`${job.slot}:${job.task_id}`}>
                   <button className="bridge-job" onClick={() => void show(job)} type="button">
                     <span className={`bridge-state s-${job.state}`}>{job.state}</span>
                     <span className="bridge-route">{job.agent_id}</span>
-                    <span className="bridge-task" data-spqr-arabic="">{job.task}</span>
+                    <span className="bridge-task" data-spqr-arabic="">{startedOutsideDesktop(job) ? OUTSIDE_JOB_LABEL : job.task}</span>
                     <span className="bridge-muted">{age(job.created_at)}</span>
                   </button>
                   {!job.terminal && <Button onClick={() => void cancel(job)} size="sm" variant="ghost">{t('cancel')}</Button>}

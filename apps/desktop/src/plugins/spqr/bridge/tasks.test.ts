@@ -3,6 +3,7 @@
 import { afterEach, expect, test, vi } from 'vitest'
 
 import { $forumEntities, resetForumEntities, syncForumAgentRoster } from '../game/entities'
+
 import { $spqrTasks, cancelSpqrTask, loadSpqrTasks, spqrTaskKey, startSpqrTask } from './tasks'
 import type { BridgeApi, StoredJob } from './types'
 
@@ -95,4 +96,72 @@ test('a start that finishes after the slot changed stays out of the new slot\'s 
   expect(started.job).toMatchObject({ slot: 'caesar', task_id: 'old-slot-1' })
   expect($spqrTasks.get().slot).toBe('augustus')
   expect($spqrTasks.get().jobs.some(job => job.task_id === 'old-slot-1')).toBe(false)
+})
+
+test('a task started while the list is being re-read stays in the list', async () => {
+  const api = fakeApi()
+  await loadSpqrTasks(api, 'caesar')
+  let finish!: (jobs: StoredJob[]) => void
+  vi.mocked(api.jobs).mockImplementationOnce(() => new Promise(resolve => {finish = resolve}))
+
+  const reading = loadSpqrTasks(api, 'caesar', true)
+  await startSpqrTask(api, { agent_id: 'puq', task: 'Started meanwhile', workspace: '/r', access: 'read_only' })
+  finish([])
+  await reading
+
+  expect($spqrTasks.get().jobs.map(job => job.task_id)).toEqual(['new-1'])
+})
+
+const outside = (state: string, terminal: boolean): StoredJob => ({ slot: 'caesar', task_id: 'outside', agent_id: 'puq', task: '', workspace: '', access: 'unknown', created_at: 5, state, terminal })
+
+test('a failed listing keeps the known jobs and says so until a listing succeeds', async () => {
+  const api = fakeApi([outside('succeeded', true)])
+  await loadSpqrTasks(api, 'caesar')
+  const local = { ...outside('succeeded', true), task_id: 'local', created_at: 6 }
+  vi.mocked(api.jobs).mockResolvedValue([local])
+  api.unreadJobSlots = vi.fn(async () => ['caesar'])
+  await loadSpqrTasks(api, 'caesar', true)
+
+  expect($spqrTasks.get().jobs.map(job => job.task_id)).toEqual(['local', 'outside'])
+  expect($spqrTasks.get().listError).toBe('SPQR could not read the job list from Rubicon. The jobs shown may be out of date.')
+
+  vi.mocked(api.unreadJobSlots).mockResolvedValue([])
+  const again = loadSpqrTasks(api, 'caesar', true)
+  expect($spqrTasks.get().listError).not.toBe('')
+  await again
+  expect($spqrTasks.get().listError).toBe('')
+  expect($spqrTasks.get().jobs.map(job => job.task_id)).toEqual(['local'])
+})
+
+test('another slot that cannot be listed is no error for this one', async () => {
+  const api = fakeApi([outside('succeeded', true)])
+  api.unreadJobSlots = vi.fn(async () => ['codex'])
+  await loadSpqrTasks(api, 'caesar')
+
+  expect($spqrTasks.get().listError).toBe('')
+})
+
+test('a rejected listing gives its reason without the technical prefix', async () => {
+  const api = fakeApi()
+  vi.mocked(api.jobs).mockRejectedValue(new Error("Error invoking remote method 'spqr:bridge:jobs': Error: SPQR job history is not valid JSON"))
+  await loadSpqrTasks(api, 'caesar')
+
+  expect($spqrTasks.get().listError).toBe('SPQR could not read the job list. The jobs shown may be out of date. (SPQR job history is not valid JSON)')
+})
+
+test('a running job that cannot be checked is an error until a check succeeds, also when another job answers', async () => {
+  vi.useFakeTimers()
+  const api = fakeApi([outside('running', false), { ...outside('running', false), task_id: 'fine' }])
+  vi.mocked(api.get).mockImplementation(async ({ task_id }) => {
+    if (task_id === 'outside') {throw new Error('get_task timed out')}
+
+    return { task_id, agent_id: 'puq', state: 'running', terminal: false }
+  })
+  await loadSpqrTasks(api, 'caesar')
+  await vi.advanceTimersByTimeAsync(4000)
+  expect($spqrTasks.get().listError).toBe('SPQR could not check a running job. The jobs shown may be out of date. (get_task timed out)')
+
+  vi.mocked(api.get).mockImplementation(async ({ task_id }) => ({ task_id, agent_id: 'puq', state: 'running', terminal: false }))
+  await vi.advanceTimersByTimeAsync(4000)
+  expect($spqrTasks.get().listError).toBe('')
 })

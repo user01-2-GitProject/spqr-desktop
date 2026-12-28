@@ -1,4 +1,6 @@
-export const APPEARANCE_SUBPAGES = [
+import { isSpqrDesktop } from '@/lib/spqr-desktop'
+
+const SUBPAGES = [
   { id: 'general', labelKey: 'appearanceGeneral' },
   { id: 'theme', labelKey: 'appearanceTheme' },
   { id: 'typography', labelKey: 'appearanceTypography' },
@@ -7,4 +9,6 @@ export const APPEARANCE_SUBPAGES = [
   { id: 'pet', labelKey: 'appearancePet' }
 ] as const
 
-export type AppearanceSubpageId = (typeof APPEARANCE_SUBPAGES)[number]['id']
+export type AppearanceSubpageId = (typeof SUBPAGES)[number]['id']
+
+export const APPEARANCE_SUBPAGES = SUBPAGES.filter(page => page.id !== 'pet' || !isSpqrDesktop())

@@ -4,10 +4,22 @@ import { useCallback, useEffect } from 'react'
 
 import { rehomeWorkflowOccupants } from '../workflow/layout'
 import { $workflowLayout, updateWorkflowLayout } from '../workflow/store'
+
 import type { BridgeAgent, BridgeApi, BridgeStatus } from './types'
 
 export const SPQR_SLOT_KEY = 'spqr:slot:v1'
 export const SPQR_SLOT_EVENT = 'spqr:slot-change'
+
+const TOKEN_REFUSED = /unauthenticated|authentication required|expired (token|credential)|(token|credential) expired/i
+
+/** What the user can read and act on, from an error of the Rubicon IPC. */
+export function bridgeErrorText(error: unknown): string {
+  const text = error instanceof Error ? error.message : String(error)
+
+  return TOKEN_REFUSED.test(text)
+    ? 'Rubicon does not accept the token of this slot. It may have expired or been replaced, so the slot needs a new token.'
+    : text.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
+}
 
 export interface RosterAgent extends BridgeAgent { slot: string }
 
@@ -73,10 +85,12 @@ export function loadSpqrRoster(api?: BridgeApi, force = false): Promise<SpqrRost
   if (pending) {return pending}
   if (loaded && !force) {return Promise.resolve($spqrRoster.get())}
 
-  $spqrRoster.set({ ...$spqrRoster.get(), loading: true, error: '' })
+  $spqrRoster.set({ ...$spqrRoster.get(), loading: true })
+  let read: Partial<SpqrRoster> = {}
   pending = (async () => {
     const status = await api.status()
     const slot = resolveSpqrSlot(status.slots)
+    read = { slot, status }
     rememberSlot(slot)
 
     if (!status.daemonRunning || !status.scriptFound || !slot) {
@@ -96,8 +110,9 @@ export function loadSpqrRoster(api?: BridgeApi, force = false): Promise<SpqrRost
     }
   })().catch(error => ({
     ...$spqrRoster.get(),
+    ...read,
     agents: [],
-    error: error instanceof Error ? error.message : String(error),
+    error: bridgeErrorText(error),
     loading: false
   })).then(value => {
     loaded = true

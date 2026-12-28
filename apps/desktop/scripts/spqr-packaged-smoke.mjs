@@ -67,7 +67,12 @@ async function launchAndCheck(readyCount) {
   try {
     const page = await app.firstWindow()
     assert.equal(await app.evaluate(({ app }) => app.getName()), 'SPQR')
-    await page.getByRole('heading', { name: 'Home', exact: true }).waitFor({ timeout: 30000 })
+    if (readyCount === 1) {
+      const setup = page.getByRole('button', { name: 'Skip for now' })
+      await setup.waitFor({ timeout: 60000 })
+      await setup.click()
+    }
+    await page.getByRole('heading', { name: 'Atrium', exact: true }).waitFor({ timeout: 30000 })
     await expect(page.locator('[data-slot="spqr_home"]')).toBeVisible()
     const savedSession = page.getByText('Packaged SPQR recovery', { exact: true })
     await expect(savedSession).toBeVisible()
