@@ -379,6 +379,19 @@ describe('AppContextMenu', () => {
     expect(await screen.findByText('Settings')).toBeTruthy()
   })
 
+  it.each([
+    { deepLinkSchemes: ['hermes'], offered: true },
+    { deepLinkSchemes: ['spqr'], offered: false }
+  ])('offers Update Hermes only in Hermes: $deepLinkSchemes', async ({ deepLinkSchemes, offered }) => {
+    installBridge({ deepLinkSchemes })
+    mountMenu()
+
+    fireEvent.contextMenu(attach('<div>chrome</div>'))
+
+    expect(await screen.findByText('Settings')).toBeTruthy()
+    expect(screen.queryByText('Update Hermes') !== null).toBe(offered)
+  })
+
   it('skips plain right-clicks inside a skip-marked surface, but not links in it', async () => {
     installBridge()
     mountMenu()

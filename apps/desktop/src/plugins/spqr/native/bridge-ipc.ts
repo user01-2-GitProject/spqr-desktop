@@ -26,7 +26,8 @@ export function registerBridgeIpc(
   handle('spqr:bridge:start-forum-task', input => service.startForumTask(input))
   handle('spqr:bridge:get', input => service.get(input))
   handle('spqr:bridge:cancel', input => service.cancel(input))
-  handle('spqr:bridge:jobs', () => service.jobs())
+  handle('spqr:bridge:jobs', () => service.listedJobs())
+  handle('spqr:bridge:unread-job-slots', () => service.unreadJobSlots())
   handle('spqr:bridge:forum-write', input => service.writeForumTopic(input))
 
   return service

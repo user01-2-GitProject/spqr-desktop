@@ -1,6 +1,12 @@
 import { useStore } from '@nanostores/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import { buildEmperorTaskPrompt } from '../bridge/emperor-prompt'
+import { loadEmperor } from '../bridge/emperors'
+import { agentLabel, bridgeErrorText, useSpqrRoster } from '../bridge/roster'
+import { cancelSpqrTask, loadSpqrTask, OUTSIDE_JOB_LABEL, spqrTaskKey, startedOutsideDesktop, startSpqrForumTask, useSpqrTasks } from '../bridge/tasks'
+import { $workflowLayout } from '../workflow/store'
+
 import {
   $forumActiveEntityId,
   $forumEntities,
@@ -11,23 +17,12 @@ import {
 } from './entities'
 import { $forumWorld } from './model/forum-store'
 import { $forumCurrentRoom, $forumSelectedDestination, $forumTaskRoom } from './navigation'
-import { loadEmperor } from '../bridge/emperors'
-import { buildEmperorTaskPrompt } from '../bridge/emperor-prompt'
-import { $workflowLayout } from '../workflow/store'
-import { agentLabel, useSpqrRoster } from '../bridge/roster'
-import { cancelSpqrTask, loadSpqrTask, spqrTaskKey, startSpqrForumTask, useSpqrTasks } from '../bridge/tasks'
 import { $forumRoomTeams, forumRoomTeamIncludes, replaceForumRoomTeams } from './room-policy'
 
 type BridgeApi = NonNullable<Window['spqrDesktop']>['bridge']
 type StoredJob = Awaited<ReturnType<BridgeApi['jobs']>>[number]
 
 const EMPTY_ROOM_TEAM: [] = []
-
-function errorMessage(error: unknown): string {
-  const text = error instanceof Error ? error.message : String(error)
-
-  return text.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
-}
 
 /** Explicit bridge dispatch tied to the room currently selected in the game. */
 export function RoomTaskPanel({ api = window.spqrDesktop?.bridge }: { api?: BridgeApi } = {}) {
@@ -67,14 +62,14 @@ export function RoomTaskPanel({ api = window.spqrDesktop?.bridge }: { api?: Brid
   const view = selectedJob ? tasks.details[spqrTaskKey(selectedJob.slot, selectedJob.task_id)] : undefined
   const recentJobs = tasks.jobs.slice(0, 5)
 
-  const refreshStatus = useCallback((forceTasks = false) => {
+  const refreshStatus = useCallback((force = false) => {
     if (!api) {return}
     setError('')
-    void Promise.all([roster.refetch(), tasks.refetch(forceTasks)]).then(([nextRoster]) => {
+    void Promise.all([roster.refetch(force), tasks.refetch(force)]).then(([nextRoster]) => {
       const next = nextRoster.status
       if (!next) {return}
       setWorkspace(current => current || next.defaultWorkspace || `${next.repo}/workspaces`)
-    }).catch(e => setError(errorMessage(e)))
+    }).catch(e => setError(bridgeErrorText(e)))
   }, [api, roster.refetch, tasks.refetch])
 
   useEffect(() => {
@@ -93,11 +88,11 @@ export function RoomTaskPanel({ api = window.spqrDesktop?.bridge }: { api?: Brid
       if (!hasSaved && hasLegacy) {
         void Promise.all(Object.entries(local).flatMap(([id, members]) => members.map(member =>
           api.setForumRoomTeamMember(id, member, true)
-        ))).then(() => api.forumRoomTeams()).then(replaceForumRoomTeams).catch(e => setError(errorMessage(e)))
+        ))).then(() => api.forumRoomTeams()).then(replaceForumRoomTeams).catch(e => setError(bridgeErrorText(e)))
       } else {
         replaceForumRoomTeams(saved)
       }
-    }).catch(e => setError(errorMessage(e)))
+    }).catch(e => setError(bridgeErrorText(e)))
 
     return () => { stopped = true }
   }, [api])
@@ -156,7 +151,7 @@ export function RoomTaskPanel({ api = window.spqrDesktop?.bridge }: { api?: Brid
       selectForumEntity(forumEntityId({ slot, agentId }))
       setTask('')
     } catch (e) {
-      setError(errorMessage(e))
+      setError(bridgeErrorText(e))
     } finally {
       setBusy(false)
     }
@@ -176,7 +171,7 @@ export function RoomTaskPanel({ api = window.spqrDesktop?.bridge }: { api?: Brid
     try {
       await loadSpqrTask(api, selected)
     } catch (e) {
-      setError(errorMessage(e))
+      setError(bridgeErrorText(e))
     }
   }
 
@@ -188,7 +183,7 @@ export function RoomTaskPanel({ api = window.spqrDesktop?.bridge }: { api?: Brid
     try {
       await cancelSpqrTask(api, selectedJob)
     } catch (e) {
-      setError(errorMessage(e))
+      setError(bridgeErrorText(e))
     } finally {
       setCancelling(false)
     }
@@ -230,7 +225,7 @@ export function RoomTaskPanel({ api = window.spqrDesktop?.bridge }: { api?: Brid
                 checked={allowed}
                 onChange={event => {
                   if (!roomId) {return}
-                  void api?.setForumRoomTeamMember(roomId, entity, event.target.checked).then(replaceForumRoomTeams).catch(e => setError(errorMessage(e)))
+                  void api?.setForumRoomTeamMember(roomId, entity, event.target.checked).then(replaceForumRoomTeams).catch(e => setError(bridgeErrorText(e)))
                   if (event.target.checked) {
                     setAgentId(entity.agentId)
                   } else if (slot === entity.slot && agentId === entity.agentId) {
@@ -279,13 +274,13 @@ export function RoomTaskPanel({ api = window.spqrDesktop?.bridge }: { api?: Brid
               <button aria-current={selectedJob?.slot === item.slot && selectedJob.task_id === item.task_id ? 'true' : undefined} onClick={() => void selectJob(item)} type="button">
                 <span className={`spqr-room-task-job-state state-${item.state}`}>{item.state}</span>
                 <span>{item.slot} → {item.agent_id}</span>
-                <span className="spqr-room-task-job-text">{item.task}</span>
+                <span className="spqr-room-task-job-text">{startedOutsideDesktop(item) ? OUTSIDE_JOB_LABEL : item.task}</span>
               </button>
             </li>
           ))}
         </ul>
       </section>
-      {(error || tasks.error || roster.error) && <p className="spqr-room-task-error" role="alert">{error || tasks.error || roster.error}</p>}
+      {(error || tasks.error || tasks.listError || roster.error) && <p className="spqr-room-task-error" role="alert">{error || tasks.error || tasks.listError || roster.error}</p>}
       {view?.error && <p className="spqr-room-task-error" role="alert">{view.error}</p>}
       {view?.result_text && <pre aria-label="Agent result" className="spqr-room-task-result">{view.result_text}</pre>}
       <span className="sr-only">Read-only access. Agent writes are disabled here.</span>

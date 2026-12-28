@@ -439,3 +439,51 @@ describe('free-tier Sign in in every interface mode', () => {
     expect(signInChipVisible()).toBe(true)
   })
 })
+
+describe('the Hermes versions', () => {
+  const desktop = window.hermesDesktop
+
+  afterEach(() => {
+    window.hermesDesktop = desktop
+    vi.resetModules()
+  })
+
+  it.each([
+    { scheme: 'hermes', shown: true },
+    { scheme: 'spqr', shown: false }
+  ])('are shown in $scheme: $shown', async ({ scheme, shown }) => {
+    window.hermesDesktop = { ...desktop, deepLinkSchemes: [scheme] } as Window['hermesDesktop']
+    vi.resetModules()
+    const { useStatusbarItems: useItems } = await import('./use-statusbar-items')
+    const session = await import('@/store/session')
+    const updates = await import('@/store/updates')
+    const router = await import('react-router')
+    session.$connection.set({ mode: 'remote' } as never)
+    updates.$desktopVersion.set({ appVersion: '0.22.2' } as never)
+
+    const { result } = renderHook(
+      () =>
+        useItems({
+          agentsOpen: false,
+          changeSessionCwd: async () => {},
+          chatOpen: true,
+          commandCenterOpen: false,
+          extraLeftItems: [],
+          extraRightItems: [],
+          freshDraftReady: false,
+          gatewayState: 'ready',
+          inferenceStatus: null,
+          openAgents: () => {},
+          openCommandCenterSection: () => {},
+          requestGateway: async () => undefined as never,
+          statusSnapshot: null,
+          toggleCommandCenter: () => {}
+        }),
+      { wrapper: ({ children }: { children: ReactNode }) => <router.MemoryRouter>{children}</router.MemoryRouter> }
+    )
+
+    expect(result.current.statusbarItems.map(item => item.id).filter(id => id.startsWith('version-'))).toEqual(
+      shown ? ['version-client', 'version-backend'] : []
+    )
+  })
+})

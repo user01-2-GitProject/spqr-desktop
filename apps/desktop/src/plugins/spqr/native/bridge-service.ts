@@ -2,8 +2,8 @@
  * Desktop side of the SPQR bridge. Each slot (caesar, claude-code, codex, …) is reached the
  * documented way: run `scripts/spqr-v2 SLOT`, which forwards to the shared `spqr-bridge` daemon.
  * The desktop never reads token contents; the launcher does. Slots are discovered from the
- * `*.token` files in the SPQR config dir. Jobs the page starts are remembered locally because
- * the bridge has no "list my jobs" tool.
+ * `*.token` files in the SPQR config dir. Local job details are remembered in jobs.json;
+ * the bridge ledger supplies jobs started elsewhere when list_tasks is available.
  */
 import { execFile } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
@@ -108,6 +108,8 @@ function text(value: unknown, field: string, max: number, required = true): stri
 
 export class BridgeService {
   private clients = new Map<string, Pick<McpStdioClient, 'callTool' | 'close'>>()
+  private readonly answering = new Set<string>()
+  private readonly unread = new Set<string>()
   private readonly jobsFile: string
   private readonly forumTeamsFile: string
   private readonly runSystemctl: SystemctlRunner
@@ -233,7 +235,14 @@ export class BridgeService {
   }
 
   async agents(slot: unknown) {
-    return this.call(this.slot(slot), 'list_agents', {})
+    const name = this.slot(slot)
+
+    try {
+      return await this.call(name, 'list_agents', {})
+    } catch (error) {
+      this.unread.add(name)
+      throw error
+    }
   }
 
   async start(raw: unknown) {
@@ -370,6 +379,58 @@ export class BridgeService {
     return view
   }
 
+  async listedJobs(): Promise<StoredJob[]> {
+    const local = this.jobs()
+    if (!existsSync(this.socket)) {return local}
+    const jobs = new Map(local.map(job => [`${job.slot}\0${job.task_id}`, job]))
+    const listings = await Promise.all([...this.answering].map(async slot => ({ slot, tasks: await this.listTasks(slot) })))
+
+    for (const { slot, tasks } of listings) {
+      for (const row of tasks) {
+        if (!row || typeof row.task_id !== 'string' || typeof row.agent_id !== 'string'
+          || typeof row.state !== 'string' || typeof row.created_at !== 'number') {continue}
+        const key = `${slot}\0${row.task_id}`
+        const previous = jobs.get(key)
+        jobs.set(key, {
+          slot, task_id: row.task_id, agent_id: row.agent_id,
+          task: previous?.task ?? '', workspace: previous?.workspace ?? '',
+          access: previous?.access ?? 'unknown', created_at: previous?.created_at ?? row.created_at * 1000,
+          state: row.state, terminal: row.finished_at != null,
+          ...(previous?.forum_room_id ? { forum_room_id: previous.forum_room_id } : {})
+        })
+      }
+    }
+    return [...jobs.values()].sort((a, b) => b.created_at - a.created_at)
+  }
+
+  private async listTasks(slot: string) {
+    try {
+      const { tasks } = (await this.call(slot, 'list_tasks', { limit: 100 })) as { tasks?: unknown }
+
+      if (!Array.isArray(tasks)) {throw new Error('invalid list_tasks response')}
+      this.unread.delete(slot)
+
+      return tasks
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error)
+
+      if (/Unknown tool: list_tasks|unknown_tool/.test(reason)) {
+        this.unread.delete(slot)
+      } else {
+        this.answering.delete(slot)
+        this.unread.add(slot)
+        console.warn(`[spqr] Rubicon jobs for slot ${slot} could not be read: ${reason}`)
+      }
+
+      return []
+    }
+  }
+
+  /** Slots that refused their last job listing or connection, so `listedJobs()` lacks what only the Bridge knows. */
+  unreadJobSlots(): string[] {
+    return [...this.unread]
+  }
+
   jobs(): StoredJob[] {
     let raw: string
 
@@ -398,6 +459,8 @@ export class BridgeService {
   close() {
     for (const client of this.clients.values()) {client.close()}
     this.clients.clear()
+    this.answering.clear()
+    this.unread.clear()
   }
 
   /** SPQR setup chose a Bridge folder: drop connections made through the old one. */
@@ -430,7 +493,10 @@ export class BridgeService {
       this.clients.set(slot, client)
     }
 
-    return client.callTool(tool, args, timeoutMs)
+    const result = await client.callTool(tool, args, timeoutMs)
+    if (this.clients.get(slot) === client) {this.answering.add(slot)}
+
+    return result
   }
 
   private remember(job: StoredJob) {

@@ -19,6 +19,7 @@ import type {
 } from '@/global'
 import { checkHermesUpdate, getActionStatus, updateHermes } from '@/hermes'
 import { translateNow } from '@/i18n'
+import { isSpqrDesktop } from '@/lib/spqr-desktop'
 import { persistString, storedString } from '@/lib/storage'
 import { $connectionsRegistry, refreshConnectionsRegistry } from '@/store/connections'
 import { reconnectGateway } from '@/store/gateway-reconnect'
@@ -65,12 +66,23 @@ export const $backendUpdateStatus = atom<DesktopUpdateStatus | null>(null)
 export const $backendUpdateApply = atom<UpdateApplyState>(IDLE)
 export const $backendUpdateChecking = atom<boolean>(false)
 
+/** SPQR has no Hermes install of its own; these flows would act on someone else's. */
+const UNAVAILABLE_IN_SPQR: DesktopUpdateApplyResult = {
+  ok: false,
+  error: 'unavailable',
+  message: 'Hermes updates are not available in SPQR Desktop.'
+}
+
 export type UpdateTarget = 'client' | 'backend'
 export const $updateOverlayTarget = atom<UpdateTarget>('client')
 
 export const setUpdateOverlayOpen = (open: boolean) => $updateOverlayOpen.set(open)
 
 export const openUpdateOverlayFor = (target: UpdateTarget): void => {
+  if (isSpqrDesktop()) {
+    return
+  }
+
   $updateOverlayTarget.set(target)
   $updateOverlayOpen.set(true)
   void (target === 'backend' ? checkBackendUpdates({ force: true }) : checkUpdates({ force: true }))
@@ -181,6 +193,10 @@ function isInstallMethodToastSnoozed(): boolean {
  * doesn't nag on every thread switch.
  */
 export function reportBackendContract(contract: number | undefined, protocol?: string): void {
+  if (isSpqrDesktop()) {
+    return
+  }
+
   // A canonical gateway speaks exactly the protocol this build targets. An
   // unknown explicit protocol must not fall back to a legacy version claim, so
   // it reads as an out-of-date backend.
@@ -412,6 +428,10 @@ export function openUpdatesWindow(target: UpdateTarget = activeUpdateTarget()): 
  * machine's status and must not fan out to the others.
  */
 export function startActiveUpdate(target?: UpdateTarget): void {
+  if (isSpqrDesktop()) {
+    return
+  }
+
   if (!target && hasMultipleUpdateTargets()) {
     $updateOverlayOpen.set(true)
     void applyEverythingUpdate()
@@ -547,7 +567,7 @@ let backendCheckPendingKey: string | undefined
 export async function checkBackendUpdates({
   force = false
 }: UpdateCheckOptions = {}): Promise<DesktopUpdateStatus | null> {
-  if (!isRemoteMode()) {
+  if (isSpqrDesktop() || !isRemoteMode()) {
     return $backendUpdateStatus.get()
   }
 
@@ -605,7 +625,7 @@ export async function checkBackendUpdates({
 export async function checkUpdates({ force = false }: UpdateCheckOptions = {}): Promise<DesktopUpdateStatus | null> {
   const bridge = window.hermesDesktop?.updates
 
-  if (!bridge || $updateChecking.get()) {
+  if (isSpqrDesktop() || !bridge || $updateChecking.get()) {
     return $updateStatus.get()
   }
 
@@ -689,7 +709,7 @@ export function sourceUpdateChannel(status: DesktopUpdateStatus | null): SourceU
 export async function setUpdateChannel(channel: SourceUpdateChannel): Promise<DesktopUpdateStatus> {
   const setChannel = window.hermesDesktop?.updates?.setChannel
 
-  if (!setChannel) {
+  if (isSpqrDesktop() || !setChannel) {
     throw new Error('This installation cannot change its update channel.')
   }
 
@@ -707,6 +727,10 @@ export async function setUpdateChannel(channel: SourceUpdateChannel): Promise<De
 }
 
 export async function applyUpdates(opts: DesktopUpdateApplyOptions = {}): Promise<DesktopUpdateApplyResult> {
+  if (isSpqrDesktop()) {
+    return UNAVAILABLE_IN_SPQR
+  }
+
   if ($updateStatus.get()?.retirement) {
     openUpdateOverlayFor('client')
 
@@ -1109,6 +1133,10 @@ async function runBackendUpdate(): Promise<DesktopUpdateApplyResult> {
 }
 
 export function applyBackendUpdate(): Promise<DesktopUpdateApplyResult> {
+  if (isSpqrDesktop()) {
+    return Promise.resolve(UNAVAILABLE_IN_SPQR)
+  }
+
   if (backendUpdateInFlight) {
     return backendUpdateInFlight
   }
@@ -1184,6 +1212,10 @@ export function hasMultipleUpdateTargets(): boolean {
 let updateEverythingInFlight: Promise<void> | null = null
 
 export function applyEverythingUpdate(): Promise<void> {
+  if (isSpqrDesktop()) {
+    return Promise.resolve()
+  }
+
   if (updateEverythingInFlight) {
     return updateEverythingInFlight
   }

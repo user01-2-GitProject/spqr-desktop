@@ -91,5 +91,7 @@ export interface BridgeApi {
   get(input: { slot: string; task_id: string; wait_seconds?: number }): Promise<BridgeTask>
   cancel(input: { slot: string; task_id: string }): Promise<BridgeTask>
   jobs(): Promise<StoredJob[]>
+  /** Slots whose jobs could not be read in the last `jobs()` call. */
+  unreadJobSlots?(): Promise<string[]>
   writeForumTopic(input: { slug: string; markdown: string }): Promise<{ path: string }>
 }

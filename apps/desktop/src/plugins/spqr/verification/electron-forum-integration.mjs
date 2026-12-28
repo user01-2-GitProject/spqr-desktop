@@ -132,54 +132,58 @@ try {
   page.on('pageerror', error => faults.push(error.stack || error.message))
   await app.evaluate(({ BrowserWindow }) => { const window = BrowserWindow.getAllWindows()[0]; window.show(); window.focus() })
 
-  await page.getByRole('heading', { name: 'Home', exact: true }).waitFor({ timeout: 30000 })
+  const setup = page.getByRole('button', { name: 'Skip for now' })
+  await setup.waitFor({ timeout: 60000 })
+  await setup.click()
+  await page.getByRole('heading', { name: 'Atrium', exact: true }).waitFor({ timeout: 30000 })
   if (spqrProduct) {
     const desktopLog = path.join(spqrHome, 'logs', 'desktop.log')
     await expect.poll(() => fs.existsSync(desktopLog) ? fs.readFileSync(desktopLog, 'utf8') : '', { timeout: 15000 })
       .toContain('SPQR engine is ready')
     assert.match(fs.readFileSync(desktopLog, 'utf8'), /app-owned engine listening on loopback/)
   }
-  await page.getByRole('tab', { name: 'SPQR', exact: true }).click()
-  const gameMenu = page.getByRole('navigation', { name: 'Game menu' })
+  const colosseum = page.locator('[data-floating-pane="spqr:forum"]')
+  await expect(colosseum).toBeVisible()
+  const gameMenu = page.getByRole('navigation', { name: 'Colosseum menu' })
   await expect(gameMenu).toBeVisible()
-  await expect(page.getByRole('application', { name: 'Playable navigation preview of the Forum level' })).toBeVisible()
+  await expect(colosseum.getByRole('application', { name: 'Playable navigation preview of the Colosseum level' })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Room task dock' })).toBeVisible()
   if (spqrProduct) {
     await page.screenshot({ path: path.join(visualOutput, 'spqr-outermost-library-feynman.png') })
   }
 
-  const status = page.locator('.spqr-game-level-status').first()
+  const status = colosseum.locator('.spqr-game-level-status')
   if (!liveBridge) {
-    await page.getByRole('button', { name: 'Basilica', exact: true }).click()
-    await expect(status).toContainText('LOCAL PREVIEW · Basilica', { timeout: 15000 })
-    await expect(page.getByRole('button', { name: 'Occupied Basilica' })).toBeDisabled()
+    await page.getByRole('button', { name: 'Pulvinar', exact: true }).click()
+    await expect(status).toContainText('LOCAL PREVIEW · Pulvinar', { timeout: 15000 })
+    await expect(page.getByRole('button', { name: 'Occupied Pulvinar' })).toBeDisabled()
 
-    await page.getByRole('button', { name: "Emperor's Court", exact: true }).click()
-    await expect(status).toContainText("LOCAL PREVIEW · Emperor's Court", { timeout: 15000 })
-    await page.getByRole('button', { name: 'Seal Basilica' }).click()
-    await expect(page.getByRole('button', { name: 'Unseal Basilica' })).toHaveAttribute('aria-pressed', 'true')
-    await page.getByRole('button', { name: 'Basilica', exact: true }).click()
+    await page.getByRole('button', { name: 'Harena', exact: true }).click()
+    await expect(status).toContainText('LOCAL PREVIEW · Harena', { timeout: 15000 })
+    await page.getByRole('button', { name: 'Seal Pulvinar' }).click()
+    await expect(page.getByRole('button', { name: 'Unseal Pulvinar' })).toHaveAttribute('aria-pressed', 'true')
+    await page.getByRole('button', { name: 'Pulvinar', exact: true }).click()
     await expect(status).toContainText(/No open route to that location/)
-    await page.getByRole('button', { name: 'Unseal Basilica' }).click()
+    await page.getByRole('button', { name: 'Unseal Pulvinar' }).click()
 
     // The game stage intentionally layers over this native summary in the
     // fixed viewport. Trigger the summary's native click without pointer
     // hit-testing through the canvas layer.
-    await page.getByText('Edit Forum layout', { exact: true }).evaluate(element => element.click())
-    await page.getByRole('button', { name: 'Add prop' }).evaluate(element => element.click())
-    await expect(page.getByText(/Added a prop\.|There is no free room tile/)).toBeVisible()
+    await colosseum.getByText('Edit Colosseum layout', { exact: true }).evaluate(element => element.click())
+    await colosseum.getByRole('button', { name: 'Add prop' }).evaluate(element => element.click())
+    await expect(colosseum.getByText(/Added a prop\.|There is no free room tile/)).toBeVisible()
     await expect.poll(() => page.evaluate(() => {
-      const saved = JSON.parse(localStorage.getItem('spqr.station.forum') ?? 'null')
+      const saved = JSON.parse(localStorage.getItem('spqr.station.forum.v3') ?? 'null')
 
       return saved?.present?.props?.some(prop => prop.id === 'forum-prop-1') ?? false
     })).toBe(true)
-    await page.getByRole('button', { name: 'Increase prop width' }).evaluate(element => element.click())
-    await page.getByRole('button', { name: 'Undo' }).evaluate(element => element.click())
-    await page.getByRole('button', { name: 'Redo' }).evaluate(element => element.click())
+    await colosseum.getByRole('button', { name: 'Increase prop width' }).evaluate(element => element.click())
+    await colosseum.getByRole('button', { name: 'Undo' }).evaluate(element => element.click())
+    await colosseum.getByRole('button', { name: 'Redo' }).evaluate(element => element.click())
 
-    await page.getByRole('button', { name: 'Add room', exact: true }).evaluate(element => element.click())
+    await colosseum.getByRole('button', { name: 'Add room', exact: true }).evaluate(element => element.click())
     const addedRoom = await page.evaluate(() => {
-      const saved = JSON.parse(localStorage.getItem('spqr.station.forum') ?? 'null')
+      const saved = JSON.parse(localStorage.getItem('spqr.station.forum.v3') ?? 'null')
       const station = saved?.present
       const id = station?.order?.at(-1)
 
@@ -189,14 +193,14 @@ try {
     await expect(gameMenu.getByRole('button', { name: addedRoom.name, exact: true })).toBeVisible()
     await gameMenu.getByRole('button', { name: addedRoom.name, exact: true }).click()
     await expect(status).toContainText(`LOCAL PREVIEW · ${addedRoom.name}`, { timeout: 15000 })
-    await page.getByRole('button', { name: "Emperor's Court", exact: true }).click()
-    await expect(status).toContainText("LOCAL PREVIEW · Emperor's Court", { timeout: 15000 })
+    await page.getByRole('button', { name: 'Harena', exact: true }).click()
+    await expect(status).toContainText('LOCAL PREVIEW · Harena', { timeout: 15000 })
     await page.getByRole('button', { name: `Seal ${addedRoom.name}`, exact: true }).click()
     await expect(page.getByRole('button', { name: `Unseal ${addedRoom.name}`, exact: true })).toHaveAttribute('aria-pressed', 'true')
     await page.getByRole('button', { name: `Unseal ${addedRoom.name}`, exact: true }).click()
 
     const persistedBeforeReload = await page.evaluate(() => ({
-      station: localStorage.getItem('spqr.station.forum'),
+      station: localStorage.getItem('spqr.station.forum.v3'),
       game: localStorage.getItem('spqr.game.forum-v2'),
       seals: localStorage.getItem('spqr.game.forum-seals-v1')
     }))
@@ -205,10 +209,10 @@ try {
     assert.ok(persistedBeforeReload.seals)
 
     await page.reload()
-    await page.getByRole('heading', { name: 'Home', exact: true }).waitFor({ timeout: 30000 })
-    await expect(status).toContainText("LOCAL PREVIEW · Emperor's Court")
+    await page.getByRole('heading', { name: 'Atrium', exact: true }).waitFor({ timeout: 30000 })
+    await expect(status).toContainText('LOCAL PREVIEW · Harena')
     await expect.poll(() => page.evaluate(() => {
-      const saved = JSON.parse(localStorage.getItem('spqr.station.forum') ?? 'null')
+      const saved = JSON.parse(localStorage.getItem('spqr.station.forum.v3') ?? 'null')
 
       return saved?.present?.props?.find(prop => prop.id === 'forum-prop-1')?.width ?? null
     })).toBe(2)
@@ -304,15 +308,16 @@ process.stdin.on('data', chunk => {
   if (liveBridge) {
     await runLiveTask()
   } else {
-    await page.getByRole('button', { name: 'Basilica', exact: true }).click()
-    await expect(taskDock.locator('header')).toContainText('Basilica')
-    await taskDock.getByRole('textbox', { name: 'Task for this room' }).fill('Inspect the Basilica route safely.')
+    await page.getByRole('button', { name: 'Pulvinar', exact: true }).click()
+    await expect(taskDock.locator('header')).toContainText('Pulvinar')
+    await taskDock.getByRole('textbox', { name: 'Task for this room' }).fill('Inspect the Pulvinar route safely.')
     await taskDock.getByRole('textbox', { name: 'Workspace directory' }).fill(taskWorkspace)
     await expect(taskDock.getByRole('button', { name: 'Send read-only task' })).toBeDisabled()
-    await taskDock.getByRole('checkbox', { name: 'Add to Basilica team: fixture · codex', exact: true }).check()
-    await taskDock.getByRole('option', { name: 'fixture · codex', exact: true }).waitFor({ state: 'attached' })
+    await taskDock.getByRole('checkbox', { name: 'Add to Pulvinar team: fixture · codex', exact: true }).check()
+    await expect(taskDock.getByText('SPQR slot · fixture', { exact: true })).toBeVisible()
+    await taskDock.getByRole('option', { name: 'codex · Isolated fixture agent', exact: true }).waitFor({ state: 'attached' })
     await expect(taskDock.getByRole('button', { name: 'Send read-only task' })).toBeEnabled()
-    await expect(status).toContainText('codex · Basilica', { timeout: 15000 })
+    await expect(status).toContainText('codex · Pulvinar', { timeout: 15000 })
     await taskDock.getByRole('button', { name: 'Send read-only task' }).click()
     await expect(taskDock.locator('[aria-label="Agent result"]')).toContainText('Fixture room task completed.', { timeout: 15000 })
 
@@ -322,15 +327,19 @@ process.stdin.on('data', chunk => {
     assert.ok(startedTask)
     assert.equal(startedTask.args.agent_id, 'codex')
     assert.equal(startedTask.args.access, 'read_only')
-    assert.equal(startedTask.args.task, 'Inspect the Basilica route safely.')
-    assert.match(startedTask.args.context, /location: Basilica/)
+    assert.equal(startedTask.args.task, 'Inspect the Pulvinar route safely.')
+    assert.match(startedTask.args.context, /location: Pulvinar/)
     assert.equal(startedTask.args.workspace, taskWorkspace)
     await page.reload()
-    await page.getByRole('heading', { name: 'Home', exact: true }).waitFor({ timeout: 30000 })
-    await page.getByRole('tab', { name: 'SPQR', exact: true }).click()
-    await expect(taskDock.getByRole('button', { name: /Inspect the Basilica route safely/ })).toBeVisible()
-    await taskDock.getByRole('button', { name: /Inspect the Basilica route safely/ }).click()
+    await page.getByRole('heading', { name: 'Atrium', exact: true }).waitFor({ timeout: 30000 })
+    await expect(colosseum).toBeVisible()
+    await expect(taskDock.getByRole('button', { name: /Inspect the Pulvinar route safely/ })).toBeVisible()
+    await taskDock.getByRole('button', { name: /Inspect the Pulvinar route safely/ }).click()
     await expect(taskDock.locator('[aria-label="Agent result"]')).toContainText('Fixture room task completed.')
+    await expect(status).toContainText('codex · Ambulacrum', { timeout: 15000 })
+    await page.getByRole('button', { name: 'Pulvinar', exact: true }).click()
+    await expect(status).toContainText('codex · Pulvinar', { timeout: 15000 })
+    await expect(taskDock.getByRole('checkbox', { name: 'Remove from Pulvinar team: fixture · codex', exact: true })).toBeChecked()
     await taskDock.getByRole('textbox', { name: 'Task for this room' }).fill('Cancel the stalled task safely.')
     await taskDock.getByRole('button', { name: 'Send read-only task' }).click()
     await expect(taskDock.getByRole('button', { name: 'Cancel task' })).toBeVisible()
