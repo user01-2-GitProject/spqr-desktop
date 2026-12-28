@@ -5,12 +5,17 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { atom } from 'nanostores'
 import { describe, expect, it, vi } from 'vitest'
 
+const setSpqrWindowHidden = vi.hoisted(() => vi.fn())
 const hostMocks = vi.hoisted(() => ({ paneVisibility: vi.fn(() => atom(false)), revealPane: vi.fn(), undismissPane: vi.fn() }))
 
 vi.mock('@hermes/plugin-sdk', async importOriginal => {
   const original = await importOriginal<typeof PluginSdk>()
 
-  return { ...original, host: { ...original.host, ...hostMocks } }
+  return {
+    ...original,
+    host: { ...original.host, ...hostMocks },
+    setSpqrWindowHidden: setSpqrWindowHidden.mockImplementation(original.setSpqrWindowHidden)
+  }
 })
 
 import plugin from './plugin'
@@ -97,9 +102,7 @@ describe('SPQR functional navigation', () => {
     expect(hostMocks.revealPane).toHaveBeenCalledWith('files')
   })
 
-  it('hides a shown window with one click on its door', async () => {
-    const tree = await import('@/components/pane-shell/tree/store')
-    const hide = vi.spyOn(tree, 'setSpqrWindowHidden')
+  it('hides a shown window with one click on its door', () => {
     hostMocks.revealPane.mockClear()
     hostMocks.paneVisibility.mockReturnValueOnce(atom(true))
     const contribution = registerPlugin().find(item => item.id === 'feynman-button')
@@ -108,9 +111,8 @@ describe('SPQR functional navigation', () => {
     const door = screen.getByRole('button', { name: 'Varro' })
     expect(door.getAttribute('aria-pressed')).toBe('true')
     fireEvent.click(door)
-    expect(hide).toHaveBeenCalledWith('spqr:feynman', true)
+    expect(setSpqrWindowHidden).toHaveBeenCalledWith('spqr:feynman', true)
     expect(hostMocks.revealPane).not.toHaveBeenCalledWith('spqr:feynman')
-    hide.mockRestore()
   })
 
   it('registers the Praetorium as its own window, with a titlebar door, in the SPQR product only', async () => {
@@ -146,6 +148,26 @@ describe('SPQR functional navigation', () => {
       expect(ids).toContain('settings-plugin-library')
       expect(ids).not.toContain('settings-gateway')
       expect(ids).not.toContain('settings-billing')
+    } finally {
+      window.spqrDesktop = spqrDesktop
+    }
+  })
+
+  it('opens a settings window when Settings or the command palette asks for one', () => {
+    const spqrDesktop = window.spqrDesktop
+    window.spqrDesktop = { identity: 'spqr' } as Window['spqrDesktop']
+    hostMocks.revealPane.mockClear()
+
+    try {
+      registerPlugin()
+      window.dispatchEvent(new CustomEvent('spqr:settings-window-show', { detail: 'spqr:settings-keybinds' }))
+      expect(hostMocks.revealPane).toHaveBeenCalledWith('spqr:settings-keybinds')
+
+      hostMocks.revealPane.mockClear()
+      window.dispatchEvent(new CustomEvent('spqr:settings-window-hidden', { detail: 'spqr:settings-keybinds' }))
+      expect(JSON.parse(localStorage.getItem('spqr:settings-windows-visible:v1') ?? '[]')).not.toContain('spqr:settings-keybinds')
+      window.dispatchEvent(new CustomEvent('spqr:settings-window-show', { detail: 'spqr:settings-billing' }))
+      expect(hostMocks.revealPane).not.toHaveBeenCalled()
     } finally {
       window.spqrDesktop = spqrDesktop
     }
