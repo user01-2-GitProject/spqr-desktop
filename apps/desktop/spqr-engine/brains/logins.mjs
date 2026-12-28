@@ -8,6 +8,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
+import { usesSwitcher } from './process.mjs'
+
 const SOON_MS = 5 * 60 * 1000
 const RENEW_MS = 60_000
 const renewals = new Map()
@@ -20,9 +22,10 @@ const readJson = file => {
   }
 }
 
-// The settings folder of the account picked in Omarchy's account switcher, when there is one.
+// The settings folder of the account the user would get in a terminal, or '' for the usual one.
 function accountHome(provider, variable) {
   if (process.env[variable]) return process.env[variable]
+  if (!usesSwitcher(provider)) return ''
 
   try {
     return execFileSync('omarchy-agent-account-home', [provider], { encoding: 'utf8', timeout: 5000 }).trim()

@@ -101,13 +101,14 @@ export function projectRefusal(cwd, engineHome) {
   return login ? `Pick another project folder: ${folder} overlaps ${login}, where logins and settings are kept` : null
 }
 
-/** The first program called `name` on PATH, skipping Omarchy's account switcher scripts. */
-export function findProgram(name) {
-  return (process.env.PATH || '')
+const isSwitcher = file => file.includes('/omarchy/agent-accounts/')
+
+const programs = name =>
+  (process.env.PATH || '')
     .split(':')
-    .filter(dir => dir && !dir.includes('/omarchy/agent-accounts/'))
+    .filter(Boolean)
     .map(dir => path.join(dir, name))
-    .find(file => {
+    .filter(file => {
       try {
         fs.accessSync(file, fs.constants.X_OK)
 
@@ -116,7 +117,12 @@ export function findProgram(name) {
         return false
       }
     })
-}
+
+/** The first program called `name` on PATH, skipping Omarchy's account switcher scripts. */
+export const findProgram = name => programs(name).find(file => !isSwitcher(file))
+
+/** Whether typing `name` in a terminal would go through Omarchy's account switcher. */
+export const usesSwitcher = name => isSwitcher(programs(name)[0] || '')
 
 function required(name) {
   const file = findProgram(name)

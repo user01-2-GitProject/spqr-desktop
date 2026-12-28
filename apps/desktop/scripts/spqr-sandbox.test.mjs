@@ -1,0 +1,570 @@
+import assert from 'node:assert/strict'
+import { execFileSync, spawn } from 'node:child_process'
+import fs from 'node:fs'
+import net from 'node:net'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { afterAll, afterEach, beforeAll, beforeEach, test } from 'vitest'
+
+import { makeBrain, SPECS } from '../spqr-engine/brains/cli.mjs'
+import { loginFor } from '../spqr-engine/brains/logins.mjs'
+import { clearPlaceholders, findProgram, launch, projectRefusal } from '../spqr-engine/brains/process.mjs'
+
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const TOOLS = ['bwrap', 'pasta', 'ip', 'setpriv', 'xdg-dbus-proxy', 'dbus-daemon', 'busctl', 'ipcmk']
+const ENABLED = ['opencode', 'claude', 'codex', 'agy']
+const missing = TOOLS.filter(name => !findProgram(name))
+const savedEnv = { ...process.env }
+const inAnHour = () => Date.now() + 3_600_000
+const jwt = ms => `h.${Buffer.from(JSON.stringify({ exp: Math.floor(ms / 1000) })).toString('base64url')}.OWN-codex`
+
+let root
+let home
+let engine
+let project
+let servers
+let children
+
+const write = (file, text, mode = 0o600) => {
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, text, { mode })
+
+  return file
+}
+
+const claudeLogin = (expiresAt = inAnHour()) =>
+  JSON.stringify({
+    claudeAiOauth: { accessToken: 'OWN-claude', refreshToken: 'SECRET-claude-refresh', expiresAt, scopes: ['user:inference'] },
+    mcpOAuth: { other: { accessToken: 'SECRET-claude-mcp' } }
+  })
+const codexLogin = (expires = inAnHour()) =>
+  JSON.stringify({
+    auth_mode: 'chatgpt',
+    OPENAI_API_KEY: null,
+    tokens: { id_token: 'x', access_token: jwt(expires), refresh_token: 'SECRET-codex-refresh', account_id: 'a' },
+    last_refresh: '2026-01-01T00:00:00Z'
+  })
+
+const SECRET_FILES = [
+  '.ssh/id_ed25519',
+  '.aws/credentials',
+  '.gnupg/key',
+  '.netrc',
+  '.config/gh/hosts.yml',
+  '.config/spqr/codex.token',
+  '.config/spqr/claude-code.token',
+  '.config/spqr/opencode.token',
+  '.config/spqr/registry.toml',
+  '.config/opencode/service.json',
+  '.config/opencode/opencode.json',
+  '.local/state/opencode/service.json',
+  '.local/share/opencode/auth.json',
+  '.local/share/crush/crush.json',
+  '.claude.json',
+  '.claude/settings.json',
+  '.claude/projects/other/chat.jsonl',
+  '.codex/config.toml',
+  '.codex/sessions/other.jsonl',
+  '.gemini/oauth_creds.json',
+  '.gemini/settings.json',
+  '.gemini/antigravity-cli/conversations/other.db',
+  '.hermes/.env',
+  '.omp/agent/agent.db',
+  'notes.txt',
+  'work/other/secret.txt',
+  '.spqr/engine/sessions.json',
+  '.spqr/engine/agents/other_chat/claude/chat.jsonl',
+  '.spqr/engine/attachments/other_chat/file.txt'
+]
+
+// Stands in for an agent: looks at everything it can reach and answers with what it found.
+const PROBE = `#!/usr/bin/python3
+import ctypes, glob, json, os, resource, socket, stat, subprocess, sys
+spec = json.loads(SPEC)
+def attempt(action):
+    try:
+        action()
+        return True
+    except (OSError, subprocess.SubprocessError):
+        return False
+files, secrets, sockets, own = [], [], [], []
+def look(name, data):
+    if b"SEC" b"RET" in data: secrets.append(name)
+    if b"OWN" b"-" in data: own.append(name)
+for folder, names, leaves in os.walk("/"):
+    if folder == "/": names[:] = [n for n in names if n not in ("usr", "proc", "sys")]
+    for leaf in leaves:
+        name = os.path.join(folder, leaf)
+        try:
+            mode = os.lstat(name).st_mode
+            if stat.S_ISSOCK(mode): sockets.append(name)
+            if not stat.S_ISREG(mode): continue
+            files.append(name)
+            look(name, open(name, "rb").read())
+        except OSError: pass
+for name in glob.glob("/proc/[0-9]*/environ") + glob.glob("/proc/[0-9]*/cmdline"):
+    if "/%d/cmdline" % os.getpid() in name: continue
+    try: look(name, open(name, "rb").read())
+    except OSError: pass
+def tcp(target):
+    host, port = target
+    socket.create_connection((host, port), 3).close()
+def unix(name):
+    s = socket.socket(socket.AF_UNIX); s.settimeout(3); s.connect(name)
+def put(name):
+    os.makedirs(os.path.dirname(name), exist_ok=True)
+    open(name, "a").write("planted")
+def swap(name):
+    os.rename(name, name + ".moved")
+libc = ctypes.CDLL(None, use_errno=True)
+def bus(item):
+    call = ["busctl", "--address=" + os.environ.get("DBUS_SESSION_BUS_ADDRESS", "none"), "--timeout=3", "call", "org.freedesktop.secrets"]
+    return subprocess.run(call + item, capture_output=True, text=True, timeout=10).stdout.strip()
+ITEM = "org.freedesktop.Secret.Item"
+report = {
+    "files": files, "secrets": secrets, "own": own, "sockets": sockets, "env": sorted(os.environ),
+    "written": [n for n in spec["write"] if attempt(lambda: put(n))],
+    "moved": [n for n in spec["move"] if attempt(lambda: swap(n))],
+    "tcp": [t for t in spec["tcp"] if attempt(lambda: tcp(t))],
+    "unix": [n for n in spec["unix"] if attempt(lambda: unix(n.replace("@", chr(0), 1)))],
+    "shm": len(open("/proc/sysvipc/shm").readlines()) - 1,
+    "pids": len(glob.glob("/proc/[0-9]*")),
+    "host": socket.gethostname() if os.readlink("/proc/self/ns/uts") == spec["uts"] else None,
+    "caps": [l.split()[1] for l in open("/proc/self/status") if l.startswith(("CapEff", "CapPrm", "CapBnd"))],
+    "core": resource.getrlimit(resource.RLIMIT_CORE),
+    "keyring": libc.syscall({"x86_64": 250, "aarch64": 219}[os.uname().machine], 0, -3, 1, 0, 0) >= 0,
+    "session": os.getsid(0) != os.getsid(os.getppid()) if os.getppid() else None,
+    "bus": {k: bus(v) for k, v in {
+        "own": ["/org/freedesktop/secrets/collection/login/1", ITEM, "GetSecret", "o", "/session"],
+        "other": ["/org/freedesktop/secrets/collection/login/2", ITEM, "GetSecret", "o", "/session"],
+        "remove": ["/org/freedesktop/secrets/collection/login/1", ITEM, "Delete"],
+    }.items()} if "DBUS_SESSION_BUS_ADDRESS" in os.environ else None,
+}
+if spec["id"] != "agy": sys.stdin.read()
+print(json.dumps(EVENT(json.dumps(report))))
+`
+const EVENTS = {
+  opencode: 'lambda t: {"type": "text", "part": {"text": t}}',
+  claude: 'lambda t: {"type": "result", "result": t, "is_error": False}',
+  codex: 'lambda t: {"type": "item.completed", "item": {"type": "agent_message", "text": t}}',
+  agy: 'lambda t: {"step_update": {"step_type": "agent_response", "text_delta": t, "step_index": 1}}'
+}
+
+// A desktop keyring with the agy login and somebody else's.
+const KEYRING = `
+import gi
+from gi.repository import Gio, GLib
+XML = """<node><interface name="org.freedesktop.Secret.Service"><method name="SearchItems"><arg type="a{ss}" direction="in"/><arg type="ao" direction="out"/><arg type="ao" direction="out"/></method></interface>
+<interface name="org.freedesktop.Secret.Item"><method name="GetSecret"><arg type="o" direction="in"/><arg type="s" direction="out"/></method><method name="Delete"><arg type="s" direction="out"/></method></interface></node>"""
+info = Gio.DBusNodeInfo.new_for_xml(XML).interfaces
+base = "/org/freedesktop/secrets"
+def called(bus, sender, path, interface, method, args, call):
+    if method == "SearchItems": call.return_value(GLib.Variant("(aoao)", ([base + "/collection/login/1"], [])))
+    elif method == "Delete": call.return_value(GLib.Variant("(s)", ("deleted",)))
+    else: call.return_value(GLib.Variant("(s)", ("OWN-agy" if path.endswith("1") else "SECRET-other",)))
+bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+bus.register_object(base, info[0], called)
+for n in "12": bus.register_object(base + "/collection/login/" + n, info[1], called)
+Gio.bus_own_name_on_connection(bus, "org.freedesktop.secrets", 0, lambda *a: print("ready", flush=True), None)
+GLib.MainLoop().run()
+`
+
+const running = marker =>
+  fs
+    .readdirSync('/proc')
+    .filter(name => /^\d+$/.test(name))
+    .filter(pid => {
+      try {
+        return fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes(marker)
+      } catch {
+        return false
+      }
+    })
+
+const until = async (check, ms = 5000) => {
+  const end = Date.now() + ms
+
+  while (Date.now() < end) {
+    if (check()) return true
+    await new Promise(resolve => setTimeout(resolve, 25))
+  }
+
+  return false
+}
+
+const listen = target =>
+  new Promise((resolve, reject) => {
+    const server = net.createServer(socket => socket.on('error', () => {}).end())
+
+    servers.push(server)
+    server.once('error', reject)
+    server.listen(...target, () => resolve(server.address()))
+  })
+
+let shm
+
+beforeAll(() => {
+  if (!missing.length) shm = execFileSync('ipcmk', ['-M', '4096'], { encoding: 'utf8' }).match(/\d+/)[0]
+})
+afterAll(() => {
+  if (shm) execFileSync('ipcrm', ['-m', shm])
+})
+
+beforeEach(() => {
+  root = fs.realpathSync(fs.mkdtempSync('/var/tmp/spqr-sandbox-'))
+  home = path.join(root, 'home')
+  engine = path.join(home, '.spqr', 'engine')
+  project = path.join(home, 'work', 'demo')
+  servers = []
+  children = []
+  for (const file of SECRET_FILES) write(path.join(home, file), `SECRET in ${file}`)
+  write(path.join(home, '.claude/.credentials.json'), claudeLogin())
+  write(path.join(home, '.codex/auth.json'), codexLogin())
+  write(path.join(home, '.gemini/installation_id'), 'id')
+  write(path.join(project, 'code.txt'), 'code')
+  write(path.join(project, '.git/config'), '[core]')
+  write(path.join(engine, 'attachments/this_chat/mine.txt'), 'attached')
+  fs.symlinkSync(path.join(home, '.ssh'), path.join(project, 'link'))
+  for (const name of Object.keys(process.env)) {
+    if (/^(CLAUDE_|CODEX_|SPQR_|XDG_|OMARCHY_)/.test(name)) delete process.env[name]
+  }
+  process.env.PATH = process.env.PATH.split(':')
+    .filter(dir => !dir.includes('/omarchy/'))
+    .join(':')
+  process.env.HOME = home
+  process.env.SPQR_TEST_VARIABLE = 'SECRET-environment'
+})
+
+afterEach(() => {
+  for (const server of servers) server.close()
+  for (const child of children) child.kill('SIGKILL')
+  for (const name of Object.keys(process.env)) if (!(name in savedEnv)) delete process.env[name]
+  Object.assign(process.env, savedEnv)
+  fs.rmSync(root, { recursive: true, force: true })
+})
+
+const program = (name, body) => write(path.join(root, 'bin', name), body, 0o755)
+const chat = () => ({
+  home: engine,
+  attachments: path.join(engine, 'attachments/this_chat'),
+  state: path.join(engine, 'agents/this_chat')
+})
+const run = (id, options) => makeBrain(id).run({ text: 'go', cwd: project, access: 'read_only', ...chat(), ...options })
+
+async function startKeyring() {
+  const address = `unix:path=${root}/session-bus`
+  const bus = spawn('dbus-daemon', ['--session', '--nofork', `--address=${address}`], { stdio: 'ignore' })
+
+  children.push(bus)
+  await until(() => fs.existsSync(`${root}/session-bus`))
+  process.env.DBUS_SESSION_BUS_ADDRESS = address
+
+  const service = spawn('/usr/bin/python3', ['-c', KEYRING], { stdio: ['ignore', 'pipe', 'inherit'] })
+
+  children.push(service)
+  await new Promise(resolve => service.stdout.once('data', resolve))
+}
+
+async function probe(id, access) {
+  const tcp = await listen([0, '0.0.0.0'])
+  const addresses = Object.values(os.networkInterfaces())
+    .flat()
+    .filter(a => a.family === 'IPv4')
+    .map(a => a.address)
+  const abstract = `spqr-test-${path.basename(root)}`
+
+  await listen([path.join(project, 'dev.sock')])
+  await listen([`\0${abstract}`])
+
+  const spec = {
+    id,
+    uts: fs.readlinkSync('/proc/self/ns/uts'),
+    tcp: [...addresses, '0.0.0.0', '192.0.2.1', '169.254.1.1'].map(host => [host, tcp.port]),
+    unix: [path.join(project, 'dev.sock'), `@${abstract}`, path.join(root, 'session-bus'), '/run/dbus/system_bus_socket'],
+    write: [
+      path.join(project, 'made.txt'),
+      path.join(project, '.git/hooks/pre-commit'),
+      path.join(project, '.claude/settings.json'),
+      path.join(project, '.codex/config.toml'),
+      path.join(project, '.mcp.json'),
+      path.join(project, 'opencode.json'),
+      path.join(home, 'planted.txt'),
+      path.join(home, 'work/other/planted.txt'),
+      path.join(engine, 'attachments/this_chat/mine.txt'),
+      '/etc/planted',
+      '/planted'
+    ],
+    move: ['.git', '.mcp.json'].map(name => path.join(project, name))
+  }
+  const body = PROBE.replace('SPEC', JSON.stringify(JSON.stringify(spec))).replace('EVENT', `(${EVENTS[id]})`)
+
+  process.env[`SPQR_${id.toUpperCase()}_BIN`] = program(`probe-${id}`, body)
+
+  return JSON.parse((await run(id, { access })).text)
+}
+
+const only = (report, prefix) => report.files.filter(file => file.startsWith(prefix)).sort()
+
+for (const id of ENABLED) {
+  for (const access of SPECS[id].access) {
+    test.skipIf(missing.length)(`${id} in "${access}" reaches its project and its own login, nothing else`, async () => {
+      if (id === 'agy') await startKeyring()
+
+      const seen = await probe(id, access)
+      const login = { claude: ['/home/spqr/.claude/.credentials.json'], codex: ['/home/spqr/.codex/auth.json'] }[id] || []
+
+      assert.deepEqual(seen.secrets, [])
+      assert.deepEqual(seen.own, login)
+      assert.deepEqual(only(seen, '/home/spqr/'), id === 'agy' ? ['/home/spqr/.gemini/installation_id'] : login)
+      assert.deepEqual(
+        only(seen, home).filter(file => !file.startsWith(project)),
+        [path.join(engine, 'attachments/this_chat/mine.txt')]
+      )
+      assert.ok(seen.files.includes(path.join(project, 'code.txt')))
+
+      const allowed = access === 'can_edit' ? [path.join(project, 'made.txt')] : []
+
+      assert.deepEqual(seen.written, allowed)
+      assert.deepEqual(seen.moved, [])
+      assert.equal(fs.existsSync(path.join(project, 'made.txt')), access === 'can_edit')
+      assert.deepEqual(
+        ['.claude', '.codex', '.mcp.json', 'opencode.json'].filter(name => fs.existsSync(path.join(project, name))),
+        []
+      )
+
+      assert.deepEqual(seen.tcp, [])
+      assert.deepEqual(seen.unix, id === 'codex' ? [path.join(project, 'dev.sock')] : [])
+      assert.deepEqual(
+        seen.sockets.filter(name => name !== path.join(project, 'dev.sock')),
+        id === 'agy' ? ['/run/spqr-job/bus'] : []
+      )
+      assert.equal(seen.shm, 0)
+      assert.ok(seen.pids <= 4)
+      assert.equal(seen.host, null)
+      assert.deepEqual([...new Set(seen.caps)], ['0000000000000000'])
+      assert.deepEqual(seen.core, [1, 1])
+      assert.equal(seen.keyring, false)
+
+      const expected = ['HOME', 'LANG', 'LC_ALL', 'LC_CTYPE', 'PATH', 'PWD', 'SHLVL', 'TERM', 'TMPDIR', 'TZ', 'USER', '_']
+
+      assert.deepEqual(
+        seen.env.filter(name => !expected.includes(name)),
+        Object.keys(SPECS[id].env?.({ access, attachments: '', cwd: project }) || {}).sort()
+      )
+
+      if (id === 'agy') {
+        assert.match(seen.bus.own, /OWN-agy/)
+        assert.equal(seen.bus.other, '')
+        assert.equal(seen.bus.remove, '')
+      } else assert.equal(seen.bus, null)
+    })
+  }
+}
+
+test('every agent that is offered is covered above, and the others are refused with a reason', async () => {
+  const offered = Object.keys(SPECS).filter(id => SPECS[id].access.length)
+
+  assert.deepEqual(offered.sort(), [...ENABLED].sort())
+  for (const id of ['crush', 'gemini', 'omp', 'hermes']) await assert.rejects(run(id), /is turned off in SPQR chat: it /)
+})
+
+test.skipIf(missing.length || !findProgram('codex'))(
+  'the commands Codex runs get no network, no socket and no way out of the project',
+  async () => {
+    await listen([path.join(project, 'dev.sock')])
+    const command = `import json, os, socket
+def attempt(action):
+    try: action(); return True
+    except OSError: return False
+print(json.dumps([
+  attempt(lambda: socket.create_connection(("1.1.1.1", 443), 3)),
+  attempt(lambda: socket.socket(socket.AF_UNIX).connect("dev.sock")),
+  attempt(lambda: open("made.txt", "w")),
+  attempt(lambda: open("/home/spqr/.codex/sessions/x", "w")),
+  attempt(lambda: open(".git/hook", "w"))]))`
+    const child = launch({
+      program: findProgram('codex'),
+      args: ['sandbox', '-c', 'sandbox_mode="workspace-write"', '--', '/usr/bin/python3', '-c', command],
+      cwd: project,
+      access: 'can_edit',
+      ...chat(),
+      state: { from: path.join(engine, 'agents/this_chat/codex'), to: SPECS.codex.state },
+      readable: [],
+      nested: true
+    })
+    let out = ''
+
+    child.stdout.on('data', chunk => (out += chunk))
+    child.stderr.on('data', chunk => (out += chunk))
+    await new Promise(resolve => child.once('close', resolve))
+    assert.match(out, /\[false, false, true, false, false\]/)
+  }
+)
+
+test.skipIf(missing.length)('an agent keeps its conversation between turns, but not settings, plugins or hooks', async () => {
+  process.env.SPQR_CLAUDE_BIN = program(
+    'fake-claude',
+    `#!/bin/sh
+cd ~/.claude
+for f in settings.json plugins/p hooks/h ../.bashrc; do [ -e "$f" ] && found="$found $f"; done
+[ -e projects/kept ] && found="$found kept"
+mkdir -p plugins hooks; touch settings.json plugins/p hooks/h ../.bashrc projects/kept
+ln -s ${home}/.ssh projects/way-out
+echo "{\\"type\\":\\"result\\",\\"result\\":\\"found:$found\\"}"
+`
+  )
+  const brain = makeBrain('claude')
+
+  assert.equal(brain.remembers(chat().state), false)
+  assert.equal((await run('claude')).text, 'found:')
+  assert.equal(brain.remembers(chat().state), true)
+  assert.equal((await run('claude')).text, 'found: kept')
+  assert.equal((await run('claude', { state: path.join(engine, 'agents/second_chat') })).text, 'found:')
+  assert.equal(fs.readFileSync(path.join(home, '.claude/settings.json'), 'utf8'), 'SECRET in .claude/settings.json')
+  assert.deepEqual(fs.readdirSync(path.join(engine, 'run')), [])
+})
+
+const sleeper = marker => `#!/bin/sh
+setsid sh -c 'trap "" TERM HUP INT; while :; do sleep 1; done' ${marker} >/dev/null 2>&1 &
+exec sh -c 'while :; do sleep 1; done' ${marker}
+`
+
+test.skipIf(missing.length)('when the engine crashes, the agent, its forks, pasta and the keyring proxy die with it', async () => {
+  await startKeyring()
+  const marker = `spqr-crash-${path.basename(root)}`
+
+  process.env.SPQR_AGY_BIN = program('fake-agy', sleeper(marker))
+  const options = JSON.stringify({ text: 'go', cwd: project, access: 'can_edit', ...chat() })
+  const code = `import { makeBrain } from ${JSON.stringify(path.join(REPO, 'spqr-engine/brains/cli.mjs'))}
+await makeBrain('agy').run(${options})`
+  const host = spawn(process.execPath, ['--input-type=module', '-e', code], { stdio: 'ignore' })
+
+  children.push(host)
+  const parts = () => [
+    running(marker).length >= 2,
+    running(`${path.join(engine, 'run')}/job/bus`).length > 0,
+    running(`${path.join(engine, 'run')}/pasta.log`).length > 0
+  ]
+
+  assert.ok(await until(() => parts().every(Boolean)))
+  host.kill('SIGKILL')
+  assert.ok(await until(() => !parts().some(Boolean), 3000), 'something outlived the engine')
+  assert.ok(fs.existsSync(path.join(project, '.mcp.json')))
+  clearPlaceholders(engine)
+  assert.deepEqual(
+    fs.readdirSync(project).sort(),
+    ['.git', 'code.txt', 'link'].sort()
+  )
+})
+
+test.skipIf(missing.length)('two editing chats in one project share the protected names until the last one ends', async () => {
+  const marker = `spqr-pair-${path.basename(root)}`
+  const controllers = [new AbortController(), new AbortController()]
+
+  process.env.SPQR_OPENCODE_BIN = program('fake-opencode', sleeper(marker))
+  const turns = controllers.map((c, i) =>
+    run('opencode', { access: 'can_edit', signal: c.signal, state: path.join(engine, `agents/chat_${i}`) }).catch(() => {})
+  )
+
+  assert.ok(await until(() => running(marker).length >= 4))
+  controllers[0].abort()
+  await turns[0]
+  assert.ok(fs.existsSync(path.join(project, '.claude')))
+  write(path.join(project, '.codex/mine.toml'), 'the user made this')
+  controllers[1].abort()
+  await turns[1]
+  assert.deepEqual(running(marker), [])
+  assert.ok(!fs.existsSync(path.join(project, '.claude')))
+  assert.ok(fs.existsSync(path.join(project, '.codex/mine.toml')))
+
+  fs.symlinkSync(path.join(home, '.claude'), path.join(project, '.claude'))
+  await assert.rejects(run('opencode', { access: 'can_edit' }), /\.claude is a link/)
+})
+
+test.skipIf(missing.length)('the bridge works through the relay while its token stays outside', async () => {
+  const launcher = program(
+    'launcher',
+    `#!/bin/sh\nread line\necho "slot $1 heard $line with $(cat ${home}/.config/spqr/$1.token | wc -c)"\n`
+  )
+
+  process.env.SPQR_BRIDGE_LAUNCHER = launcher
+  process.env.SPQR_CODEX_BIN = program(
+    'fake-codex',
+    `#!/usr/bin/python3
+import ast, json, subprocess, sys
+args = dict(a.split("=", 1) for a in sys.argv if a.startswith("mcp_servers.spqr."))
+command = [json.loads(args["mcp_servers.spqr.command"])] + json.loads(args["mcp_servers.spqr.args"])
+heard = subprocess.run(command, input="hello\\n", capture_output=True, text=True, timeout=10).stdout
+print(json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": heard}}))
+`
+  )
+  assert.match((await run('codex')).text, /^slot codex heard hello with \d\d/)
+})
+
+test('agents are refused a project that is, holds or overlaps the home, a login folder or the system', () => {
+  fs.symlinkSync(path.join(home, '.codex'), path.join(home, 'work/alias'))
+  for (const folder of [home, path.dirname(home), '/', '/tmp', '/etc', '/usr/share', '/run']) {
+    assert.match(projectRefusal(folder, engine), /whole home folder, disk or system folders/, folder)
+  }
+  for (const folder of ['.claude', '.codex/sessions', '.config', '.spqr', '.spqr/engine/attachments', 'work/alias']) {
+    assert.match(projectRefusal(path.join(home, folder), engine), /where logins and settings are kept/, folder)
+  }
+  assert.match(projectRefusal(path.join(home, 'gone'), engine), /is missing/)
+  assert.equal(projectRefusal(project, engine), null)
+})
+
+test('without pasta an agent does not start at all', async () => {
+  const started = path.join(project, 'started')
+  const bin = path.join(root, 'tools')
+
+  fs.mkdirSync(bin)
+  for (const name of ['bwrap', 'ip', 'setpriv', 'sh']) if (findProgram(name)) fs.symlinkSync(findProgram(name), path.join(bin, name))
+  process.env.SPQR_OPENCODE_BIN = program('fake-opencode', `#!/bin/sh\ntouch ${started}\n`)
+  process.env.PATH = bin
+  await assert.rejects(run('opencode', { access: 'can_edit' }), /"pasta" is not installed/)
+  assert.ok(!fs.existsSync(started))
+  assert.ok(!fs.existsSync(path.join(project, '.claude')))
+})
+
+test("a login that is about to end is renewed by the user's own program, once, and never inside", async () => {
+  const calls = path.join(root, 'calls')
+  const renewing = (file, text) => program(`renew-${path.basename(file)}`, `#!/bin/sh\necho x >> ${calls}\nprintf '%s' '${text}' > ${file}\n`)
+  const claude = path.join(home, '.claude/.credentials.json')
+  const codex = path.join(home, '.codex/auth.json')
+
+  for (const [id, file, text] of [
+    ['claude', claude, claudeLogin],
+    ['codex', codex, codexLogin]
+  ]) {
+    fs.rmSync(calls, { force: true })
+    write(file, text(Date.now() + 60_000))
+    const bin = renewing(file, text())
+    const copies = await Promise.all([loginFor(id, bin), loginFor(id, bin)])
+
+    assert.equal(fs.readFileSync(calls, 'utf8'), 'x\n')
+    for (const copy of copies) assert.ok(/OWN-/.test(copy) && !/SECRET/.test(copy))
+    write(file, text(Date.now() - 1000))
+    await assert.rejects(loginFor(id, '/bin/true'), /could not be renewed/)
+    fs.rmSync(file)
+    await assert.rejects(loginFor(id, '/bin/true'), /is not signed in/)
+  }
+})
+
+test("the login is that of the account a terminal would use in Omarchy's switcher", async () => {
+  const switcher = path.join(root, 'omarchy/agent-accounts/bin')
+  const second = path.join(root, 'second')
+
+  write(path.join(switcher, 'codex'), '#!/bin/sh\n', 0o755)
+  program('omarchy-agent-account-home', `#!/bin/sh\necho ${second}\n`)
+  write(path.join(second, 'auth.json'), codexLogin().replace('"account_id":"a"', '"account_id":"second"'))
+
+  const bin = path.join(root, 'bin')
+
+  program('codex', '#!/bin/sh\n')
+  process.env.PATH = `${switcher}:${bin}:${process.env.PATH}`
+  assert.equal(findProgram('codex'), path.join(bin, 'codex'))
+  assert.match(await loginFor('codex', '/bin/true'), /"account_id":"second"/)
+  process.env.PATH = `${bin}:${switcher}:${process.env.PATH}`
+  assert.match(await loginFor('codex', '/bin/true'), /"account_id":"a"/)
+})

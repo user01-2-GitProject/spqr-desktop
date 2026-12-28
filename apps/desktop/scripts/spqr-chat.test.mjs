@@ -298,6 +298,12 @@ test('attached files are private copies whose paths reach the agent once', async
   assert.equal(attach(path.join(project, 'own.txt')).ref_text, `@file:${path.join(project, 'own.txt')}`)
   assert.equal(attach(path.join(root, 'other file.txt')).uploaded, true)
   assert.throws(() => attach(root), /not a file/)
+  fs.symlinkSync(path.join(root, 'other file.txt'), path.join(project, 'innocent.txt'))
+  fs.symlinkSync(root, path.join(project, 'folder'))
+  for (const link of ['innocent.txt', 'folder/other file.txt']) {
+    assert.throws(() => attach(path.join(project, link)), /a link to a file outside the project/)
+    assert.throws(() => chat['image.attach']({ session_id: id, path: path.join(project, link) }), /a link to a file/)
+  }
   fs.truncateSync(path.join(root, 'other file.txt'), 26 * 1024 * 1024)
   assert.throws(() => attach(path.join(root, 'other file.txt')), /larger than 25 MB/)
 })
@@ -512,4 +518,78 @@ test('the settings pages get a field for every default setting', async () => {
   } finally {
     await engine.close()
   }
+})
+
+test('a branch has its own copies of the files, and deleting either chat leaves the other whole', async () => {
+  const calls = []
+  const chat = openChat(fakeBrain(calls))
+  const copiesOf = messages => messages.flatMap(m => m.content.match(/@file:\S+/g) || []).map(ref => ref.slice(6))
+  const start = async name => {
+    const { session_id: id } = chat['session.create']({ cwd: project })
+    const image = chat['image.attach_bytes']({ session_id: id, filename: `${name}.png`, content_base64: 'aGk=' }).path
+    const note = path.join(root, `${name}.txt`)
+
+    fs.writeFileSync(note, name)
+    const { ref_text: ref } = chat['file.attach']({ session_id: id, path: note, name: `${name}.txt` })
+
+    await send(chat, id, `${ref}\n\nlook`)
+
+    return { id, image, child: chat['session.branch']({ session_id: id }) }
+  }
+
+  const first = await start('first')
+  const [own] = copiesOf(contents(chat, first.id).map(content => ({ content })))
+  const [copied] = copiesOf(first.child.messages)
+
+  assert.notEqual(copied, own)
+  assert.equal(fs.readFileSync(copied, 'utf8'), 'first')
+  assert.equal(fs.statSync(path.dirname(copied)).mode & 0o777, 0o700)
+  await chat['session.delete']({ session_id: first.id })
+  assert.ok(!fs.existsSync(own))
+
+  await send(chat, first.child.session_id, 'and now?')
+  const replayed = calls.at(-1).text
+  const image = path.join(path.dirname(copied), path.basename(first.image))
+
+  assert.ok(replayed.includes(copied) && replayed.includes(image))
+  assert.ok(fs.existsSync(image))
+  assert.ok(!replayed.includes(path.dirname(own)))
+
+  const second = await start('second')
+  const [kept] = copiesOf(contents(chat, second.id).map(content => ({ content })))
+
+  await chat['session.delete']({ session_id: second.child.session_id })
+  assert.ok(fs.existsSync(kept) && fs.existsSync(second.image))
+})
+
+test('a chat whose agent has no memory of it any more gets the conversation again', async () => {
+  const calls = []
+  let known = true
+  const chat = openChat(fakeBrain(calls, { remembers: () => known }))
+  const { session_id: id } = chat['session.create']({ cwd: project })
+
+  await send(chat, id, 'first')
+  await send(chat, id, 'second')
+  assert.equal(calls[1].resume, 'agent-1')
+  known = false
+  await send(chat, id, 'third')
+  assert.equal(calls[2].resume, null)
+  assert.match(calls[2].text, /first[\s\S]*second[\s\S]*third/)
+})
+
+test("deleting a chat, or its falling off the saved list, removes its agents' memory", async () => {
+  const chat = openChat(fakeBrain([]))
+  const engine = path.join(root, 'engine')
+  const { session_id: id, stored_session_id: stored } = chat['session.create']({ cwd: project })
+  const memory = path.join(engine, 'agents', stored)
+
+  await send(chat, id, 'hi')
+  fs.mkdirSync(path.join(memory, 'claude'), { recursive: true })
+  for (const kind of ['agents', 'attachments']) fs.mkdirSync(path.join(engine, kind, 'chat_gone'), { recursive: true })
+  initSessions(path.join(engine, 'sessions.json'))
+  assert.ok(fs.existsSync(memory))
+  for (const kind of ['agents', 'attachments']) assert.ok(!fs.existsSync(path.join(engine, kind, 'chat_gone')))
+
+  await chat['session.delete']({ session_id: id })
+  assert.ok(!fs.existsSync(memory))
 })
