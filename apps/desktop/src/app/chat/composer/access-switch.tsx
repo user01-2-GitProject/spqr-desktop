@@ -14,11 +14,13 @@ type Access = 'can_edit' | 'read_only'
 /** Whether this chat's agent may change files in the project folder. SPQR engine only. */
 export function AccessSwitch({
   busy,
+  compact = false,
   cwd,
   gateway,
   sessionId
 }: {
   busy: boolean
+  compact?: boolean
   cwd?: null | string
   gateway: HermesGateway
   sessionId?: null | string
@@ -52,12 +54,13 @@ export function AccessSwitch({
     }
   }, [gateway, hermesConnected, sessionId])
 
-  if (hermesConnected || !access) {
+  if (hermesConnected || !access || (compact && busy)) {
     return null
   }
 
   const canEdit = access === 'can_edit'
   const Icon = canEdit ? Pencil : Lock
+  const label = canEdit ? 'Can edit' : 'Read only'
 
   const toggle = async () => {
     try {
@@ -80,8 +83,10 @@ export function AccessSwitch({
     >
       <Button
         aria-checked={canEdit}
+        aria-label={label}
         className={cn(
-          'h-(--composer-control-size) shrink-0 gap-1 rounded-md px-2 text-xs font-normal',
+          'h-(--composer-control-size) shrink-0 gap-1 rounded-md text-xs font-normal',
+          compact ? 'w-(--composer-control-size) px-0' : 'px-2',
           canEdit ? 'text-foreground' : 'text-(--ui-text-tertiary)'
         )}
         disabled={busy}
@@ -91,7 +96,7 @@ export function AccessSwitch({
         variant="ghost"
       >
         <Icon className="size-3.5" />
-        {canEdit ? 'Can edit' : 'Read only'}
+        {!compact && label}
       </Button>
     </Tip>
   )

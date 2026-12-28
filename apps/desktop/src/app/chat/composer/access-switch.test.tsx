@@ -46,6 +46,17 @@ it('switches this chat to can edit and follows the engine', async () => {
   expect(screen.getByRole('switch', { name: 'Read only' })).toBeTruthy()
 })
 
+it('shows only its icon in a narrow chat, and leaves the row to Send while an answer runs', async () => {
+  const { gateway } = fakeGateway(vi.fn(async () => ({ access: 'read_only' })))
+
+  const { rerender } = render(<AccessSwitch busy={false} compact cwd="/work" gateway={gateway} sessionId="s1" />)
+
+  expect((await screen.findByRole('switch', { name: 'Read only' })).textContent).toBe('')
+
+  rerender(<AccessSwitch busy compact cwd="/work" gateway={gateway} sessionId="s1" />)
+  expect(screen.queryByRole('switch')).toBeNull()
+})
+
 it('stays read only when the engine refuses, and is locked while an answer runs', async () => {
   const request = vi.fn(async (method: string) => {
     if (method === 'session.access.set') {

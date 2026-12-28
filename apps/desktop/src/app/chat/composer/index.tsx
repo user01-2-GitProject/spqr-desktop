@@ -1517,7 +1517,15 @@ export function ChatBar({
                       start, detached from the cluster (#116332). */}
                     <div className="flex min-w-0 items-center justify-end gap-(--composer-control-gap) [grid-area:controls]">
                       <ContribSlot area={COMPOSER_AREAS.actions} />
-                      {gateway && <AccessSwitch busy={busy} cwd={cwd} gateway={gateway} sessionId={sessionId} />}
+                      {gateway && (
+                        <AccessSwitch
+                          busy={busy}
+                          compact={foldVoice}
+                          cwd={cwd}
+                          gateway={gateway}
+                          sessionId={sessionId}
+                        />
+                      )}
                       {controls}
                     </div>
                   </div>
