@@ -199,6 +199,7 @@ export function ProjectOverviewRow({
       onClick={() => onEnter?.(project.id)}
     >
       {project.label}
+      {project.missing && <span className="ml-1.5 text-destructive">{s.projects.folderMissing}</span>}
     </SidebarRowLink>
   )
 
@@ -211,7 +212,7 @@ export function ProjectOverviewRow({
               folder" chat. New session sits outermost: it's the one you reach
               for. */}
           {!project.isNoProject && <ProjectMenu anchorRef={rowRef} isActive={isActive} project={project} />}
-          {onNewSession && (
+          {onNewSession && !project.missing && (
             <WorkspaceAddButton
               label={s.newSessionIn(project.label)}
               onClick={() => onNewSession(newSessionPath)}

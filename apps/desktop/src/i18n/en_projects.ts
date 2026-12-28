@@ -41,6 +41,8 @@ export const enProjects: Translations['sidebar']['projects'] = {
   createdInPreviousContext:
     "Project created on the previous connection or profile. Switch back to find it; IDEA.md wasn't written.",
   hiddenFromSidebar: 'Hidden from sidebar',
+  folderMissing: 'Folder is missing',
+  openFolderHint: 'Open a project folder to start.',
   undoHide: 'Undo',
   createFailed: 'Could not create project',
   staleBackend:

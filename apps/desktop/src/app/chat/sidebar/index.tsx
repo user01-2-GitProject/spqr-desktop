@@ -28,6 +28,7 @@ import { useI18n } from '@/i18n'
 import { comboTokens } from '@/lib/keybinds/combo'
 import { sessionMatchesSearch } from '@/lib/session-search'
 import { normalizeSessionSource, sessionSourceLabel } from '@/lib/session-source'
+import { isSpqrDesktop } from '@/lib/spqr-desktop'
 import { cn } from '@/lib/utils'
 import { $connectionsRegistry } from '@/store/connection-registry-state'
 import { $activeConnectionId } from '@/store/connections'
@@ -98,6 +99,7 @@ import {
   $reposScanning,
   enterProject,
   followEnteredProjectCwd,
+  openFolderAsProject,
   openProjectCreate,
   refreshProjects,
   refreshProjectTree,
@@ -137,7 +139,7 @@ import { markSessionUnread } from '@/store/session-unread-remote'
 import { $archivedSessions, loadArchivedSessions } from '@/store/sidebar-archive'
 import { applySidebarNavPrefs, SIDEBAR_NAV_PREFS_AREA } from '@/store/sidebar-nav'
 import { $sidebarSessionRankIds } from '@/store/sidebar-sort'
-import { $hermesConnected, HERMES_ONLY_NAV } from '@/store/spqr-engine'
+import { $hermesConnected, $hermesFeatures, HERMES_ONLY_NAV } from '@/store/spqr-engine'
 
 import {
   type AppView,
@@ -593,7 +595,8 @@ export function ChatSidebar({
   }, [])
 
   const activeSidebarSessionId = currentView === 'chat' ? selectedSessionId : null
-  const profileRailVisible = useStore($profileRailVisible)
+  const hermesFeatures = useStore($hermesFeatures)
+  const profileRailVisible = useStore($profileRailVisible) && hermesFeatures
 
   const dndSensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -1568,6 +1571,9 @@ export function ChatSidebar({
       })
     )
 
+  const spqr = isSpqrDesktop()
+  const newProject = spqr ? () => void openFolderAsProject() : openProjectCreate
+
   return (
     <Sidebar
       className={cn(
@@ -1924,9 +1930,15 @@ export function ChatSidebar({
                             project dialog, and the created project starts at
                             the dropped spot. */}
                         <SidebarSectionAddButton
-                          ariaLabel={agentsGrouped ? s.projects.newButton : s.nav['new-session']}
-                          onNewProjectDrag={
+                          ariaLabel={
                             agentsGrouped
+                              ? spqr
+                                ? t.rightSidebar.openFolder
+                                : s.projects.newButton
+                              : s.nav['new-session']
+                          }
+                          onNewProjectDrag={
+                            agentsGrouped && !spqr
                               ? {
                                   // Dragging the "New project" + arms WHERE the
                                   // project should start; the dialog flow consumes
@@ -1938,7 +1950,7 @@ export function ChatSidebar({
                           onNewSessionSplit={agentsGrouped ? undefined : onNewSessionSplit}
                           onPlainClick={() => {
                             if (agentsGrouped) {
-                              openProjectCreate()
+                              newProject()
                             } else {
                               onNewSessionInWorkspace(null)
                             }
@@ -2066,7 +2078,7 @@ export function ChatSidebar({
           </div>
         )}
 
-        {!showSessionSections && <SidebarBlankState onNewProject={openProjectCreate} />}
+        {!showSessionSections && <SidebarBlankState onNewProject={newProject} />}
 
         {/* Off, the statusbar's profile dropdown (beside the gateway switcher)
             takes over — the rail is a duplicate door for bot-only setups. */}

@@ -7,6 +7,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useI18n } from '@/i18n'
 import { openExternalLink } from '@/lib/external-link'
 import { AlertTriangle, ExternalLink } from '@/lib/icons'
+import { isSpqrDesktop } from '@/lib/spqr-desktop'
 import { cn } from '@/lib/utils'
 import { $corruptSessionStores } from '@/store/session'
 
@@ -32,15 +33,21 @@ export function SidebarSessionSkeletons() {
 export function SidebarBlankState({ onNewProject }: { onNewProject: () => void }) {
   const { t } = useI18n()
   const s = t.sidebar
+  const spqr = isSpqrDesktop()
 
   return (
     <div className="grid min-h-0 flex-1 place-items-center px-4 text-center">
       <div className="flex flex-col items-center gap-2">
         <Codicon className="text-(--ui-text-quaternary)" name="root-folder" size="1.25rem" />
-        <p className="text-xs text-(--ui-text-tertiary)">{s.noSessions}</p>
-        <Button className="mt-0.5 text-(--ui-text-secondary)" onClick={onNewProject} size="sm" variant="ghost">
-          <Codicon name="add" size="0.75rem" />
-          {s.projects.newButton}
+        <p className="text-xs text-(--ui-text-tertiary)">{spqr ? s.projects.openFolderHint : s.noSessions}</p>
+        <Button
+          className={cn('mt-0.5', !spqr && 'text-(--ui-text-secondary)')}
+          onClick={onNewProject}
+          size="sm"
+          variant={spqr ? 'default' : 'ghost'}
+        >
+          <Codicon name={spqr ? 'folder-opened' : 'add'} size="0.75rem" />
+          {spqr ? t.rightSidebar.openFolder : s.projects.newButton}
         </Button>
       </div>
     </div>

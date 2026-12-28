@@ -117,7 +117,7 @@ function useProjectActions({
       ? []
       : [
           {
-            disabled: !project.path,
+            disabled: !project.path || project.missing,
             icon: 'folder-opened',
             key: 'reveal',
             label: p.reveal,

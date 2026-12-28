@@ -40,6 +40,8 @@ export const ruProjects: NonNullable<TranslationOverrides['sidebar']>['projects'
   createdInPreviousContext:
     'Проект создан в прежнем подключении или профиле. Вернитесь к нему; файл IDEA.md не был записан.',
   hiddenFromSidebar: 'Скрыто из боковой панели',
+  folderMissing: 'Папка не найдена',
+  openFolderHint: 'Откройте папку проекта, чтобы начать.',
   undoHide: 'Отменить',
   createFailed: 'Не удалось создать проект',
   staleBackend:

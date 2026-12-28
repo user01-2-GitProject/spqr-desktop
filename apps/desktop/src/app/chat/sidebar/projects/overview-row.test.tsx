@@ -29,7 +29,8 @@ vi.mock('@/i18n', () => ({
           reorder: (label: string) => `Reorder ${label}`,
           toggle: (label: string, open: boolean) => `${open ? 'Show' : 'Hide'} ${label} sessions`,
           showAllCount: (count: number) => `Show all ${count} sessions`,
-          autoDiscovered: 'Auto-discovered'
+          autoDiscovered: 'Auto-discovered',
+          folderMissing: 'Folder is missing'
         },
         showMoreIn: (count: number, label: string) => `Show ${count} more in ${label}`
       }
@@ -74,6 +75,13 @@ describe('ProjectOverviewRow', () => {
     render(<ProjectOverviewRow project={project} />)
 
     expect(screen.queryByRole('button', { name: 'Show Test D sessions' })).toBeNull()
+  })
+
+  it('says that a project folder is gone and offers no new chat in it', () => {
+    render(<ProjectOverviewRow onNewSession={vi.fn()} project={{ ...project, missing: true }} />)
+
+    expect(screen.getByText('Folder is missing')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'New session in Test D' })).toBeNull()
   })
 
   // Group by → Projects previews only the 3 most-recent sessions per project;

@@ -1186,6 +1186,8 @@ export interface ProjectInfo {
   archived: boolean
   created_at: number
   folders: ProjectFolder[]
+  /** SPQR's engine only: none of the project's folders exists any more. */
+  missing?: boolean
 }
 
 export interface ProjectsPayload {

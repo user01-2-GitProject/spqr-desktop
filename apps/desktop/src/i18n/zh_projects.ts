@@ -40,6 +40,8 @@ export const zhProjects: NonNullable<TranslationOverrides['sidebar']>['projects'
   removeFromSidebar: '从侧边栏移除',
   createdInPreviousContext: '项目已在之前的连接或配置文件中创建。请切换回去；IDEA.md 尚未写入。',
   hiddenFromSidebar: '已从侧边栏隐藏',
+  folderMissing: '文件夹不存在',
+  openFolderHint: '打开一个项目文件夹即可开始。',
   undoHide: '撤销',
   createFailed: '无法创建项目',
   staleBackend: '请更新 Hermes 后端以创建项目——当前后端比桌面应用旧（设置 → 更新 → 后端）。',

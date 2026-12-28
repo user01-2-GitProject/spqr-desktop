@@ -93,6 +93,17 @@ describe('the agent the chat hands work to', () => {
     ])
   }
 
+  it('names SPQR, not Hermes, in the projects sidebar of the SPQR product', async () => {
+    window.spqrDesktop = { identity: 'spqr' } as Window['spqrDesktop']
+    await agentLabels()
+    const { TRANSLATIONS: catalogs } = await import('@/i18n')
+
+    expect(catalogs.en.sidebar.projects.deleteConfirm).toBe(
+      'This removes the saved project from SPQR. Files, git repos, and worktrees stay untouched.'
+    )
+    expect(Object.values(catalogs).filter(catalog => catalog.sidebar.projects.deleteConfirm.includes('Hermes'))).toEqual([])
+  })
+
   it('is SPQR in the SPQR product, in every locale', async () => {
     window.spqrDesktop = { identity: 'spqr' } as Window['spqrDesktop']
     const labels = await agentLabels()

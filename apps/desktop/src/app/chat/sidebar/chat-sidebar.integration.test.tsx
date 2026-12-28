@@ -401,6 +401,22 @@ describe('ChatSidebar empty-profile sections', () => {
     expect(container.textContent).toContain('No sessions yet')
     expect(screen.queryByPlaceholderText('Search sessions…')).toBeNull()
   })
+
+  it('tells a new SPQR user to open a folder, without the profile rail', () => {
+    const desktop = window.hermesDesktop
+    window.hermesDesktop = { ...desktop, deepLinkSchemes: ['spqr'] } as Window['hermesDesktop']
+    $messagingSessions.set([])
+
+    try {
+      const { container } = renderSidebar('/', 'chat')
+
+      expect(container.textContent).toContain('Open a project folder to start.')
+      expect(screen.getByRole('button', { name: 'Open folder' })).toBeTruthy()
+      expect(screen.queryByRole('button', { name: 'New project' })).toBeNull()
+    } finally {
+      window.hermesDesktop = desktop
+    }
+  })
 })
 
 describe('ChatSidebar messaging owners', () => {

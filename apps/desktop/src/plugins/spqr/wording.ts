@@ -7,8 +7,8 @@
  *
  * The unambiguous source-app label "Hermes Desktop" becomes "SPQR" in every locale.
  * Unqualified "Hermes" can name the agent, so it stays untouched. The one English
- * app-only sentence below is rewritten explicitly, and so are the two labels that
- * hand work to the agent, which in the SPQR product is not Hermes.
+ * app-only sentence below is rewritten explicitly. In the SPQR product the labels
+ * that hand work to the agent and the projects sidebar are not about Hermes either.
  *
  * Identifiers, keys, paths and protocol names are never touched: this only
  * sees the human-readable values of the catalog.
@@ -75,6 +75,7 @@ export function applySpqrWording(): void {
       const { coding } = catalog.statusStack
 
       coding.agentShip = nameSpqr(coding.agentShip)
+      rewriteCatalog(catalog.sidebar, nameSpqr)
       catalog.composer.newSessionPlaceholders = catalog.composer.newSessionPlaceholders.map(nameSpqr)
     }
   }
