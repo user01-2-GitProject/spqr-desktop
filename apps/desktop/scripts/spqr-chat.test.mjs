@@ -156,6 +156,7 @@ test('a chat is read-only until it is switched, and the switch is refused mid-tu
   assert.equal(events.findLast(e => e.type === 'session.info').payload.access, 'can_edit')
   chat['prompt.submit']({ session_id: id, text: 'two' })
   assert.throws(() => chat['session.access.set']({ session_id: id, access: 'read_only' }), /session busy/)
+  assert.equal(chat['session.active_list']().sessions.find(s => s.id === id).status, 'working')
   await waitFor(() => calls.length === 2)
   assert.deepEqual(
     calls.map(c => c.access),

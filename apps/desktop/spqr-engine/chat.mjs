@@ -177,7 +177,7 @@ function summary(s) {
     preview: last ? last.content.slice(0, 120) : '',
     session_key: s.stored,
     started_at: s.started,
-    status: s.running ? 'running' : 'idle',
+    status: s.running ? 'working' : 'idle',
     title: s.title
   }
 }
