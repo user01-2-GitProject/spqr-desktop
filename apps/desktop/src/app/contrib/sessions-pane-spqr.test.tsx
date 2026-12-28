@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { ReactElement, ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, expect, it, vi } from 'vitest'
 
@@ -15,12 +15,12 @@ afterAll(() => {
   window.hermesDesktop = desktop
 })
 
-it('uses the Sessions slot for the SPQR Colosseum menu', () => {
-  const forum = registry.getArea('panes').find(contribution => contribution.id === 'sessions')!
-  const data = forum.data as { tabTitle: () => ReactNode; tabTitleText: () => string }
+it('shows the projects and chats sidebar in SPQR, as Hermes does', () => {
+  const pane = registry.getArea('panes').find(contribution => contribution.id === 'sessions')!
+  const data = pane.data as { tabTitle: () => ReactNode; tabTitleText: () => string }
 
-  expect(forum.title).toBe('ROOMS')
-  expect(data.tabTitleText()).toBe('ROOMS')
-  expect(renderToStaticMarkup(data.tabTitle())).toContain('ROOMS')
-  expect(renderToStaticMarkup(forum.render!())).toContain('spqr_forum_menu')
+  expect(pane.title).toBe('PROJECTS')
+  expect(data.tabTitleText()).toBe('PROJECTS')
+  expect(renderToStaticMarkup(data.tabTitle())).toContain('PROJECTS')
+  expect((pane.render!() as ReactElement<{ part: string }>).props.part).toBe('sidebar')
 })

@@ -6,6 +6,7 @@ import { atom } from 'nanostores'
 import { describe, expect, it, vi } from 'vitest'
 
 const setSpqrWindowHidden = vi.hoisted(() => vi.fn())
+const openFolderAsProject = vi.hoisted(() => vi.fn())
 const hostMocks = vi.hoisted(() => ({ paneVisibility: vi.fn(() => atom(false)), revealPane: vi.fn(), undismissPane: vi.fn() }))
 
 vi.mock('@hermes/plugin-sdk', async importOriginal => {
@@ -14,6 +15,7 @@ vi.mock('@hermes/plugin-sdk', async importOriginal => {
   return {
     ...original,
     host: { ...original.host, ...hostMocks },
+    openFolderAsProject,
     setSpqrWindowHidden: setSpqrWindowHidden.mockImplementation(original.setSpqrWindowHidden)
   }
 })
@@ -133,6 +135,37 @@ describe('SPQR functional navigation', () => {
       render(button?.render?.())
       fireEvent.click(screen.getByRole('button', { name: 'Praetorium' }))
       expect(hostMocks.revealPane).toHaveBeenCalledWith('spqr:bridge')
+    } finally {
+      window.spqrDesktop = spqrDesktop
+    }
+  })
+
+  it('puts Open folder, Projects and Rooms in the header of the SPQR product', async () => {
+    const spqrDesktop = window.spqrDesktop
+    window.spqrDesktop = { identity: 'spqr' } as Window['spqrDesktop']
+    hostMocks.revealPane.mockClear()
+
+    try {
+      const contributions = registerPlugin()
+      expect(contributions.find(item => item.id === 'rooms')).toMatchObject({ area: 'panes', title: 'ROOMS' })
+      for (const id of ['open-folder-button', 'projects-button', 'rooms-button']) {
+        render(contributions.find(item => item.id === id)?.render?.())
+      }
+
+      fireEvent.click(screen.getByRole('button', { name: 'Projects' }))
+      expect(hostMocks.revealPane).toHaveBeenLastCalledWith('sessions')
+      fireEvent.click(screen.getByRole('button', { name: 'Rooms' }))
+      expect(hostMocks.revealPane).toHaveBeenLastCalledWith('spqr:rooms')
+
+      hostMocks.revealPane.mockClear()
+      openFolderAsProject.mockResolvedValueOnce(false)
+      fireEvent.click(screen.getByRole('button', { name: 'Open folder' }))
+      await vi.waitFor(() => expect(openFolderAsProject).toHaveBeenCalledTimes(1))
+      expect(hostMocks.revealPane).not.toHaveBeenCalled()
+
+      openFolderAsProject.mockResolvedValueOnce(true)
+      fireEvent.click(screen.getByRole('button', { name: 'Open folder' }))
+      await vi.waitFor(() => expect(hostMocks.revealPane).toHaveBeenCalledWith('sessions'))
     } finally {
       window.spqrDesktop = spqrDesktop
     }

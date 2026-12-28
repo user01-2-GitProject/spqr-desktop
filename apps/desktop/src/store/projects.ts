@@ -17,6 +17,7 @@ import { desktopGit } from '@/lib/desktop-git'
 import { isMissingRestEndpoint, isMissingRpcMethod } from '@/lib/gateway-rpc'
 import { isUnderPath } from '@/lib/path-compare'
 import { stampRowsWithOwningConnection } from '@/lib/session-owner-stamp'
+import { isSpqrDesktop } from '@/lib/spqr-desktop'
 import { revealFile } from '@/store/file-actions'
 import {
   $gateway,
@@ -1692,18 +1693,22 @@ export async function addProjectFolders(id: string, paths: string[]): Promise<vo
 // to the project and a fresh session draft lands anchored at the folder — the
 // one-keystroke version of new project → enter → new session. Like goToProject,
 // this is an open-from-nowhere: an occupied main gets a stacked tab, not stolen.
-export async function openFolderAsProject(dir?: string): Promise<void> {
+// Resolves to whether a folder was opened. SPQR opens exactly the picked folder,
+// also inside another project, and starts no chat in a folder its engine refuses.
+export async function openFolderAsProject(dir?: string): Promise<boolean> {
   const target = (dir ?? (await pickProjectFolder()) ?? '').trim()
 
   if (!target) {
-    return
+    return false
   }
 
   // Refresh first so the membership check runs against live truth — a repo
   // cloned since the last scan should enter its auto project, not double-create.
   await refreshProjectTree()
 
-  const existing = projectIdForCwd(target)
+  const existing = isSpqrDesktop()
+    ? $projectTree.get().find(node => [node, ...node.repos].some(({ path }) => path === target))?.id
+    : projectIdForCwd(target)
 
   if (existing) {
     setSidebarAgentsGrouped(true)
@@ -1725,8 +1730,14 @@ export async function openFolderAsProject(dir?: string): Promise<void> {
       // Stale backend (no projects.* RPC) or a failed write: still open the
       // folder as a plain workspace session below — the project row can wait.
       notify({ kind: 'warning', message: err instanceof Error ? err.message : String(err) })
+
+      if (isSpqrDesktop()) {
+        return false
+      }
     }
   }
 
   requestStartWorkSession(target, undefined, { openTab: true })
+
+  return true
 }

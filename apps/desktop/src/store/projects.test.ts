@@ -21,6 +21,7 @@ import {
   $projects,
   $projectsRpcAvailable,
   $projectTree,
+  $startWorkSessionRequest,
   addProjectFolder,
   addProjectFolders,
   applyRenamedSessionTitle,
@@ -28,6 +29,7 @@ import {
   deleteProject,
   enterProject,
   fetchProjectSessions,
+  openFolderAsProject,
   openProjectCreate,
   pickProjectFolder,
   pickProjectFolders,
@@ -671,6 +673,57 @@ describe('createProject', () => {
 
     await expect(result).rejects.toThrow('sidebar.projects.staleBackend')
     expect($projectsRpcAvailable.get()).toBe(true)
+  })
+})
+
+describe('openFolderAsProject in SPQR', () => {
+  const desktop = window.hermesDesktop
+  const outer = { id: 'p_outer', label: 'work', path: '/work', repos: [], sessionCount: 0 }
+  let request: ReturnType<typeof vi.fn>
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    window.hermesDesktop = { ...desktop, deepLinkSchemes: ['spqr'] } as Window['hermesDesktop']
+    request = vi.fn().mockResolvedValue({ project: { folders: [], id: 'p_new', name: 'site', primary_path: '/work/site' } })
+    activeGateway.mockReturnValue({ connectionState: 'open', request } as never)
+    vi.mocked(hermes.hermesApi).mockResolvedValue({ projects: [outer], active_id: null })
+    $projectsRpcAvailable.set(null)
+    $projects.set([])
+    $projectTree.set([outer])
+    $projectScope.set(ALL_PROJECTS)
+    $startWorkSessionRequest.set(null)
+  })
+
+  afterEach(() => {
+    window.hermesDesktop = desktop
+  })
+
+  it('makes a folder inside another project its own project', async () => {
+    selectDesktopPaths.mockResolvedValue(['/work/site'])
+
+    await expect(openFolderAsProject()).resolves.toBe(true)
+    expect(request).toHaveBeenCalledWith('projects.create', expect.objectContaining({ folders: ['/work/site'], name: 'site' }))
+    expect($projectScope.get()).toBe('p_new')
+    expect($startWorkSessionRequest.get()?.path).toBe('/work/site')
+  })
+
+  it('changes nothing when the folder picker is cancelled', async () => {
+    selectDesktopPaths.mockResolvedValue([])
+
+    await expect(openFolderAsProject()).resolves.toBe(false)
+    expect(request).not.toHaveBeenCalled()
+    expect($projectScope.get()).toBe(ALL_PROJECTS)
+    expect($startWorkSessionRequest.get()).toBeNull()
+  })
+
+  it('says why a folder is refused and starts no chat in it', async () => {
+    selectDesktopPaths.mockResolvedValue(['/home/me'])
+    request.mockRejectedValue(new Error('Open a project folder first'))
+
+    await expect(openFolderAsProject()).resolves.toBe(false)
+    expect(notify).toHaveBeenCalledWith(expect.objectContaining({ message: 'Open a project folder first' }))
+    expect($projectScope.get()).toBe(ALL_PROJECTS)
+    expect($startWorkSessionRequest.get()).toBeNull()
   })
 })
 

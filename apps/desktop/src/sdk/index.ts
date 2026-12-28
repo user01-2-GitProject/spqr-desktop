@@ -1950,6 +1950,9 @@ export { cn } from '@/lib/utils'
 /** SPQR: the Bots window without Hermes, listing SPQR's own bots. */
 export { SpqrBotsPane } from '@/plugins/spqr/bridge/SpqrBotsPane'
 export { gatewayActivationEpoch } from '@/store/gateway'
+/** Shows the system's folder picker and makes the picked folder the current project.
+ *  Resolves to false when the user cancels or the folder may not be used. */
+export { openFolderAsProject } from '@/store/projects'
 /** THE unread store behind `SessionStatusDot`'s emerald dot. A plugin that
  *  learns out-of-band that a session produced something the user hasn't seen
  *  (a roster poll's activity watermark, say) writes HERE rather than keeping

@@ -55,7 +55,6 @@ import {
 import { type KeybindContribution, KEYBINDS_AREA } from '@/lib/keybinds/actions'
 import { TRANSCRIPT_DIRECTIVE_AREA, type TranscriptDirectiveContribution } from '@/lib/transcript-directives'
 import { setYoloEnabled } from '@/lib/yolo-session'
-import { ForumMenu } from '@/plugins/spqr/CommandPane'
 import { $connectionsRegistry } from '@/store/connection-registry-state'
 import { watchDeadSessionPrune } from '@/store/dead-session-prune'
 import { $interfaceMode, $showsAdvancedChrome, setModeContext, toggleSimpleMode } from '@/store/interface-mode'
@@ -201,7 +200,7 @@ registry.registerMany([
     area: 'panes',
     // String fallback only (menus, drag ghosts); the tab itself renders
     // `tabTitle` below so the strip follows `display.language` once it loads.
-    title: SPQR_DESKTOP ? 'ROOMS' : translateNow('sidebar.sessions'),
+    title: SPQR_DESKTOP ? 'PROJECTS' : translateNow('sidebar.sessions'),
     // Collapsible: leaves the grid on narrow viewports (edge overlay instead).
     // dock: where a RE-ADOPTED pane lands (healed from a stale dismissal) —
     // its default-ish spot beside main, not a random same-placement stack.
@@ -213,13 +212,13 @@ registry.registerMany([
       // Standing chrome: no close gestures at all — the tab is shown/hidden
       // (zone menu Show/Hide rows + the auto-registered ⌘K toggle below).
       hideOnly: true,
-      tabTitle: () => SPQR_DESKTOP ? 'ROOMS' : <LocalizedTabTitle select={t => t.sidebar.sessions} />,
-      tabTitleText: () => SPQR_DESKTOP ? 'ROOMS' : translateNow('sidebar.sessions'),
+      tabTitle: () => SPQR_DESKTOP ? 'PROJECTS' : <LocalizedTabTitle select={t => t.sidebar.sessions} />,
+      tabTitleText: () => SPQR_DESKTOP ? 'PROJECTS' : translateNow('sidebar.sessions'),
       width: `${SIDEBAR_DEFAULT_WIDTH}px`,
       minWidth: `${SIDEBAR_DEFAULT_WIDTH}px`,
       maxWidth: `${SIDEBAR_MAX_WIDTH}px`
     },
-    render: () => SPQR_DESKTOP ? <ForumMenu /> : <WiredPane part="sidebar" />
+    render: () => <WiredPane part="sidebar" />
   },
   {
     id: 'workspace',
