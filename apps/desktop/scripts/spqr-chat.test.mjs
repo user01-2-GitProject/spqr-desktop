@@ -464,3 +464,54 @@ test('an agent picked before the chat exists answers its first message', async (
 
   assert.equal(unknown.info.provider, 'opencode')
 })
+
+test('running a prompt again keeps its files; changing its words does not bring them back', async () => {
+  const calls = []
+  const chat = openChat(fakeBrain(calls))
+  const { session_id: id } = chat['session.create']({ cwd: project })
+  const image = chat['image.attach_bytes']({ session_id: id, filename: 'a.png', content_base64: 'aGk=' })
+  const again = text => ({ confirm_truncate: true, truncate_before_user_ordinal: 0, text })
+
+  await send(chat, id, '@file:/x/note.txt\n\nread it')
+  await send(chat, id, 'read it', again('read it'))
+  assert.match(calls[1].text, /@file:\/x\/note\.txt/)
+  assert.ok(calls[1].text.includes(image.path))
+
+  await send(chat, id, 'something else', again('something else'))
+  assert.ok(!/note\.txt|a\.png/.test(calls[2].text))
+})
+
+test('reopened chats say which app version they speak, and none are archived', async () => {
+  const chat = openChat(fakeBrain([]))
+  const { session_id: id } = chat['session.create']({ cwd: project })
+
+  await send(chat, id, 'hi')
+  assert.equal(chat['session.resume']({ session_id: id }).info.desktop_contract, 8)
+
+  const engine = await startSpqrEngine({ home: path.join(root, 'engine'), cwd: project, port: 0, token: 't', logUnknown: false })
+  const list = async archived =>
+    (await (await fetch(`${engine.baseUrl}/api/profiles/sessions?archived=${archived}`, { headers: { authorization: 'Bearer t' } })).json()).sessions
+
+  try {
+    assert.ok((await list('exclude')).length > 0)
+    assert.equal((await list('only')).length, 0)
+  } finally {
+    await engine.close()
+  }
+})
+
+test('the settings pages get a field for every default setting', async () => {
+  const engine = await startSpqrEngine({ home: path.join(root, 'engine'), cwd: project, port: 0, token: 't', logUnknown: false })
+
+  try {
+    const { fields } = await (
+      await fetch(`${engine.baseUrl}/api/config/schema`, { headers: { authorization: 'Bearer t' } })
+    ).json()
+
+    assert.deepEqual(fields.fallback_providers, { type: 'list', category: 'general' })
+    assert.equal(fields['fallback.min_switch_reset_seconds'].type, 'number')
+    assert.ok(!('fallback' in fields))
+  } finally {
+    await engine.close()
+  }
+})

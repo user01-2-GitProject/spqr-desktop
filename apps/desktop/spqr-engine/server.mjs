@@ -384,6 +384,17 @@ function projectSessionsPayload(projects, projectId, sessions) {
   return { project }
 }
 
+// One form field per default setting, as Hermes builds its own.
+function configFields(config, parents = []) {
+  return Object.assign({}, ...Object.entries(config).map(([key, value]) => {
+    const route = [...parents, key]
+    if (key === '_config_version') return {}
+    if (isPlainObject(value)) return configFields(value, route)
+    const type = Array.isArray(value) ? 'list' : ['boolean', 'number'].includes(typeof value) ? typeof value : 'string'
+    return { [route.join('.')]: { type, category: parents[0] ?? 'general' } }
+  }))
+}
+
 // GET routes the app calls at startup. Values follow upstream app defaults, with
 // provider updates, logins, and external gateway state turned off in this local fixture.
 const GET = (SPQR_HOME, CWD, configState, projectsState, sessionsProvider) => ({
@@ -392,6 +403,7 @@ const GET = (SPQR_HOME, CWD, configState, projectsState, sessionsProvider) => ({
   '/api/config': url =>
     url.searchParams.get('include_defaults') === 'false' ? configState.saved() : configState.current(),
   '/api/config/defaults': () => structuredClone(configState.defaults),
+  '/api/config/schema': () => ({ fields: configFields(configState.defaults) }),
   '/api/cron/jobs': () => fixture('cron_jobs', SPQR_HOME, CWD),
   '/api/fs/default-cwd': () => ({ cwd: CWD, branch: gitBranch(CWD) }),
   '/api/model/info': () => modelInfo(),
@@ -399,7 +411,8 @@ const GET = (SPQR_HOME, CWD, configState, projectsState, sessionsProvider) => ({
   '/api/profiles': () => fixture('profiles', SPQR_HOME, CWD),
   '/api/profiles/active': () => fixture('profiles_active', SPQR_HOME, CWD),
   '/api/profiles/sessions': url => {
-    const sessions = sessionsProvider(Number(url.searchParams.get('limit')) || 50)
+    const archivedOnly = url.searchParams.get('archived') === 'only'
+    const sessions = archivedOnly ? [] : sessionsProvider(Number(url.searchParams.get('limit')) || 50)
 
     return {
       ...fixture('profiles_sessions', SPQR_HOME, CWD),

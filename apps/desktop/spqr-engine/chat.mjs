@@ -156,7 +156,8 @@ function sessionInfo(s) {
     cwd: s.cwd,
     branch: gitBranch(s.cwd),
     project: null,
-    profile_name: 'default'
+    profile_name: 'default',
+    desktop_contract: 8
   }
 }
 
@@ -284,6 +285,8 @@ export function chatRpc({ broadcast, defaultCwd, getDefaultCwd, childEnv = proce
 
     return sessionInfo(s)
   }
+
+  const withoutRefs = text => text.replace(/^@(file|folder|image|url):.*$/gm, '').trim()
 
   function rewindTo(s, index) {
     s.messages.splice(index)
@@ -478,7 +481,7 @@ export function chatRpc({ broadcast, defaultCwd, getDefaultCwd, childEnv = proce
 
       nextAccess = 'read_only'
 
-      return { ...opened(s), info: { ...sessionInfo(s), lazy: true, desktop_contract: 8 } }
+      return { ...opened(s), info: { ...sessionInfo(s), lazy: true } }
     },
 
     // Without a session_id this sets the access of the next new chat, once.
@@ -642,7 +645,7 @@ export function chatRpc({ broadcast, defaultCwd, getDefaultCwd, childEnv = proce
       if (closing) throw new Error('SPQR engine is shutting down')
       requireIdle(s)
 
-      const text = String(params.text || '').trim()
+      let text = String(params.text || '').trim()
 
       if (!text) throw new Error('message text is required')
 
@@ -654,7 +657,16 @@ export function chatRpc({ broadcast, defaultCwd, getDefaultCwd, childEnv = proce
         })
 
         if (index < 0) throw new Error('That message is no longer in this chat')
+
+        const before = s.messages[index]
+
         rewindTo(s, index)
+
+        // The app sends only the words again. The same words mean the same files.
+        if (text === withoutRefs(before.content)) {
+          text = before.content
+          s.attachments = (before.files || []).filter(file => fs.existsSync(file))
+        }
       }
 
       const attached = s.attachments || []
@@ -669,7 +681,7 @@ export function chatRpc({ broadcast, defaultCwd, getDefaultCwd, childEnv = proce
       }
 
       const userRow = ++rowCounter
-      s.messages.push({ role: 'user', content: text, row: userRow, at: Date.now() / 1000 })
+      s.messages.push({ role: 'user', content: text, row: userRow, at: Date.now() / 1000, files: attached })
       s.running = true
       s.lastActive = Date.now() / 1000
       persist()
