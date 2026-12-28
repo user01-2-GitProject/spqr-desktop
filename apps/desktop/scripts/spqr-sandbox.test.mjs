@@ -648,6 +648,46 @@ test.skipIf(skipSandbox)('the app never shows, commits or undoes a stand-in whil
   assert.equal(fs.readFileSync(path.join(project, '.mcp.json'), 'utf8'), '{"mine":1}')
 })
 
+test.skipIf(skipSandbox)('Keep leaves out a stand-in that the user staged from a terminal', async () => {
+  const git = (...args) => execFileSync('git', ['-C', project, ...args], { encoding: 'utf8' })
+  const files = () => git('show', '--name-only', '--format=', 'HEAD').split('\n').filter(Boolean).sort()
+  const context = async () => (await reviewCommitContext(project, 'git')).diff
+
+  process.env.GIT_CONFIG_GLOBAL = write(path.join(root, 'gitconfig'), '[user]\nname=t\nemail=t@example.invalid\n')
+  fs.rmSync(path.join(project, '.git'), { recursive: true })
+  git('init', '-q', '-b', 'main')
+  write(path.join(project, 'opencode.json'), '{"mine":true}')
+  git('add', '.')
+  git('commit', '-qm', 'init')
+  fs.rmSync(path.join(project, 'opencode.json'))
+
+  await whileEditing(async () => {
+    write(path.join(project, 'one.txt'), 'one')
+    git('add', '-A')
+    assert.match(git('diff', '--cached', '--name-only'), /\.mcp\.json\none\.txt\nopencode\.json\nopencode\.jsonc/)
+    assert.match(await context(), /one\.txt/)
+    assert.doesNotMatch(await context(), /mcp|opencode/)
+    await reviewCommit(project, 'during', false, 'git')
+    assert.deepEqual(files(), ['one.txt'])
+    assert.equal(git('show', 'HEAD:opencode.json'), '{"mine":true}')
+
+    write(path.join(project, 'two.txt'), 'two')
+    git('add', '-A')
+    fs.rmSync(path.join(project, '.mcp.json'))
+    write(path.join(project, '.mcp.json'), '{"mine":1}')
+  })
+  assert.doesNotMatch(await context(), /opencode/)
+  await reviewCommit(project, 'after', false, 'git')
+  assert.deepEqual(files(), ['two.txt'])
+  assert.equal(fs.readFileSync(path.join(project, '.mcp.json'), 'utf8'), '{"mine":1}')
+
+  write(path.join(project, '.mcp.json'), '{}\n')
+  git('add', '.mcp.json')
+  assert.match(await context(), /mcp/)
+  await reviewCommit(project, 'own', false, 'git')
+  assert.deepEqual(files(), ['.mcp.json'])
+})
+
 test.skipIf(skipSandbox)('the bridge works through the relay while its token stays outside', async () => {
   const launcher = program(
     'launcher',

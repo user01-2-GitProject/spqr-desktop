@@ -57,7 +57,8 @@ const ENV_KEPT = ['LANG', 'LC_ALL', 'TERM', 'TZ', 'USER']
 // Project files other programs load settings, plugins or hooks from. An editing agent may read
 // them but not change or add them.
 const GUARDED_DIRS = ['.git', '.aws', '.claude', '.codex', '.opencode', '.gemini', '.agents', '.hermes', '.omp']
-const GUARDED_FILES = ['.mcp.json', 'opencode.json', 'opencode.jsonc']
+export const GUARDED_FILES = ['.mcp.json', 'opencode.json', 'opencode.jsonc']
+export const STAND_IN_TEXT = '{}\n'
 
 export const isWithin = (dir, parent) => {
   const relative = path.relative(parent, dir)
@@ -256,7 +257,7 @@ function guardProject(cwd, home) {
   try {
     for (const file of held.filter(name => !fs.existsSync(name))) {
       if (GUARDED_DIRS.includes(path.basename(file))) fs.mkdirSync(file)
-      else fs.writeFileSync(file, '{}\n', { flag: 'wx' })
+      else fs.writeFileSync(file, STAND_IN_TEXT, { flag: 'wx' })
       placeholders.get(file).id = identity(file)
     }
     if (held.length) saveList()

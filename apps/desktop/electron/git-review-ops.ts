@@ -10,7 +10,7 @@ import path from 'node:path'
 
 import simpleGit from 'simple-git'
 
-import { isWithin, standIns } from '../spqr-engine/brains/process.mjs'
+import { GUARDED_FILES, isWithin, STAND_IN_TEXT, standIns } from '../spqr-engine/brains/process.mjs'
 
 import { plainDiff, plainStatus, requireUserFilters, type TrustedGit, trustedGit } from './git-trusted-config'
 import { resolveRequestedPathForIpc } from './hardening'
@@ -112,6 +112,28 @@ async function withoutStandIns(git) {
   const top = (await git.raw(['rev-parse', '--show-toplevel'])).replace(/\r?\n$/, '')
 
   return files.filter(file => isWithin(file, top)).map(file => `:(top,exclude,literal)${path.relative(top, file)}`)
+}
+
+/** Stand-ins that a `git add` outside the app staged. One the user wrote the same text in counts as theirs. */
+async function stagedStandIns(git, cwd) {
+  if (!plainStatus().length) {
+    return []
+  }
+
+  const names = await git.raw(['diff', '--cached', '--name-only', '--relative', '-z', '--', ...GUARDED_FILES])
+  const [folder, own, found] = [await fs.realpath(cwd), standIns(), [] as string[]]
+
+  for (const name of names.split('\0').filter(Boolean)) {
+    const file = path.join(folder, name)
+    const staged = await git.raw(['show', `:./${name}`]).catch(() => null)
+    const kept = !own.includes(file) && (await fs.readFile(file, 'utf8').catch(() => null)) === STAND_IN_TEXT
+
+    if (staged === STAND_IN_TEXT && !kept) {
+      found.push(name)
+    }
+  }
+
+  return found
 }
 
 /** The path arguments for a git command that reads the user's own files. */
@@ -676,6 +698,12 @@ async function reviewRevParse(repoPath, ref, gitBin) {
 async function reviewCommit(repoPath, message, push, gitBin) {
   const cwd = resolveRequestedPathForIpc(repoPath, { purpose: 'Review commit' })
   const git = await projectGit(cwd, gitBin, { writes: true })
+  const ours = await stagedStandIns(git, cwd)
+
+  if (ours.length) {
+    await git.raw(['reset', '-q', '--', ...ours])
+  }
+
   const status = await git.status(plainStatus())
 
   if (status.staged.length === 0) {
@@ -714,17 +742,21 @@ async function reviewCommitContext(repoPath, gitBin) {
   const git = await projectGit(cwd, gitBin).catch(() => null)
   const safe = args => git?.diff([...plainDiff(), ...args]).catch(() => '') ?? ''
 
-  let status
+  let status, ours
 
   try {
     status = await userStatus(git!)
+    ours = await stagedStandIns(git, cwd)
   } catch {
     return { diff: '', recent: '' }
   }
 
+  const without = ours.map(name => `:(exclude,literal)${name}`)
+  const staged = (await safe(['--cached', '--name-only', '--', ':/', ...without])).trim()
+
   // What will land: staged changes if any, otherwise all tracked changes vs HEAD.
   let diff = capText(
-    status.staged.length > 0 ? await safe(['--cached']) : await safe(['HEAD', ...(await userFiles(git))]),
+    staged ? await safe(['--cached', '--', ':/', ...without]) : await safe(['HEAD', ...(await userFiles(git))]),
     COMMIT_CONTEXT_DIFF_MAX_CHARS,
     'diff truncated for commit-message generation'
   )
