@@ -1892,7 +1892,7 @@ export function ChatSidebar({
                     )}
                     {inProject && enteredProject ? (
                       <div className="group/workspace flex shrink-0 items-center gap-0.5">
-                        {enteredProject.path && !enteredProject.missing && (
+                        {enteredProject.path && !spqr && (
                           <StartWorkButton repoPath={enteredProject.path} />
                         )}
                         {/* Home has no folder and no record to rename, theme, or delete. */}

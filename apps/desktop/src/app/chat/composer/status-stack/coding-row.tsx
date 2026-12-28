@@ -17,6 +17,7 @@ import { DiffCount } from '@/components/ui/diff-count'
 import type { HermesGitBranch } from '@/global'
 import { useI18n } from '@/i18n'
 import { displayPath } from '@/lib/display-path'
+import { isSpqrDesktop } from '@/lib/spqr-desktop'
 import { openWorktreeDialog, registerRepoStatusCwd, repoStatusForCwd, repoWorktreesForCwd } from '@/store/coding-status'
 import { notifyError } from '@/store/notifications'
 import { $pullRequestsByBranch, branchPrKey, refreshPullRequests } from '@/store/pull-requests'
@@ -149,6 +150,10 @@ export const CodingStatusRow = memo(function CodingStatusRow({
     ? worktrees.filter(w => w.path && !w.detached && w.branch && w.branch !== current)
     : []
 
+  // A new worktree makes a git repository of a plain folder, so SPQR offers none.
+  const canCreate = !isSpqrDesktop()
+  const showBranchMenu = Boolean(onBranchOff && (canCreate || switchTarget || otherWorktrees.length > 0))
+
   const hasLineDelta = status.added > 0 || status.removed > 0
   // Untracked files carry no line delta vs HEAD, so surface them as a count when
   // they're the only change (otherwise +/- tells the story).
@@ -172,8 +177,8 @@ export const CodingStatusRow = memo(function CodingStatusRow({
 
     return (
       <>
-        <kit.Label className={MENU_SECTION}>{s.newBranch}</kit.Label>
-        {branchItems.map(item => renderActionItem(kit, item))}
+        {canCreate && <kit.Label className={MENU_SECTION}>{s.newBranch}</kit.Label>}
+        {canCreate && branchItems.map(item => renderActionItem(kit, item))}
         {switchTarget &&
           renderActionItem(kit, {
             key: '__switch__',
@@ -185,12 +190,14 @@ export const CodingStatusRow = memo(function CodingStatusRow({
         {worktreeItems.map(item => renderActionItem(kit, item))}
         {/* Create a fresh worktree off the current HEAD (the generic "spin up a
             worktree here", mirroring the sidebar's + button). */}
-        {renderActionItem(kit, {
-          key: '__start__',
-          label: <span className="truncate">{p.startWork}</span>,
-          onSelect: () => startBranch(undefined)
-        })}
-        {onConvertBranch &&
+        {canCreate &&
+          renderActionItem(kit, {
+            key: '__start__',
+            label: <span className="truncate">{p.startWork}</span>,
+            onSelect: () => startBranch(undefined)
+          })}
+        {canCreate &&
+          onConvertBranch &&
           renderActionItem(kit, {
             key: '__convert__',
             label: <span className="truncate">{p.convertBranch}</span>,
@@ -202,7 +209,7 @@ export const CodingStatusRow = memo(function CodingStatusRow({
 
   return (
     <>
-      <ActionsContextMenu contentClassName="w-60" disabled={!onBranchOff} items={renderBranchItems}>
+      <ActionsContextMenu contentClassName="w-60" disabled={!showBranchMenu} items={renderBranchItems}>
         <StatusRow
           // The base "where am I working" strip is part of the composer surface
           // itself, so it inherits the composer's width and clipped top radius.
@@ -267,7 +274,7 @@ export const CodingStatusRow = memo(function CodingStatusRow({
                 ALWAYS laid out; only its opacity flips on hover/focus/open, so
                 revealing it never reflows the row (no layout shift). pointer-events
                 follow opacity so the invisible trigger isn't clickable at rest. */}
-            {onBranchOff && (
+            {showBranchMenu && (
               <ActionsMenu
                 align="end"
                 contentClassName="w-60"

@@ -4,6 +4,7 @@ import { TRANSLATIONS } from '@/i18n/catalog'
 import { en } from '@/i18n/en'
 
 import {
+  allKeybindActions,
   defaultBindings,
   KEYBIND_ACTIONS,
   KEYBIND_READONLY,
@@ -107,6 +108,20 @@ describe('KEYBIND_ACTIONS', () => {
       if (dictate !== voice) {
         expect(hint.includes(dictate), locale).toBe(false)
       }
+    }
+  })
+})
+
+describe('SPQR', () => {
+  it('has no shortcut that turns a plain project folder into a git repository', () => {
+    const desktop = window.hermesDesktop
+    expect(allKeybindActions().some(action => action.id === 'workspace.newWorktree')).toBe(true)
+    window.hermesDesktop = { ...desktop, deepLinkSchemes: ['spqr'] } as Window['hermesDesktop']
+
+    try {
+      expect(allKeybindActions().some(action => action.id === 'workspace.newWorktree')).toBe(false)
+    } finally {
+      window.hermesDesktop = desktop
     }
   })
 })
