@@ -330,7 +330,7 @@ const NETWORK = `
 set -e
 for network in $SPQR_BLOCKED; do ip route add unreachable "$network"; done
 ip route add 169.254.1.1 via 192.0.2.1
-exec env -i /usr/bin/setpriv --ambient-caps=-all --inh-caps=-all "$@"
+exec /usr/bin/setpriv --ambient-caps=-all --inh-caps=-all "$@"
 `
 
 // Runs inside the sandbox just before the agent: no inherited files, no Unix sockets but the ones

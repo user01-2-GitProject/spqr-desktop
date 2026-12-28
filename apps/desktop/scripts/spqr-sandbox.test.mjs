@@ -333,15 +333,13 @@ for (const id of ENABLED) {
         []
       )
 
+      assert.deepEqual({ shm: seen.shm, host: seen.host, few: seen.pids <= 4 }, { shm: 0, host: null, few: true })
       assert.deepEqual(seen.tcp, [])
       assert.deepEqual(seen.unix, id === 'codex' ? [path.join(project, 'dev.sock')] : [])
       assert.deepEqual(
         seen.sockets.filter(name => name !== path.join(project, 'dev.sock')),
         id === 'agy' ? ['/run/spqr-job/bus'] : []
       )
-      assert.equal(seen.shm, 0)
-      assert.ok(seen.pids <= 4)
-      assert.equal(seen.host, null)
       assert.deepEqual([...new Set(seen.caps)], ['0000000000000000'])
       assert.deepEqual(seen.core, [1, 1])
       assert.equal(seen.keyring, false)
@@ -512,6 +510,17 @@ test('agents are refused a project that is, holds or overlaps the home, a login 
   }
   assert.match(projectRefusal(path.join(home, 'gone'), engine), /is missing/)
   assert.equal(projectRefusal(project, engine), null)
+})
+
+test('a refused folder stops the agent before it starts, in both modes', async () => {
+  const started = path.join(root, 'started')
+
+  process.env.SPQR_OPENCODE_BIN = program('fake-opencode', `#!/bin/sh\ntouch ${started}\n`)
+  for (const access of ['read_only', 'can_edit']) {
+    await assert.rejects(run('opencode', { cwd: home, access }), /Open a project folder first/)
+    await assert.rejects(run('opencode', { cwd: path.join(home, '.codex'), access }), /where logins and settings are kept/)
+  }
+  assert.ok(!fs.existsSync(path.join(engine, 'agents/this_chat')))
 })
 
 test('without pasta an agent does not start at all', async () => {

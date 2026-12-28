@@ -186,7 +186,9 @@ export function modelOptions(session) {
   const active = brainOf(session)
 
   return {
-    providers: Object.values(BRAINS).map(b => ({
+    providers: Object.values(BRAINS)
+      .filter(b => b.access.length || b.id === active.id)
+      .map(b => ({
       slug: b.id,
       name: b.label,
       is_current: b.id === active.id,
@@ -401,10 +403,6 @@ export function chatRpc({ broadcast, defaultCwd, getDefaultCwd, childEnv = proce
     const brain = brainFor(s)
 
     try {
-      const refusal = projectRefusal(s.cwd, engineHome())
-
-      if (refusal) throw new Error(refusal)
-
       const forgotten = s.resume && brain.remembers?.(agentsDir(s)) === false
       const replay = s.resume === REPLAY || forgotten
       const earlier = s.messages.filter(m => m.row < userRow)

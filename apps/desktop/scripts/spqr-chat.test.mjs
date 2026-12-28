@@ -187,6 +187,12 @@ test('Hermes is refused in both modes, because nothing SPQR starts can confine i
   assert.ok(!fs.existsSync(path.join(root, 'started')))
 })
 
+test('the agent picker offers only agents that work in SPQR', () => {
+  const chat = openChat(fakeBrain([]))
+
+  assert.deepEqual(chat['model.options']({}).providers.map(p => p.slug).sort(), ['agy', 'claude', 'codex', 'opencode'])
+})
+
 test('access picked before the first message applies to the next new chat only', () => {
   const chat = openChat(fakeBrain([]))
 
