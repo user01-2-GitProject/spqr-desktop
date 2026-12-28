@@ -201,7 +201,7 @@ test('an unrelated invalid_params keeps the generic toast', () => {
   expect(lastMessage()).toBe('invalid_params')
 })
 
-it('names SPQR, not Hermes, when the connection is gone in SPQR, and still names the Hermes agent', () => {
+test('names SPQR, not Hermes, when the connection is gone in SPQR, and still names the Hermes agent', () => {
   const desktop = window.hermesDesktop
   window.hermesDesktop = { ...desktop, deepLinkSchemes: ['spqr'] } as Window['hermesDesktop']
 
