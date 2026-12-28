@@ -1,0 +1,172 @@
+.spqr-preview {
+  --spqr-preview-gold: #d7b46a;
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+  color: var(--ui-text-primary);
+  background:
+    radial-gradient(ellipse at 50% -10%, color-mix(in srgb, var(--spqr-preview-gold) 14%, transparent), transparent 55%),
+    color-mix(in srgb, var(--ui-bg-editor) 76%, transparent);
+  animation: spqr-preview-enter 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes spqr-preview-enter {
+  from { opacity: 0; transform: translateY(10px) scale(0.99); }
+  to { opacity: 1; transform: none; }
+}
+
+.spqr-preview-head {
+  padding: 0.875rem 1rem 0.75rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--spqr-preview-gold) 32%, var(--dt-border));
+  animation: spqr-preview-enter 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.spqr-preview-kicker {
+  color: var(--spqr-preview-gold);
+  font: 700 0.65rem var(--spqr-display, inherit);
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+}
+
+.spqr-preview-head h3 {
+  margin: 0.25rem 0 0.125rem;
+  font-size: 1.05rem;
+  letter-spacing: 0.03em;
+}
+
+.spqr-preview-head p {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  color: var(--ui-text-secondary);
+  font-size: 0.78rem;
+}
+
+.spqr-preview-head small {
+  color: var(--ui-text-tertiary);
+  font-size: 0.72rem;
+}
+
+.spqr-preview-state {
+  padding: 0.05rem 0.45rem;
+  border: 1px solid color-mix(in srgb, var(--spqr-preview-gold) 45%, transparent);
+  border-radius: 999px;
+  color: var(--spqr-preview-gold);
+  font-size: 0.68rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.spqr-preview-state[data-state='running'],
+.spqr-preview-state[data-state='queued'] {
+  animation: spqr-preview-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes spqr-preview-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--spqr-preview-gold) 45%, transparent); }
+  50% { box-shadow: 0 0 0 5px transparent; }
+}
+
+.spqr-preview-feed {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  gap: 0.625rem;
+  overflow-y: auto;
+  padding: 0.875rem 1rem 1rem;
+}
+
+.spqr-preview-post {
+  padding: 0.625rem 0.75rem;
+  border: 1px solid var(--dt-border);
+  border-left: 2px solid color-mix(in srgb, var(--spqr-preview-gold) 55%, transparent);
+  border-radius: 0.5rem;
+  background: color-mix(in srgb, var(--ui-bg-chrome) 66%, transparent);
+  animation: spqr-preview-enter 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  transition: transform 160ms ease, border-color 160ms ease, background 160ms ease;
+}
+
+.spqr-preview-post:nth-child(2) { animation-delay: 40ms; }
+.spqr-preview-post:nth-child(3) { animation-delay: 80ms; }
+.spqr-preview-post:nth-child(4) { animation-delay: 120ms; }
+.spqr-preview-post:nth-child(5) { animation-delay: 160ms; }
+.spqr-preview-post:nth-child(6) { animation-delay: 200ms; }
+
+.spqr-preview-post:hover {
+  transform: translateX(3px);
+  border-color: color-mix(in srgb, var(--spqr-preview-gold) 50%, var(--dt-border));
+}
+
+.spqr-preview-post header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.spqr-preview-post strong {
+  font-size: 0.8rem;
+}
+
+.spqr-preview-post small {
+  color: var(--ui-text-tertiary);
+  font-size: 0.68rem;
+  text-align: right;
+}
+
+.spqr-preview-post p {
+  display: -webkit-box;
+  margin: 0.3rem 0 0;
+  overflow: hidden;
+  color: var(--ui-text-secondary);
+  font-size: 0.8rem;
+  line-height: 1.45;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+
+.spqr-preview-empty {
+  color: var(--ui-text-tertiary);
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
+.spqr-cmd .spqr-hermes-agent,
+.spqr-cmd .spqr-cmd-room {
+  transition: transform 160ms ease, background 160ms ease, color 160ms ease;
+}
+
+.spqr-cmd .spqr-hermes-agent:hover,
+.spqr-cmd .spqr-cmd-room:hover {
+  transform: translateX(3px);
+}
+
+.spqr-cmd .spqr-hermes-agent:active,
+.spqr-cmd .spqr-cmd-room:active {
+  transform: translateX(1px) scale(0.99);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spqr-preview,
+  .spqr-preview-head,
+  .spqr-preview-post,
+  .spqr-preview-state {
+    animation: none;
+  }
+
+  .spqr-preview-post,
+  .spqr-cmd .spqr-hermes-agent,
+  .spqr-cmd .spqr-cmd-room {
+    transition: none;
+  }
+
+  .spqr-preview-post:hover,
+  .spqr-cmd .spqr-hermes-agent:hover,
+  .spqr-cmd .spqr-cmd-room:hover {
+    transform: none;
+  }
+}

@@ -43,6 +43,7 @@ import { LibrarySettings } from './memory/LibrarySettings'
 import { MemoryView } from './memory/MemoryView'
 import { startRomanNumerals } from './numerals'
 import { SpqrSetupSettings } from './onboarding/SpqrSetupSettings'
+import { PreviewPane } from './PreviewPane'
 import {
   listenForSettingsWindowRequests,
   restoreSettingsWindowVisibility,
@@ -126,7 +127,7 @@ function OpenFolderButton() {
  *  so Show all leaves it to its own door. */
 const SHOW_ALL_PANE_IDS = [
   'workspace', 'sessions', 'spqr:rooms', 'spqr:command', 'spqr:forum', 'spqr:bridge',
-  'spqr:everyone', 'spqr:chats', 'spqr:feynman', 'spqr:spqr:graph', 'files', 'hermes-bots:pane'
+  'spqr:everyone', 'spqr:chats', 'spqr:feynman', 'spqr:preview', 'spqr:spqr:graph', 'files', 'hermes-bots:pane'
 ] as const
 
 /** One click brings every SPQR window back and clears the remembered hides. */
@@ -216,7 +217,7 @@ const plugin: HermesPlugin = {
           ]
         : [{ id: 'rooms-button', label: 'Rooms', paneId: 'sessions', order: 18.7 }]),
       { id: 'party-button', label: 'Party', paneId: 'spqr:command', order: 18.9 },
-      { id: 'graph-button', label: 'Graph', paneId: 'spqr:spqr:graph', order: 20.75 },
+      { id: 'graph-button', label: 'Graph', paneId: 'spqr:spqr:graph', order: 20.72 },
       { id: 'files-button', label: 'Files', paneId: 'files', order: 20.76 },
       { id: 'bots-button', label: 'Bots', paneId: 'hermes-bots:pane', order: 20.77 }
     ]) {
@@ -257,6 +258,12 @@ const plugin: HermesPlugin = {
       area: TITLEBAR_AREAS.left,
       order: 20.7,
       render: () => <WindowMenu label="Varro" paneId="spqr:feynman" />
+    })
+    ctx.register({
+      id: 'preview-button',
+      area: TITLEBAR_AREAS.left,
+      order: 20.75,
+      render: () => <WindowMenu label="Preview" paneId="spqr:preview" />
     })
     ctx.register({
       id: 'settings-button',
@@ -308,6 +315,7 @@ const plugin: HermesPlugin = {
         const labelKey = window.view.startsWith('config:')
           ? `settings.sections.${window.view.slice('config:'.length)}`
           : `settings.nav.${window.labelKey}`
+
         const translated = translateNow(labelKey)
         const label = translated === labelKey ? window.title : translated
         ctx.register({
@@ -329,6 +337,22 @@ const plugin: HermesPlugin = {
       restoreSettingsWindowVisibility()
       listenForSettingsWindowRequests()
     }
+
+    ctx.register({
+      id: 'preview',
+      area: 'panes',
+      title: 'Preview',
+      data: {
+        placement: 'main',
+        width: '360px',
+        minWidth: '280px',
+        minHeight: '240px',
+        hideOnly: true,
+        lifecycleKeepAlive: true,
+        dock: { pane: 'workspace', pos: 'right', enforce: true }
+      },
+      render: () => <PreviewPane />
+    })
 
     ctx.register({
       id: 'everyone',
@@ -408,6 +432,7 @@ const plugin: HermesPlugin = {
         </Suspense>
       )
     })
+
     if (isSpqrProduct()) {
       setTreePaneHidden('spqr:settings', true)
     }
