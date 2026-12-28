@@ -257,6 +257,7 @@ export const arChrome = {
       removeFromSidebar: 'إخفاء من الشريط الجانبي',
       createdInPreviousContext: 'أُنشئ المشروع على الاتصال أو الملف الشخصي السابق. عُد إليه؛ لم يُكتب ملف IDEA.md.',
       hiddenFromSidebar: 'أُخفي من الشريط الجانبي',
+      noProject: 'بدون مشروع',
       folderMissing: 'المجلد مفقود',
       openFolderHint: 'افتح مجلد مشروع للبدء.',
       undoHide: 'تراجع',

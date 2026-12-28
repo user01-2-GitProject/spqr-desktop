@@ -40,6 +40,7 @@ export const zhProjects: NonNullable<TranslationOverrides['sidebar']>['projects'
   removeFromSidebar: '从侧边栏移除',
   createdInPreviousContext: '项目已在之前的连接或配置文件中创建。请切换回去；IDEA.md 尚未写入。',
   hiddenFromSidebar: '已从侧边栏隐藏',
+  noProject: '无项目',
   folderMissing: '文件夹不存在',
   openFolderHint: '打开一个项目文件夹即可开始。',
   undoHide: '撤销',

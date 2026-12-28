@@ -41,6 +41,7 @@ export const frProjects: NonNullable<TranslationOverrides['sidebar']>['projects'
   createdInPreviousContext:
     "Le projet a été créé sur la connexion ou le profil précédent. Revenez-y ; IDEA.md n'a pas été écrit.",
   hiddenFromSidebar: 'Masqué de la barre latérale',
+  noProject: 'Sans projet',
   folderMissing: 'Dossier introuvable',
   openFolderHint: 'Ouvrez un dossier de projet pour commencer.',
   undoHide: 'Annuler',

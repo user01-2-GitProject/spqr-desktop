@@ -36,6 +36,7 @@ export const jaProjects: NonNullable<TranslationOverrides['sidebar']>['projects'
   createdInPreviousContext:
     'プロジェクトは以前の接続またはプロファイルで作成されました。そこに戻ってください。IDEA.md は書き込まれていません。',
   hiddenFromSidebar: 'サイドバーから非表示にしました',
+  noProject: 'プロジェクトなし',
   folderMissing: 'フォルダーが見つかりません',
   openFolderHint: 'プロジェクトフォルダーを開いて始めましょう。',
   undoHide: '元に戻す',

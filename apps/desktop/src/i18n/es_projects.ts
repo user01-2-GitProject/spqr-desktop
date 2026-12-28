@@ -41,6 +41,7 @@ export const esProjects: NonNullable<TranslationOverrides['sidebar']>['projects'
   createdInPreviousContext:
     'El proyecto se creó en la conexión o el perfil anterior. Vuelve allí; no se escribió IDEA.md.',
   hiddenFromSidebar: 'Ocultado de la barra lateral',
+  noProject: 'Sin proyecto',
   folderMissing: 'Falta la carpeta',
   openFolderHint: 'Abre una carpeta de proyecto para empezar.',
   undoHide: 'Deshacer',

@@ -39,6 +39,7 @@ export interface SidebarProjectsTranslations {
   removeFromSidebar: string
   createdInPreviousContext: string
   hiddenFromSidebar: string
+  noProject: string
   folderMissing: string
   openFolderHint: string
   undoHide: string

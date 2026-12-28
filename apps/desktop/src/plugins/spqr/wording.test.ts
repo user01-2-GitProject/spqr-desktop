@@ -123,6 +123,18 @@ describe('the agent the chat hands work to', () => {
     }
   })
 
+  it('calls chats outside every project "No project" in the SPQR product, in every locale', async () => {
+    window.spqrDesktop = { identity: 'spqr' } as Window['spqrDesktop']
+    await agentLabels()
+    const { TRANSLATIONS: catalogs } = await import('@/i18n')
+
+    expect(catalogs.en.sidebar.projects.home).toBe('No project')
+
+    for (const catalog of Object.values(catalogs)) {
+      expect(catalog.sidebar.projects.home).toBe(catalog.sidebar.projects.noProject)
+    }
+  })
+
   it('is SPQR in the SPQR product, in every locale', async () => {
     window.spqrDesktop = { identity: 'spqr' } as Window['spqrDesktop']
     const labels = await agentLabels()

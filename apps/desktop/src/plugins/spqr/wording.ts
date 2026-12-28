@@ -93,6 +93,7 @@ export function applySpqrWording(): void {
       }
 
       catalogInstall.requiresHermes = requiresHermes
+      catalog.sidebar.projects.home = catalog.sidebar.projects.noProject
     }
   }
 }
