@@ -1688,6 +1688,28 @@ export async function addProjectFolders(id: string, paths: string[]): Promise<vo
   }
 }
 
+// The project that has exactly this folder. SPQR's engine compares real paths, so a
+// link or a closing slash finds it too; a Hermes gateway leaves out `folder`.
+async function projectWithFolder(path: string): Promise<{ folder: string; id: string } | null> {
+  const answer = await activeProjectsContext(writableProjectProfile())
+    .then(context =>
+      gatewayRequestOn<{ folder?: null | string; project: null | { id: string } }>(
+        context.gateway,
+        'projects.for_cwd',
+        projectParams({ cwd: path }, context.profile)
+      )
+    )
+    .catch(() => null)
+
+  if (answer?.folder !== undefined) {
+    return answer.folder && answer.project ? { folder: answer.folder, id: answer.project.id } : null
+  }
+
+  const node = $projectTree.get().find(tree => [tree, ...tree.repos].some(entry => entry.path === path))
+
+  return node ? { folder: path, id: node.id } : null
+}
+
 // ⌘O / palette "Open folder…": open a folder AS a project, upserting. A folder
 // already covered by a project (explicit or auto) just enters it; anything else
 // becomes a new project named after the folder. Either way the sidebar scopes
@@ -1697,7 +1719,7 @@ export async function addProjectFolders(id: string, paths: string[]): Promise<vo
 // Resolves to whether a folder was opened. SPQR opens exactly the picked folder,
 // also inside another project, and starts no chat in a folder its engine refuses.
 export async function openFolderAsProject(dir?: string): Promise<boolean> {
-  const target = (dir ?? (await pickProjectFolder()) ?? '').trim()
+  let target = (dir ?? (await pickProjectFolder()) ?? '').trim()
 
   if (!target) {
     return false
@@ -1707,11 +1729,11 @@ export async function openFolderAsProject(dir?: string): Promise<boolean> {
   // cloned since the last scan should enter its auto project, not double-create.
   await refreshProjectTree()
 
-  const existing = isSpqrDesktop()
-    ? $projectTree.get().find(node => [node, ...node.repos].some(({ path }) => path === target))?.id
-    : projectIdForCwd(target)
+  const spqrProject = isSpqrDesktop() ? await projectWithFolder(target) : null
+  const existing = isSpqrDesktop() ? spqrProject?.id : projectIdForCwd(target)
 
   if (existing) {
+    target = spqrProject?.folder ?? target
     setSidebarAgentsGrouped(true)
     enterProject(existing)
   } else {
@@ -1726,6 +1748,10 @@ export async function openFolderAsProject(dir?: string): Promise<boolean> {
 
       if (created) {
         enterProject(created.id)
+
+        if (isSpqrDesktop()) {
+          target = created.primary_path ?? target
+        }
       }
     } catch (err) {
       // Stale backend (no projects.* RPC) or a failed write: still open the

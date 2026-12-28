@@ -764,6 +764,8 @@ export async function startSpqrEngine({
     return projects.setActive(id)
   }
 
+  RPC['projects.for_cwd'] = params => projects.ownerOf(asObject(params).cwd)
+
   RPC['projects.project_sessions'] = params => {
     const p = asObject(params)
     const id = typeof p.project_id === 'string' ? p.project_id : typeof p.id === 'string' ? p.id : ''

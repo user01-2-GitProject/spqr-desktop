@@ -396,6 +396,16 @@ test('a folder already in a project is rejected through a symlink', async () => 
       rpcCall(engine, 'projects.create', { name: 'Second', folders: [link] }),
       /already in a project/
     )
+    for (const cwd of [link, `${real}/`]) {
+      const owner = await rpcCall(engine, 'projects.for_cwd', { cwd })
+      assert.equal(owner.project.id, first.project.id)
+      assert.equal(owner.folder, real)
+    }
+    fs.mkdirSync(path.join(real, 'nested'))
+    const nested = await rpcCall(engine, 'projects.for_cwd', { cwd: path.join(link, 'nested') })
+    assert.equal(nested.project.id, first.project.id)
+    assert.equal(nested.folder, null)
+    assert.deepEqual(await rpcCall(engine, 'projects.for_cwd', { cwd: base }), { project: null, folder: null })
     const added = await rpcCall(engine, 'projects.add_folder', { id: first.project.id, path: link })
     assert.equal(added.project.folders.length, 1)
   } finally {
@@ -937,6 +947,7 @@ test('a stored project in a folder that is refused now stays listed, but is not 
     assert.match(listed.projects[0].unusable, /can not work in your whole home folder/)
     assert.equal(listed.active_id, null)
     assert.equal((await rpcCall(engine, 'projects.set_active', { id: 'p_old' })).active_id, null)
+    assert.equal((await rpcCall(engine, 'projects.for_cwd', { cwd: folder })).folder, null)
 
     const tree = await rpcCall(engine, 'projects.tree')
     assert.equal(tree.active_id, null)

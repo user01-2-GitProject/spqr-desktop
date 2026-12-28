@@ -716,6 +716,26 @@ describe('openFolderAsProject in SPQR', () => {
     expect($startWorkSessionRequest.get()?.path).toBe('/work/site')
   })
 
+  it('opens the existing project when its folder is picked through a link', async () => {
+    selectDesktopPaths.mockResolvedValue(['/links/work/'])
+    request.mockImplementation(async method =>
+      method === 'projects.for_cwd' ? { folder: '/work', project: { id: 'p_outer' } } : { active_id: 'p_outer' }
+    )
+
+    await expect(openFolderAsProject()).resolves.toBe(true)
+    expect(request).toHaveBeenCalledWith('projects.for_cwd', expect.objectContaining({ cwd: '/links/work/' }))
+    expect(request).not.toHaveBeenCalledWith('projects.create', expect.anything())
+    expect($projectScope.get()).toBe('p_outer')
+    expect($startWorkSessionRequest.get()?.path).toBe('/work')
+  })
+
+  it('starts the chat of a new project in the folder the engine saved, not in the picked link', async () => {
+    selectDesktopPaths.mockResolvedValue(['/links/site'])
+
+    await expect(openFolderAsProject()).resolves.toBe(true)
+    expect($startWorkSessionRequest.get()?.path).toBe('/work/site')
+  })
+
   it('changes nothing when the folder picker is cancelled', async () => {
     selectDesktopPaths.mockResolvedValue([])
 

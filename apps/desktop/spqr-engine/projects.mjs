@@ -310,6 +310,14 @@ export function createProjectStore(file, refusal = () => null) {
     return best
   }
 
+  // `folder` is set when the path itself, through links too, is a folder of the project that can be used.
+  function ownerOf(cwd) {
+    const owner = resolvePathForChat(cwd)
+    if (!owner) return { project: null, folder: null }
+    const dir = owner.folder.path
+    return { project: projectPayload(owner.project), folder: realDir(cwd) === dir && !folderProblem(dir) ? dir : null }
+  }
+
   function activeProject() {
     const active = data.active_id ? get(data.active_id) : null
     const payload = active && projectPayload(active)
@@ -337,6 +345,7 @@ export function createProjectStore(file, refusal = () => null) {
     addFolder,
     delete: deleteProject,
     setActive,
+    ownerOf,
     resolvePathForChat
   }
 }
