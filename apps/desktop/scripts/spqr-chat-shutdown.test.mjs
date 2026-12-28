@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'vitest'
@@ -9,7 +9,10 @@ import { makeBrain } from '../spqr-engine/brains/cli.mjs'
 
 test('SPQR shutdown aborts and joins an active provider turn', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'spqr-chat-shutdown-'))
-  initSessions(path.join(root, 'sessions.json'))
+  const project = path.join(root, 'project')
+  await mkdir(project)
+  await mkdir(path.join(root, 'engine'))
+  initSessions(path.join(root, 'engine', 'sessions.json'))
 
   let resolveStarted
   let resolveAborted
@@ -45,7 +48,7 @@ test('SPQR shutdown aborts and joins an active provider turn', async () => {
   const chat = chatRpc({ broadcast() {}, defaultCwd: root, brains: { opencode: brain } })
 
   try {
-    const session = chat['session.create']({ cwd: root })
+    const session = chat['session.create']({ cwd: project })
     chat['prompt.submit']({ session_id: session.session_id, text: 'cancel on app shutdown' })
     await started
     await chat.close()

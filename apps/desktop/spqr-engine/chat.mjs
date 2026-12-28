@@ -9,7 +9,7 @@ import path from 'node:path'
 
 import { storeBase64, storeCopy } from './attachments.mjs'
 import { accessRefusal, makeBrain, SPECS } from './brains/cli.mjs'
-import { isWithin } from './brains/process.mjs'
+import { clearPlaceholders, isWithin, projectRefusal } from './brains/process.mjs'
 import { loadSessions, saveSessions } from './store.mjs'
 
 // Every agent that can be the Brain. The chat's model picker lists them; picking one
@@ -36,8 +36,11 @@ const accessOf = value => (value === 'can_edit' ? 'can_edit' : 'read_only')
 // Load saved chats from `file` and keep saving there. Without a call, chats live in memory only.
 export function initSessions(file) {
   storeFile = file
+  clearPlaceholders(engineHome())
 
-  for (const saved of loadSessions(file)) {
+  const loaded = loadSessions(file)
+
+  for (const saved of loaded) {
     const id = randomBytes(4).toString('hex')
 
     sessions.set(id, { ...saved, id, running: false, title: saved.title || '' })
@@ -45,6 +48,18 @@ export function initSessions(file) {
     for (const m of saved.messages) {
       rowCounter = Math.max(rowCounter, m.row)
     }
+  }
+
+  if (loaded.length) removeOrphans(new Set(loaded.map(s => s.stored)))
+}
+
+// Only the newest chats are saved, so the folders of chats that fell off the list go too.
+function removeOrphans(kept) {
+  for (const kind of ['attachments', 'agents']) {
+    const dir = path.join(engineHome(), kind)
+    const names = fs.existsSync(dir) ? fs.readdirSync(dir) : []
+
+    for (const name of names.filter(n => !kept.has(n))) fs.rmSync(path.join(dir, name), { recursive: true, force: true })
   }
 }
 
@@ -71,28 +86,17 @@ function getSession(id) {
 }
 
 // Why an agent may not edit in this chat, or null when it may.
-function editRefusal(brain, cwd) {
-  if (!brain.access.includes('can_edit')) return accessRefusal(brain, 'can_edit')
-
-  let folder
-
-  try {
-    folder = fs.realpathSync(cwd)
-  } catch {
-    return `The project folder ${cwd} is missing`
-  }
-
-  return isWithin(fs.realpathSync(os.homedir()), folder) || isWithin(path.resolve(engineHome()), folder)
-    ? 'Open a project folder first: an agent can not edit your whole home folder or disk'
-    : null
-}
+const editRefusal = (brain, cwd) =>
+  brain.access.includes('can_edit') ? projectRefusal(cwd, engineHome()) : accessRefusal(brain, 'can_edit')
 
 function replayText(messages, text) {
   const lines = []
   let bytes = 0
 
   for (const m of messages.toReversed()) {
-    const line = `${m.role === 'user' ? 'User' : 'Assistant'}: ${m.content}`
+    const files = (m.files || []).filter(file => fs.existsSync(file))
+    const attached = files.length ? `\n\nFiles attached to this message:\n${files.join('\n')}` : ''
+    const line = `${m.role === 'user' ? 'User' : 'Assistant'}: ${m.content}${attached}`
 
     bytes += Buffer.byteLength(line)
     if (bytes > REPLAY_BYTES) break
@@ -308,7 +312,7 @@ export function chatRpc({ broadcast, defaultCwd, getDefaultCwd, childEnv = proce
 
     const at = parent.messages.findIndex(m => m.row === through)
     const end = at >= 0 ? at + 1 : (count ?? parent.messages.length)
-    const messages = parent.messages.slice(0, end).map(m => ({ ...m, row: ++rowCounter }))
+    const messages = parent.messages.slice(0, end)
 
     if (!messages.length) throw new Error('nothing to branch: send a message first')
 
@@ -318,9 +322,23 @@ export function chatRpc({ broadcast, defaultCwd, getDefaultCwd, childEnv = proce
       model: parent.model,
       access: accessOf(parent.access),
       title: title || (parent.title ? `${parent.title} (branch)` : ''),
-      messages,
+      messages: [],
       resume: REPLAY
     })
+    const [from, to] = [attachmentsDir(parent), attachmentsDir(s)]
+    const moved = text => text.replaceAll(`${from}${path.sep}`, `${to}${path.sep}`)
+
+    if (fs.existsSync(from)) {
+      fs.mkdirSync(to, { recursive: true, mode: 0o700 })
+      fs.cpSync(from, to, { recursive: true })
+    }
+
+    s.messages = messages.map(m => ({
+      ...m,
+      content: moved(m.content),
+      row: ++rowCounter,
+      ...(m.files && { files: m.files.map(moved) })
+    }))
 
     if (key) branches.set(key, s.id)
     changed(s)
@@ -335,6 +353,25 @@ export function chatRpc({ broadcast, defaultCwd, getDefaultCwd, childEnv = proce
   }
 
   const attachmentsDir = s => path.join(engineHome(), 'attachments', s.stored)
+  const agentsDir = s => path.join(engineHome(), 'agents', s.stored)
+
+  // The real path of a file the user picked. A link inside the project that leads out of it is
+  // refused: an agent could have put it there under a harmless name.
+  function pickedFile(s, picked) {
+    const project = fs.realpathSync(s.cwd)
+    const named = path.resolve(s.cwd, String(picked))
+
+    if (!fs.existsSync(named)) throw new Error(`${path.basename(named)} is not a file SPQR can read`)
+
+    const real = fs.realpathSync(named)
+    const inProject = isWithin(real, project)
+
+    if (!inProject && [project, path.resolve(s.cwd)].some(dir => isWithin(named, dir))) {
+      throw new Error(`${path.basename(named)} is a link to a file outside the project. Attach that file itself instead`)
+    }
+
+    return { real, inProject }
+  }
 
   // Ends the turn that is running or about to start, and resolves once its processes are gone.
   async function interrupt(s) {
@@ -364,13 +401,12 @@ export function chatRpc({ broadcast, defaultCwd, getDefaultCwd, childEnv = proce
     const brain = brainFor(s)
 
     try {
-      if (!fs.existsSync(s.cwd)) throw new Error(`the project folder ${s.cwd} is missing`)
-
-      const refusal = accessOf(s.access) === 'can_edit' ? editRefusal(brain, s.cwd) : null
+      const refusal = projectRefusal(s.cwd, engineHome())
 
       if (refusal) throw new Error(refusal)
 
-      const replay = s.resume === REPLAY
+      const forgotten = s.resume && brain.remembers?.(agentsDir(s)) === false
+      const replay = s.resume === REPLAY || forgotten
       const earlier = s.messages.filter(m => m.row < userRow)
       const result = await brain.run({
         text: replay ? replayText(earlier, text) : text,
@@ -382,6 +418,7 @@ export function chatRpc({ broadcast, defaultCwd, getDefaultCwd, childEnv = proce
         env: childEnv,
         home: engineHome(),
         attachments: attachmentsDir(s),
+        state: agentsDir(s),
         onText: piece => {
           if (controller.signal.aborted) return
           partial += piece
@@ -532,18 +569,18 @@ export function chatRpc({ broadcast, defaultCwd, getDefaultCwd, childEnv = proce
       return { title: s.title, session_key: s.stored, pending: false }
     },
 
-    // Deletes the saved chat and its attachment copies, never the project's files.
+    // Deletes the saved chat, its attachment copies and its agents' memory, never the project's files.
     'session.delete': async params => {
       const s = getSession(params.session_id)
-      const copies = attachmentsDir(s)
+      const folders = [attachmentsDir(s), agentsDir(s)]
 
       await interrupt(s)
       sessions.delete(s.id)
       persist()
       event('sessions.changed', '')
 
-      if (path.dirname(copies) === path.join(engineHome(), 'attachments')) {
-        fs.rmSync(copies, { recursive: true, force: true })
+      if (path.basename(s.stored) === s.stored && !/^\.*$/.test(s.stored)) {
+        for (const folder of folders) fs.rmSync(folder, { recursive: true, force: true })
       }
 
       return { deleted: true }
@@ -602,7 +639,7 @@ export function chatRpc({ broadcast, defaultCwd, getDefaultCwd, childEnv = proce
     'image.attach': params => {
       const s = getSession(params.session_id)
 
-      return { attached: true, path: attach(s, storeCopy(attachmentsDir(s), params.path, params.path)) }
+      return { attached: true, path: attach(s, storeCopy(attachmentsDir(s), params.path, pickedFile(s, params.path).real)) }
     },
     'image.attach_bytes': params => {
       const s = getSession(params.session_id)
@@ -620,12 +657,12 @@ export function chatRpc({ broadcast, defaultCwd, getDefaultCwd, childEnv = proce
     // the message text, so nothing is pending until the message is sent.
     'file.attach': params => {
       const s = getSession(params.session_id)
-      const inProject = !params.data_url && isWithin(path.resolve(s.cwd, String(params.path)), path.resolve(s.cwd))
+      const { real, inProject } = params.data_url ? {} : pickedFile(s, params.path)
       const file = inProject
-        ? path.resolve(s.cwd, params.path)
+        ? real
         : params.data_url
           ? storeBase64(attachmentsDir(s), params.name, params.data_url)
-          : storeCopy(attachmentsDir(s), params.name || params.path, params.path)
+          : storeCopy(attachmentsDir(s), params.name || params.path, real)
 
       return { attached: true, path: file, ref_text: `@file:${quoteRef(file)}`, uploaded: !inProject }
     },

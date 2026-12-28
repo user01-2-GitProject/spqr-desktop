@@ -1,65 +1,66 @@
-// Starting, stopping and confining agent programs.
+// Starting, stopping and confining agent programs. Every agent is started by launch(), in three
+// layers: an outer process namespace that holds everything belonging to one turn, `pasta` with a
+// network that reaches the internet but not this computer or its local networks, and an empty
+// root folder that holds only what launch() puts there.
 
-import { spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { promisify } from 'node:util'
 
-const STOP_GRACE_MS = 2000
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+export const AGENT_HOME = '/home/spqr'
+export const BRIDGE_SOCKET = '/run/spqr-job/bridge'
 
-function descendants(pid) {
-  let children = []
+const SYSTEM_PATHS = [
+  '/usr',
+  '/bin',
+  '/sbin',
+  '/lib',
+  '/lib64',
+  '/etc/hosts',
+  '/etc/nsswitch.conf',
+  '/etc/passwd',
+  '/etc/group',
+  '/etc/ld.so.cache',
+  '/etc/localtime',
+  '/etc/ssl/certs',
+  '/etc/ssl/cert.pem',
+  '/etc/ssl/openssl.cnf',
+  '/etc/ca-certificates',
+  '/etc/pki'
+]
+const SYSTEM_ROOTS = ['/usr', '/bin', '/sbin', '/lib', '/lib64', '/etc', '/proc', '/dev', '/run', '/sys', '/boot']
+const LOGIN_PATHS = [
+  '.aws',
+  '.cache',
+  '.claude',
+  '.claude.json',
+  '.codex',
+  '.config',
+  '.gemini',
+  '.gnupg',
+  '.hermes',
+  '.local',
+  '.netrc',
+  '.npmrc',
+  '.omp',
+  '.pypirc',
+  '.spqr',
+  '.ssh'
+]
+const LOCAL_NETWORKS = ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '100.64.0.0/10', '169.254.0.0/16']
+const ENV_KEPT = ['LANG', 'LC_ALL', 'TERM', 'TZ', 'USER']
 
-  try {
-    children = fs
-      .readdirSync(`/proc/${pid}/task`)
-      .flatMap(tid => fs.readFileSync(`/proc/${pid}/task/${tid}/children`, 'utf8').split(' '))
-      .filter(Boolean)
-      .map(Number)
-  } catch {
-    return []
-  }
+// Project files other programs load settings, plugins or hooks from. An editing agent may read
+// them but not change or add them.
+const GUARDED_DIRS = ['.git', '.claude', '.codex', '.opencode', '.gemini', '.agents', '.hermes', '.omp']
+const GUARDED_FILES = ['.mcp.json', 'opencode.json', 'opencode.jsonc']
 
-  return children.flatMap(child => [child, ...descendants(child)])
-}
+export const isWithin = (dir, parent) => {
+  const relative = path.relative(parent, dir)
 
-function signalQuietly(pid, name) {
-  try {
-    process.kill(pid, name)
-
-    return true
-  } catch {
-    return false
-  }
-}
-
-async function stopTree(pid) {
-  const pids = new Set([-pid, pid, ...descendants(pid)])
-  const deadline = Date.now() + STOP_GRACE_MS
-
-  for (const p of pids) signalQuietly(p, 'SIGTERM')
-
-  while (Date.now() < deadline && [...pids].some(p => signalQuietly(p, 0))) {
-    await sleep(50)
-  }
-
-  for (const p of pids) signalQuietly(p, 'SIGKILL')
-}
-
-/** Spawn an agent in its own process group. Aborting `signal` ends the whole process tree. */
-export function spawnAgent(bin, args, { signal, ...options }) {
-  const child = spawn(bin, args, { ...options, detached: true })
-  const stop = () => {
-    if (child.pid) child.stopped = stopTree(child.pid)
-  }
-
-  if (signal?.aborted) stop()
-  else signal?.addEventListener('abort', stop, { once: true })
-
-  child.once('close', () => signal?.removeEventListener('abort', stop))
-
-  return child
+  return relative === '' || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))
 }
 
 export function abortError(signal) {
@@ -70,92 +71,413 @@ export function abortError(signal) {
   return error
 }
 
-const HIDDEN_DIRS = [
-  '.ssh',
-  '.gnupg',
-  '.aws',
-  '.config/gcloud',
-  '.config/gh',
-  '.config/spqr',
-  '.local/state/omarchy/agents',
-  '.claude',
-  '.codex',
-  '.gemini',
-  '.hermes',
-  '.omp'
-]
-const HIDDEN_FILES = ['.claude.json']
-const RUNTIME_DIR = `/run/user/${process.getuid?.()}`
-
-export const isWithin = (dir, parent) => {
-  const relative = path.relative(parent, dir)
-
-  return relative === '' || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))
+const realOr = file => {
+  try {
+    return fs.realpathSync(file)
+  } catch {
+    return path.resolve(file)
+  }
 }
 
-/**
- * The bubblewrap command that runs an agent with the disk read-only, except its own `state`
- * folders and, with `can_edit`, the project folder. Other agents' logins stay hidden.
- */
-export function confined(bin, args, { cwd, access, state = [], readable = [], binds = [] }) {
-  const home = os.homedir()
-  const project = [access === 'can_edit' ? '--bind' : '--ro-bind', cwd, cwd]
-  const dirs = HIDDEN_DIRS.map(d => path.join(home, d)).filter(d => fs.existsSync(d) && !isWithin(cwd, d))
-  const files = [...HIDDEN_FILES.map(f => path.join(home, f)), '/run/docker.sock'].filter(f => fs.existsSync(f))
+/** Why agents may not work in this folder, in words for the user, or null when they may. */
+export function projectRefusal(cwd, engineHome) {
+  let folder
 
-  for (const dir of state) fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+  try {
+    folder = fs.realpathSync(cwd)
+  } catch {
+    return `The project folder ${cwd} is missing`
+  }
 
-  return [
-    'bwrap',
-    [
-      '--die-with-parent',
-      '--new-session',
-      '--unshare-pid',
-      ...['--unsetenv', 'DISPLAY', '--unsetenv', 'WAYLAND_DISPLAY'],
-      ...['--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/tmp'],
-      ...(fs.existsSync(RUNTIME_DIR) ? ['--tmpfs', RUNTIME_DIR] : []),
-      ...project,
-      ...dirs.flatMap(d => ['--tmpfs', d]),
-      ...files.flatMap(f => ['--ro-bind', '/dev/null', f]),
-      ...state.flatMap(d => ['--bind', d, d]),
-      ...readable.flatMap(f => ['--ro-bind-try', f, f]),
-      ...binds.flatMap(([from, to]) => ['--bind', from, to]),
-      ...([...state, ...readable].some(d => isWithin(cwd, d)) ? project : []),
-      ...(access === 'can_edit' ? ['--ro-bind-try', path.join(cwd, '.git'), path.join(cwd, '.git')] : []),
-      ...['--chdir', cwd, '--', bin, ...args]
-    ]
-  ]
+  const home = realOr(os.homedir())
+  const overlaps = other => isWithin(folder, other) || isWithin(other, folder)
+
+  if (isWithin(home, folder) || folder === '/tmp' || SYSTEM_ROOTS.some(root => isWithin(folder, realOr(root)))) {
+    return 'Open a project folder first: an agent can not work in your whole home folder, disk or system folders'
+  }
+
+  const login = [...LOGIN_PATHS.map(name => realOr(path.join(home, name))), realOr(engineHome)].find(overlaps)
+
+  return login ? `Pick another project folder: ${folder} overlaps ${login}, where logins and settings are kept` : null
 }
 
-/** A session bus that reaches only the desktop keyring, for agents that keep their login there. */
-export async function keyringBus() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'spqr-bus-'))
-  const socket = path.join(dir, 'bus')
-  const bus = process.env.DBUS_SESSION_BUS_ADDRESS || `unix:path=${RUNTIME_DIR}/bus`
-  const proxy = spawn('xdg-dbus-proxy', ['--fd=3', bus, socket, '--filter', '--talk=org.freedesktop.secrets'], {
-    stdio: ['ignore', 'ignore', 'ignore', 'pipe']
-  })
-  const gone = new Promise(resolve => proxy.once('close', resolve).once('error', resolve))
-  const dispose = async () => {
-    proxy.kill()
-    await gone
-    fs.rmSync(dir, { recursive: true, force: true })
+/** The first program called `name` on PATH, skipping Omarchy's account switcher scripts. */
+export function findProgram(name) {
+  return (process.env.PATH || '')
+    .split(':')
+    .filter(dir => dir && !dir.includes('/omarchy/agent-accounts/'))
+    .map(dir => path.join(dir, name))
+    .find(file => {
+      try {
+        fs.accessSync(file, fs.constants.X_OK)
+
+        return fs.statSync(file).isFile()
+      } catch {
+        return false
+      }
+    })
+}
+
+function required(name) {
+  const file = findProgram(name)
+
+  if (!file) throw new Error(`"${name}" is not installed. SPQR needs it to keep agents inside the project folder`)
+
+  return file
+}
+
+const inSystem = file => ['/usr', '/bin', '/lib', '/lib64'].some(root => isWithin(file, root))
+
+// The agent's own program: its package folder when it has one, else the single file.
+function programFiles(program) {
+  const real = fs.realpathSync(program)
+  const files = []
+  const head = Buffer.alloc(128)
+  const fd = fs.openSync(real)
+
+  fs.readSync(fd, head)
+  fs.closeSync(fd)
+
+  const node = /^#!.*\bnode\b/.test(head.toString('latin1')) ? fs.realpathSync(required('node')) : null
+
+  if (!inSystem(real)) {
+    const root = [1, 2, 3]
+      .map(up => path.resolve(real, '../'.repeat(up)))
+      .find(dir => ['package.json', 'codex-package.json'].some(name => fs.existsSync(path.join(dir, name))))
+
+    files.push(root && !isWithin(realOr(os.homedir()), root) ? root : real)
+  }
+
+  if (node && !inSystem(node)) files.push(node)
+
+  return { real, files, path: node ? [path.dirname(node)] : [] }
+}
+
+const placeholders = new Map()
+const placeholderList = home => path.join(home, 'placeholders.json')
+
+function removePlaceholder(file) {
+  try {
+    if (fs.lstatSync(file).isDirectory()) fs.rmdirSync(file)
+    else if (fs.readFileSync(file, 'utf8') === '{}\n') fs.unlinkSync(file)
+  } catch {
+    // It holds something of the user's now, or is gone already.
+  }
+}
+
+/** Remove the empty stand-ins a crashed engine left in project folders. */
+export function clearPlaceholders(home) {
+  try {
+    JSON.parse(fs.readFileSync(placeholderList(home), 'utf8')).forEach(removePlaceholder)
+    fs.unlinkSync(placeholderList(home))
+  } catch {
+    // There were none.
+  }
+}
+
+// Only something that exists can be mounted read-only, so names that are missing get an empty
+// stand-in for the length of the turn.
+function guardProject(cwd, home) {
+  const files = [...GUARDED_DIRS, ...GUARDED_FILES].map(name => path.join(cwd, name))
+  const saveList = () => fs.writeFileSync(placeholderList(home), JSON.stringify([...placeholders.keys()]))
+  const link = files.find(file => fs.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink())
+
+  if (link) {
+    throw new Error(`"Can edit" is not possible here: ${link} is a link, so SPQR can not protect what it points to`)
+  }
+
+  const held = files.filter(file => placeholders.has(file) || !fs.existsSync(file))
+
+  for (const file of held) placeholders.set(file, (placeholders.get(file) || 0) + 1)
+  if (held.length) saveList()
+
+  const guard = {
+    files,
+    release() {
+      for (const file of held.splice(0)) {
+        const count = placeholders.get(file) - 1
+
+        if (count) placeholders.set(file, count)
+        else {
+          placeholders.delete(file)
+          removePlaceholder(file)
+        }
+      }
+
+      if (placeholders.size) saveList()
+      else fs.rmSync(placeholderList(home), { force: true })
+    }
   }
 
   try {
-    await new Promise((resolve, reject) => {
-      proxy.once('error', reject)
-      proxy.once('exit', () => reject(new Error('the keyring proxy stopped')))
-      proxy.stdio[3].once('data', resolve)
-    })
+    for (const file of held) {
+      if (GUARDED_DIRS.includes(path.basename(file))) fs.mkdirSync(file, { recursive: true })
+      else if (!fs.existsSync(file)) fs.writeFileSync(file, '{}\n')
+    }
   } catch (error) {
-    await dispose()
-    throw new Error(`could not reach the desktop keyring: ${error.message}`)
+    guard.release()
+    throw error
   }
 
-  return {
-    binds: [[socket, `${RUNTIME_DIR}/bus`]],
-    env: { DBUS_SESSION_BUS_ADDRESS: `unix:path=${RUNTIME_DIR}/bus`, XDG_RUNTIME_DIR: RUNTIME_DIR },
-    dispose
+  return guard
+}
+
+/** The keyring entry that holds agy's own login. */
+export async function keyringItem() {
+  const search = ['call', 'org.freedesktop.secrets', '/org/freedesktop/secrets', 'org.freedesktop.Secret.Service']
+  let items
+
+  try {
+    const { stdout } = await promisify(execFile)(
+      'busctl',
+      [`--address=${sessionBus()}`, '--json=short', ...search, 'SearchItems', 'a{ss}', '2'].concat([
+        'service',
+        'gemini',
+        'username',
+        'antigravity'
+      ]),
+      { timeout: 10_000 }
+    )
+
+    items = JSON.parse(stdout).data.flat()
+  } catch {
+    throw new Error('SPQR could not search the desktop keyring for the agy login')
   }
+
+  if (items.length !== 1 || !/^\/org\/freedesktop\/secrets\/[\w/]+$/.test(items[0])) {
+    throw new Error(`Expected one agy login in the desktop keyring and found ${items.length}. Sign in with agy first`)
+  }
+
+  return items[0]
+}
+
+const sessionBus = () => process.env.DBUS_SESSION_BUS_ADDRESS || `unix:path=/run/user/${process.getuid()}/bus`
+
+// Gives each connection its own bridge launcher, outside the agent's sandbox, so the agent can
+// use the bridge without holding its token.
+const BRIDGE_RELAY = `
+import os, socket, subprocess, sys
+server = socket.socket(socket.AF_UNIX)
+server.bind(sys.argv[1])
+server.listen()
+if os.fork():
+    os._exit(0)
+quiet = os.open(os.devnull, os.O_RDWR)
+for fd in (0, 1, 2):
+    os.dup2(quiet, fd)
+children = []
+while True:
+    peer, _ = server.accept()
+    children = [child for child in children if child.poll() is None]
+    children.append(subprocess.Popen(sys.argv[2:], stdin=peer, stdout=peer, stderr=quiet))
+    peer.close()
+`
+
+/** The MCP command an agent runs to reach the relay above. */
+export const BRIDGE_COMMAND = [
+  '/usr/bin/python3',
+  '-I',
+  '-S',
+  '-c',
+  `
+import os, socket, threading
+bridge = socket.socket(socket.AF_UNIX)
+bridge.connect("${BRIDGE_SOCKET}")
+def send():
+    while data := os.read(0, 65536):
+        bridge.sendall(data)
+    bridge.shutdown(socket.SHUT_WR)
+threading.Thread(target=send, daemon=True).start()
+while data := bridge.recv(65536):
+    while data:
+        data = data[os.write(1, data):]
+`
+]
+
+const OUTER = `
+set -e
+umask 077
+mkdir "$SPQR_RUN/job"
+[ -z "$SPQR_LOGIN" ] || cat <&4 >"$SPQR_RUN/login"
+exec 3>&- 4<&-
+echo 'nameserver 169.254.1.1' >"$SPQR_RUN/resolv.conf"
+if [ -n "$SPQR_KEYRING_ITEM" ]; then
+  mkfifo "$SPQR_RUN/ready"
+  root=/org/freedesktop/secrets
+  call=--call=org.freedesktop.secrets=org.freedesktop
+  xdg-dbus-proxy --fd=9 "$SPQR_BUS" "$SPQR_RUN/job/bus" --filter --see=org.freedesktop.secrets \\
+    "$call.DBus.Properties.Get@$root" \\
+    "$call.Secret.Service.OpenSession@$root" \\
+    "$call.Secret.Service.Unlock@$root" \\
+    "$call.Secret.Collection.SearchItems@$root/aliases/default" \\
+    "$call.Secret.Item.GetSecret@$SPQR_KEYRING_ITEM" \\
+    9<>"$SPQR_RUN/ready" </dev/null >/dev/null 2>&1 &
+  timeout 5 head -c1 "$SPQR_RUN/ready" >/dev/null || { echo 'SPQR could not reach the desktop keyring' >&2; exit 1; }
+fi
+[ -z "$SPQR_BRIDGE" ] || /usr/bin/python3 -I -S -c "$SPQR_RELAY" "$SPQR_RUN/job/bridge" "$SPQR_BRIDGE" "$SPQR_SLOT"
+exec pasta --quiet --log-file "$SPQR_RUN/pasta.log" --netns-only -4 --config-net \\
+  -a 192.0.2.2 -n 24 -g 192.0.2.1 --no-map-gw --dns-forward 169.254.1.1 \\
+  -t none -u none -T none -U none -- /bin/sh -c "$SPQR_NETWORK" sh "$@"
+`
+
+const NETWORK = `
+set -e
+for network in $SPQR_BLOCKED; do ip route add unreachable "$network"; done
+ip route add 169.254.1.1 via 192.0.2.1
+exec env -i /usr/bin/setpriv --ambient-caps=-all --inh-caps=-all "$@"
+`
+
+// Runs inside the sandbox just before the agent: no inherited files, no Unix sockets but the ones
+// in /run/spqr-job, no signals out, no kernel keyring, no core dumps. Landlock forbids mounting
+// once it restricts files, so an agent that brings its own bubblewrap (Codex) keeps only the
+// socket and signal scopes; its own sandbox then denies sockets to the commands it runs.
+const BOOTSTRAP = `
+import ctypes, errno, os, platform, resource, sys
+os.closerange(3, 65536)
+libc = ctypes.CDLL(None, use_errno=True)
+def checked(result):
+    if result < 0:
+        raise SystemExit("SPQR sandbox: " + os.strerror(ctypes.get_errno()))
+    return result
+if platform.machine() not in ("x86_64", "aarch64") or libc.syscall(444, 0, 0, 1) < 9:
+    raise SystemExit("SPQR needs a newer Linux kernel (Landlock 9) to keep agents inside the project folder")
+resolve_unix = 0 if sys.argv[1] == "nested" else 1 << 16
+rules = (ctypes.c_uint64 * 3)(resolve_unix, 0, 3)
+ruleset = checked(libc.syscall(444, ctypes.byref(rules), ctypes.sizeof(rules), 0))
+if resolve_unix:
+    job = os.open("/run/spqr-job", os.O_PATH | os.O_DIRECTORY)
+    rule = resolve_unix.to_bytes(8, sys.byteorder) + job.to_bytes(4, sys.byteorder)
+    checked(libc.syscall(445, ruleset, 1, rule, 0))
+    os.close(job)
+checked(libc.prctl(38, 1, 0, 0, 0))
+checked(libc.syscall(446, ruleset, 0))
+os.close(ruleset)
+seccomp = ctypes.CDLL("libseccomp.so.2")
+seccomp.seccomp_init.restype = ctypes.c_void_p
+context = ctypes.c_void_p(seccomp.seccomp_init(0x7FFF0000))
+for name in (b"keyctl", b"add_key", b"request_key"):
+    number = seccomp.seccomp_syscall_resolve_name(name)
+    if number < 0 or seccomp.seccomp_rule_add(context, 0x00050000 | errno.EPERM, number, 0):
+        raise SystemExit("SPQR sandbox: could not close the kernel keyring")
+if seccomp.seccomp_load(context):
+    raise SystemExit("SPQR sandbox: could not load the system call filter")
+resource.setrlimit(resource.RLIMIT_CORE, (1, 1))
+os.umask(0o077)
+os.execv(sys.argv[2], sys.argv[2:])
+`
+
+function innerArgs({ program, args, cwd, access, state, login, readable, attachments, env, nested, run, guarded }) {
+  const ro = (from, to = from) => ['--ro-bind', from, to]
+  const system = SYSTEM_PATHS.filter(file => fs.existsSync(file)).flatMap(file =>
+    fs.lstatSync(file).isSymbolicLink() && /^\/(s?bin|lib(64)?)$/.test(file)
+      ? ['--symlink', fs.readlinkSync(file), file]
+      : ro(file)
+  )
+  const own = programFiles(program)
+  const variables = {
+    ...Object.fromEntries(ENV_KEPT.filter(name => process.env[name]).map(name => [name, process.env[name]])),
+    HOME: AGENT_HOME,
+    PATH: ['/usr/bin', '/bin', ...own.path].join(':'),
+    TMPDIR: '/tmp',
+    ...env
+  }
+
+  return [
+    ...['/usr/bin/bwrap', '--die-with-parent', '--new-session', '--unshare-user'],
+    ...['--unshare-pid', '--unshare-ipc', '--unshare-uts', '--cap-drop', 'ALL', '--clearenv'],
+    ...['--tmpfs', '/', '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/tmp', '--tmpfs', AGENT_HOME],
+    ...system,
+    ...ro(`${run}/resolv.conf`, '/etc/resolv.conf'),
+    ...ro(`${run}/job`, '/run/spqr-job'),
+    ...own.files.flatMap(file => ro(file)),
+    ...['--bind', state.from, state.to],
+    ...(login ? ro(`${run}/login`, login.to) : []),
+    ...readable.filter(([from]) => fs.existsSync(from)).flatMap(([from, to]) => ro(from, to)),
+    ...(fs.existsSync(attachments) ? ro(attachments) : []),
+    ...[access === 'can_edit' ? '--bind' : '--ro-bind', cwd, cwd],
+    ...guarded.flatMap(file => ro(file)),
+    ...Object.entries(variables).flatMap(([name, value]) => ['--setenv', name, value]),
+    ...['--remount-ro', '/', '--chdir', cwd, '--'],
+    ...['/usr/bin/python3', '-I', '-S', '-c', BOOTSTRAP, nested ? 'nested' : 'plain', own.real, ...args]
+  ]
+}
+
+/**
+ * Start an agent program in the sandbox described at the top of this file.
+ *
+ * `cwd` must be a real path that projectRefusal() accepts. `state` is the one folder that lasts
+ * between turns, `login` the text of the agent's own login file, `readable` extra files, `nested`
+ * is for an agent that brings its own bubblewrap. Aborting `signal` ends every process of the turn
+ * by killing the first process of its namespace; the child closes when they are all gone.
+ */
+export function launch(options) {
+  const { cwd, access, state, login, home, bridge, keyring, signal, stdin, env: hostEnv = process.env } = options
+  const run = path.join(home, 'run')
+
+  for (const name of ['pasta', 'ip', 'setpriv']) required(name)
+  if (keyring) required('xdg-dbus-proxy')
+  for (const dir of [run, state.from]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+
+  const guard = access === 'can_edit' ? guardProject(cwd, home) : { files: [], release() {} }
+  let child
+
+  try {
+    const own = Object.values(os.networkInterfaces())
+      .flat()
+      .filter(address => address.family === 'IPv4' && !address.internal)
+      .map(address => `${address.address}/32`)
+
+    child = spawn(
+      required('bwrap'),
+      [
+        ...['--die-with-parent', '--unshare-user', '--unshare-pid', '--info-fd', '3'],
+        ...['--cap-drop', 'ALL', '--cap-add', 'CAP_NET_ADMIN', '--cap-add', 'CAP_SYS_ADMIN'],
+        ...['--dev-bind', '/', '/', '--proc', '/proc', '--perms', '0700', '--tmpfs', run],
+        ...['--', '/bin/sh', '-c', OUTER, 'sh'],
+        ...innerArgs({ ...options, run, guarded: guard.files, env: options.agentEnv })
+      ],
+      {
+        stdio: [stdin ? 'pipe' : 'ignore', 'pipe', 'pipe', 'pipe', 'pipe'],
+        env: {
+          ...hostEnv,
+          SPQR_RUN: run,
+          SPQR_LOGIN: login ? '1' : '',
+          SPQR_KEYRING_ITEM: keyring || '',
+          SPQR_BUS: sessionBus(),
+          SPQR_BRIDGE: bridge?.launcher || '',
+          SPQR_SLOT: bridge?.slot || '',
+          SPQR_RELAY: BRIDGE_RELAY,
+          SPQR_NETWORK: NETWORK,
+          SPQR_BLOCKED: [...new Set([...LOCAL_NETWORKS, ...own])].join(' ')
+        }
+      }
+    )
+  } catch (error) {
+    guard.release()
+    throw error
+  }
+
+  let info = ''
+  const stop = () => {
+    const first = Number(info.match(/"child-pid":\s*(\d+)/)?.[1])
+
+    if (first && signal?.aborted && child.exitCode === null && child.signalCode === null) process.kill(first, 'SIGKILL')
+  }
+
+  child.stdio[3].on('data', chunk => {
+    info += chunk
+    stop()
+  })
+  child.stdio[4].on('error', () => {})
+  child.stdio[4].end(login?.text || '')
+  signal?.addEventListener('abort', stop, { once: true })
+
+  const done = () => {
+    signal?.removeEventListener('abort', stop)
+    guard.release()
+  }
+
+  child.once('close', done).once('error', done)
+
+  return child
 }

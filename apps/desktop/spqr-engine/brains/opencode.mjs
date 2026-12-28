@@ -4,6 +4,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
+import { AGENT_HOME, BRIDGE_COMMAND } from './process.mjs'
+
 // ~/.local/bin/opencode is a mise wrapper that may try to update itself first, which can
 // hang without a terminal. Prefer the installed binary directly.
 function findBinary() {
@@ -36,17 +38,14 @@ function findBinary() {
 // opencode's built-in default model has been retired; use a free one unless told otherwise.
 export const DEFAULT_MODEL = process.env.SPQR_OPENCODE_MODEL || 'opencode/deepseek-v4.1-flash-free'
 
-const home = os.homedir()
-
 export const spec = {
   label: 'opencode',
   models: [DEFAULT_MODEL],
   access: ['read_only', 'can_edit'],
   slot: 'opencode',
   bin: findBinary,
-  sandbox: () => ({
-    state: ['.local/share/opencode', '.local/state/opencode', '.cache/opencode'].map(d => path.join(home, d))
-  }),
+  // It gets no login: the free model needs none, and its login file holds those of other services.
+  state: `${AGENT_HOME}/.opencode`,
   // --standalone: the shared background server would run the tools outside the sandbox.
   args: ({ text, model, resume }) => [
     'run',
@@ -64,6 +63,7 @@ export const spec = {
 
     return {
       OPENCODE_DISABLE_AUTOUPDATE: '1',
+      OPENCODE_DB: `${AGENT_HOME}/.opencode/opencode.db`,
       OPENCODE_CONFIG_CONTENT: JSON.stringify({
         permission: {
           '*': 'deny',
@@ -76,7 +76,7 @@ export const spec = {
           bash: change,
           external_directory: { '*': 'deny', [`${attachments}/*`]: 'allow' }
         },
-        ...(bridge ? { mcp: { spqr: { type: 'local', command: [bridge.launcher, bridge.slot], enabled: true } } } : {})
+        ...(bridge ? { mcp: { spqr: { type: 'local', command: BRIDGE_COMMAND, enabled: true } } } : {})
       })
     }
   },

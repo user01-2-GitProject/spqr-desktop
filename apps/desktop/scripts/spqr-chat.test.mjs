@@ -78,26 +78,27 @@ function script(name, body) {
   return file
 }
 
-const alive = pid => {
-  try {
-    process.kill(pid, 0)
-
-    return true
-  } catch {
-    return false
-  }
-}
+const running = marker =>
+  fs
+    .readdirSync('/proc')
+    .filter(name => /^\d+$/.test(name))
+    .filter(pid => {
+      try {
+        return fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes(marker)
+      } catch {
+        return false
+      }
+    })
 
 test('Stop ends the whole process tree, keeps the partial answer and leaves the chat usable', async () => {
-  const pids = path.join(root, 'pids')
+  const marker = `spqr-stop-${path.basename(root)}`
   process.env.SPQR_CODEX_BIN = script(
     'fake-codex',
     `#!/bin/sh
-setsid sh -c 'trap "" TERM; echo $$ >> ${pids}; while :; do sleep 1; done' >/dev/null 2>&1 &
-sleep 0.2
+setsid sh -c 'trap "" TERM HUP; setsid sh -c "trap \\"\\" TERM; while :; do sleep 1; done" ${marker}-2 & while :; do sleep 1; done' ${marker}-1 >/dev/null 2>&1 &
+sleep 0.5
 echo '{"type":"item.completed","item":{"type":"agent_message","text":"partial"}}'
-echo $$ >> ${pids}
-sleep 600
+exec sh -c 'while :; do sleep 1; done' ${marker}-3
 `
   )
   const chat = openChat(makeBrain('codex'))
@@ -105,15 +106,11 @@ sleep 600
 
   chat['prompt.submit']({ session_id: id, text: 'go' })
   await waitFor(() => events.some(e => e.type === 'message.delta'))
-  const started = await waitFor(() => {
-    const seen = fs.readFileSync(pids, 'utf8').trim().split('\n').map(Number)
-
-    return seen.length === 2 && seen
-  })
+  await waitFor(() => [1, 2, 3].every(n => running(`${marker}-${n}`).length))
 
   await chat['session.interrupt']({ session_id: id })
 
-  assert.deepEqual(started.filter(alive), [])
+  assert.deepEqual(running(marker), [])
   assert.deepEqual(completions(id)[0].payload, { text: 'partial', status: 'interrupted' })
   assert.deepEqual(contents(chat, id), ['go', 'partial'])
   process.env.SPQR_CODEX_BIN = script(
@@ -336,8 +333,9 @@ test('an agent gets its own bridge slot only when this machine has it', () => {
   const bridge = bridgeFor('codex', env)
   const args = SPECS.codex.args({ access: 'read_only', bridge }).join(' ')
 
-  assert.ok(args.includes(`mcp_servers.spqr.args=["codex"]`))
-  assert.ok(!args.includes('secret-value'))
+  assert.deepEqual(bridge, { launcher: env.SPQR_BRIDGE_LAUNCHER, slot: 'codex' })
+  assert.ok(args.includes('mcp_servers.spqr.command="/usr/bin/python3"'))
+  assert.ok(!args.includes('secret-value') && !args.includes(root))
 })
 
 const hasBwrap = (() => {
