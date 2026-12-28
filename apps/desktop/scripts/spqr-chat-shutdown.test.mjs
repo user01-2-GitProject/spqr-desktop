@@ -7,6 +7,8 @@ import { afterEach, test, vi } from 'vitest'
 import { chatRpc, initSessions } from '../spqr-engine/chat.mjs'
 import { makeBrain } from '../spqr-engine/brains/cli.mjs'
 
+const skipSandbox = process.env.SPQR_SKIP_SANDBOX_TESTS === '1'
+
 afterEach(() => vi.unstubAllEnvs())
 
 async function withoutUserSetup(root) {
@@ -101,7 +103,7 @@ test('SPQR shutdown drops a provider turn still waiting in its startup queue', a
   }
 })
 
-test('a provider process aborted after partial output cannot complete the turn', async () => {
+test.skipIf(skipSandbox)('a provider process aborted after partial output cannot complete the turn', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'spqr-provider-abort-'))
   await withoutUserSetup(root)
   const binary = path.join(root, 'fake-codex')
@@ -137,7 +139,7 @@ test('a provider process aborted after partial output cannot complete the turn',
   }
 })
 
-test('a provider process with partial output and a nonzero exit cannot complete the turn', async () => {
+test.skipIf(skipSandbox)('a provider process with partial output and a nonzero exit cannot complete the turn', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'spqr-provider-error-'))
   await withoutUserSetup(root)
   const binary = path.join(root, 'fake-codex')

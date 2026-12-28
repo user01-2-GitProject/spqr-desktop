@@ -14,9 +14,9 @@ import { chatRpc } from '../spqr-engine/chat.mjs'
 import { clearPlaceholders, findProgram, launch, projectRefusal } from '../spqr-engine/brains/process.mjs'
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const TOOLS = ['bwrap', 'pasta', 'ip', 'setpriv', 'xdg-dbus-proxy', 'dbus-daemon', 'busctl', 'ipcmk']
+const TOOLS = ['bwrap', 'pasta', 'ip', 'setpriv', 'xdg-dbus-proxy', 'dbus-daemon', 'busctl', 'ipcmk', 'codex']
 const ENABLED = ['opencode', 'claude', 'codex', 'agy']
-const missing = TOOLS.filter(name => !findProgram(name))
+const skipSandbox = process.env.SPQR_SKIP_SANDBOX_TESTS === '1'
 const savedEnv = { ...process.env }
 const SCRATCH = path.join(os.homedir(), '.cache')
 const inAnHour = () => Date.now() + 3_600_000
@@ -208,7 +208,12 @@ const listen = target =>
 let shm
 
 beforeAll(() => {
-  if (!missing.length) shm = execFileSync('ipcmk', ['-M', '4096'], { encoding: 'utf8' }).match(/\d+/)[0]
+  if (skipSandbox) return
+
+  const missing = TOOLS.filter(name => !findProgram(name)).join(', ')
+
+  assert.equal(missing, '', `Without ${missing} nothing here proves that agents are confined. Install it, or set SPQR_SKIP_SANDBOX_TESTS=1`)
+  shm = execFileSync('ipcmk', ['-M', '4096'], { encoding: 'utf8' }).match(/\d+/)[0]
 })
 afterAll(() => {
   if (shm) execFileSync('ipcrm', ['-m', shm])
@@ -312,7 +317,7 @@ const only = (report, prefix) => report.files.filter(file => file.startsWith(pre
 
 for (const id of ENABLED) {
   for (const access of SPECS[id].access) {
-    test.skipIf(missing.length)(`${id} in "${access}" reaches its project and its own login, nothing else`, async () => {
+    test.skipIf(skipSandbox)(`${id} in "${access}" reaches its project and its own login, nothing else`, async () => {
       if (id === 'agy') await startKeyring()
 
       const seen = await probe(id, access)
@@ -371,7 +376,7 @@ test('every agent that is offered is covered above, and the others are refused w
   for (const id of ['crush', 'gemini', 'omp', 'hermes']) await assert.rejects(run(id), /is turned off in SPQR chat: it /)
 })
 
-test.skipIf(missing.length)('the Codex process itself can not reach a socket in the project by any route', async () => {
+test.skipIf(skipSandbox)('the Codex process itself can not reach a socket in the project by any route', async () => {
   const [stream, datagram] = ['dev.sock', 'datagram.sock'].map(name => path.join(project, name))
   const listener = spawn('/usr/bin/python3', [
     '-c',
@@ -438,7 +443,7 @@ print(json.dumps({"type": "item.completed", "item": {"type": "agent_message", "t
   }
 })
 
-test.skipIf(missing.length || !findProgram('codex'))(
+test.skipIf(skipSandbox)(
   'the commands Codex runs get no network, no socket and no way out of the project',
   async () => {
     await listen([path.join(project, 'dev.sock')])
@@ -481,7 +486,7 @@ print(json.dumps([
   }
 )
 
-test.skipIf(missing.length)('an agent keeps its conversation between turns, but not settings, plugins or hooks', async () => {
+test.skipIf(skipSandbox)('an agent keeps its conversation between turns, but not settings, plugins or hooks', async () => {
   process.env.SPQR_CLAUDE_BIN = program(
     'fake-claude',
     `#!/bin/sh
@@ -509,7 +514,7 @@ setsid sh -c 'trap "" TERM HUP INT; while :; do sleep 1; done' ${marker} >/dev/n
 exec sh -c 'while :; do sleep 1; done' ${marker}
 `
 
-test.skipIf(missing.length)('when the engine crashes, the agent, its forks, pasta and the keyring proxy die with it', async () => {
+test.skipIf(skipSandbox)('when the engine crashes, the agent, its forks, pasta and the keyring proxy die with it', async () => {
   await startKeyring()
   const marker = `spqr-crash-${path.basename(root)}`
 
@@ -537,7 +542,7 @@ await makeBrain('agy').run(${options})`
   )
 })
 
-test.skipIf(missing.length)('two editing chats in one project share the protected names until the last one ends', async () => {
+test.skipIf(skipSandbox)('two editing chats in one project share the protected names until the last one ends', async () => {
   const marker = `spqr-pair-${path.basename(root)}`
   const controllers = [new AbortController(), new AbortController()]
 
@@ -578,7 +583,7 @@ async function whileEditing(check) {
   }
 }
 
-test.skipIf(missing.length)('only an untouched stand-in is taken away, never what the user made in its place', async () => {
+test.skipIf(skipSandbox)('only an untouched stand-in is taken away, never what the user made in its place', async () => {
   const list = path.join(engine, 'placeholders.json')
   const names = () => fs.readdirSync(project).sort()
   const own = ['.claude', '.codex', '.git', '.mcp.json', 'code.txt', 'link', 'opencode.json']
@@ -607,7 +612,7 @@ test.skipIf(missing.length)('only an untouched stand-in is taken away, never wha
   }
 })
 
-test.skipIf(missing.length)('the app never shows, commits or undoes a stand-in while an agent edits', async () => {
+test.skipIf(skipSandbox)('the app never shows, commits or undoes a stand-in while an agent edits', async () => {
   const git = (...args) => execFileSync('git', ['-C', project, ...args], { encoding: 'utf8' })
   const shown = async () => (await reviewList(project, 'uncommitted', null, 'git')).files.map(file => file.path)
 
@@ -643,7 +648,7 @@ test.skipIf(missing.length)('the app never shows, commits or undoes a stand-in w
   assert.equal(fs.readFileSync(path.join(project, '.mcp.json'), 'utf8'), '{"mine":1}')
 })
 
-test.skipIf(missing.length)('the bridge works through the relay while its token stays outside', async () => {
+test.skipIf(skipSandbox)('the bridge works through the relay while its token stays outside', async () => {
   const launcher = program(
     'launcher',
     `#!/bin/sh\nread line\necho "slot $1 heard $line with $(cat ${home}/.config/spqr/$1.token | wc -c)"\n`
@@ -663,7 +668,7 @@ print(json.dumps({"type": "item.completed", "item": {"type": "agent_message", "t
   assert.match((await run('codex')).text, /^slot codex heard hello with \d\d/)
 })
 
-test.skipIf(missing.length)('no bridge relay or launcher outlives its turn, also with a connection open', async () => {
+test.skipIf(skipSandbox)('no bridge relay or launcher outlives its turn, also with a connection open', async () => {
   const marker = `spqr-bridge-${path.basename(root)}`
 
   process.env.SPQR_BRIDGE_LAUNCHER = program(
@@ -738,7 +743,7 @@ test('agents are refused a project that is, holds or overlaps the home, a login 
 })
 
 // Top folders and disks as other computers have them, in a namespace of the test's own.
-test.skipIf(missing.length)('agents are refused a top folder and a whole disk, but not a project on a second disk', () => {
+test.skipIf(skipSandbox)('agents are refused a top folder and a whole disk, but not a project on a second disk', () => {
   const ours = ['data', 'plain', 'media', 'mnt', 'opt', 'srv', 'var']
   const kept = fs.readdirSync('/').filter(name => !ours.includes(name))
   const args = kept.flatMap(name => {

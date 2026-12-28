@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -8,6 +7,8 @@ import { afterEach, beforeEach, test, vi } from 'vitest'
 import { bridgeFor, makeBrain, SPECS } from '../spqr-engine/brains/cli.mjs'
 import { chatRpc, initSessions } from '../spqr-engine/chat.mjs'
 import { startSpqrEngine } from '../spqr-engine/server.mjs'
+
+const skipSandbox = process.env.SPQR_SKIP_SANDBOX_TESTS === '1'
 
 let root
 let project
@@ -95,7 +96,7 @@ const running = marker =>
       }
     })
 
-test('Stop ends the whole process tree, keeps the partial answer and leaves the chat usable', async () => {
+test.skipIf(skipSandbox)('Stop ends the whole process tree, keeps the partial answer and leaves the chat usable', async () => {
   const marker = `spqr-stop-${path.basename(root)}`
   process.env.SPQR_CODEX_BIN = script(
     'fake-codex',
@@ -404,17 +405,7 @@ test('an agent gets its own bridge slot only when this machine has it', () => {
   assert.ok(!args.includes('secret-value') && !args.includes(root))
 })
 
-const hasBwrap = (() => {
-  try {
-    execFileSync('bwrap', ['--ro-bind', '/', '/', 'true'], { stdio: 'ignore' })
-
-    return true
-  } catch {
-    return false
-  }
-})()
-
-test.skipIf(!hasBwrap)('the sandbox holds an agent to the project folder', async () => {
+test.skipIf(skipSandbox)('the sandbox holds an agent to the project folder', async () => {
   const outside = path.join(root, 'outside.txt')
   const inside = path.join(project, 'inside.txt')
   const bin = path.join(project, 'fake-opencode')
