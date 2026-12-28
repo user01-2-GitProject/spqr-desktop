@@ -104,6 +104,25 @@ describe('the agent the chat hands work to', () => {
     expect(Object.values(catalogs).filter(catalog => catalog.sidebar.projects.deleteConfirm.includes('Hermes'))).toEqual([])
   })
 
+  it('never calls the agent Hermes in the chat, the sidebar and Review of the SPQR product', async () => {
+    window.spqrDesktop = { identity: 'spqr' } as Window['spqrDesktop']
+    await agentLabels()
+    const { TRANSLATIONS: catalogs } = await import('@/i18n')
+    const { errorLayers, errorLayerBodies } = catalogs.en.assistant.thread
+
+    expect(errorLayers.generic).toBe("SPQR couldn't finish this reply")
+    expect(errorLayerBodies.generic).toContain('while SPQR was replying')
+    expect(catalogs.en.composer.placeholderStarting).toBe('Starting SPQR...')
+    expect(catalogs.en.composer.commandDescs['/version']).toBe('Show Hermes Agent version')
+    expect(catalogs.en.assistant.catalogInstall.requiresHermes('>=1')).toBe('Hermes >=1')
+
+    for (const { assistant, preview, prompts, sidebar, statusStack } of Object.values(catalogs)) {
+      const texts = JSON.stringify([assistant, preview, prompts, sidebar, statusStack]).replace(/"\w+":/g, '')
+
+      expect(texts).not.toMatch(/Hermes(?! (Agent|Cloud))/)
+    }
+  })
+
   it('is SPQR in the SPQR product, in every locale', async () => {
     window.spqrDesktop = { identity: 'spqr' } as Window['spqrDesktop']
     const labels = await agentLabels()

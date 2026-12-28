@@ -7,8 +7,9 @@
  *
  * The unambiguous source-app label "Hermes Desktop" becomes "SPQR" in every locale.
  * Unqualified "Hermes" can name the agent, so it stays untouched. The one English
- * app-only sentence below is rewritten explicitly. In the SPQR product the labels
- * that hand work to the agent and the projects sidebar are not about Hermes either.
+ * app-only sentence below is rewritten explicitly. In the SPQR product the texts around
+ * the chat, the sidebar and Review are not about Hermes either; the names of its own
+ * products and its version stay.
  *
  * Identifiers, keys, paths and protocol names are never touched: this only
  * sees the human-readable values of the catalog.
@@ -26,7 +27,7 @@ export function spqrWordingAnyLocale(text: string): string {
   return text.replaceAll('Hermes Desktop', APP)
 }
 
-const nameSpqr = (text: string) => text.replaceAll('Hermes', APP)
+const nameSpqr = (text: string) => text.replace(/Hermes(?! (?:Agent|Cloud))/g, APP)
 
 type Rewrite = (text: string) => string
 
@@ -72,11 +73,26 @@ export function applySpqrWording(): void {
     rewriteCatalog(catalog, locale === 'en' ? spqrWordingEnglish : spqrWordingAnyLocale)
 
     if (isSpqrProduct()) {
-      const { coding } = catalog.statusStack
+      const { catalogInstall } = catalog.assistant
+      const { requiresHermes } = catalogInstall
 
-      coding.agentShip = nameSpqr(coding.agentShip)
-      rewriteCatalog(catalog.sidebar, nameSpqr)
-      catalog.composer.newSessionPlaceholders = catalog.composer.newSessionPlaceholders.map(nameSpqr)
+      for (const section of [
+        catalog.assistant,
+        catalog.composer,
+        catalog.desktop,
+        catalog.keepAwakeOffer,
+        catalog.notifications,
+        catalog.preview,
+        catalog.promptNotices,
+        catalog.prompts,
+        catalog.sidebar,
+        catalog.statusStack,
+        catalog.tips
+      ]) {
+        rewriteCatalog(section, nameSpqr)
+      }
+
+      catalogInstall.requiresHermes = requiresHermes
     }
   }
 }

@@ -2,6 +2,7 @@ import { atom } from 'nanostores'
 
 import { translateNow } from '@/i18n'
 import { isOutOfSyncRpcParams } from '@/lib/gateway-rpc'
+import { agentName } from '@/lib/spqr-desktop'
 import { isTimeoutError } from '@/lib/with-timeout'
 import { type ErrorToastCategory, recordFriction } from '@/store/desktop-metrics'
 import { requestBackendRestart, requestRoute } from '@/store/recovery-requests'
@@ -338,6 +339,9 @@ function logErrorToDesktopLog(error: unknown, fallback: string): void {
   }
 }
 
+// The client's connection errors are matched by their text, so only the toast is renamed.
+const nameConnection = (text: string) => text.replace(/\bHermes (gateway|backend)\b/g, `${agentName()} $1`)
+
 export function notifyError(
   error: unknown,
   fallback: string,
@@ -356,8 +360,8 @@ export function notifyError(
       id: options.id,
       kind: 'error',
       title: fallback,
-      message: readable.message,
-      detail: readable.detail
+      message: nameConnection(readable.message),
+      detail: readable.detail && nameConnection(readable.detail)
     },
     category
   )

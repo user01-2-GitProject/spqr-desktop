@@ -7,6 +7,7 @@ import { coerceGatewayText, coerceThinkingText } from '@/lib/chat-runtime'
 import { playCompletionSound } from '@/lib/completion-sound'
 import { parseErrorSurface } from '@/lib/error-surface'
 import { triggerHaptic } from '@/lib/haptics'
+import { agentName } from '@/lib/spqr-desktop'
 import { billingCtaLabel, clearBillingBlock, runBillingRecovery, setBillingBlock } from '@/store/billing-block'
 import { clearSettledClarifyRequest } from '@/store/clarify'
 import { setSessionCompacting } from '@/store/compaction'
@@ -79,7 +80,7 @@ function turnFailure(payload: GatewayEventPayload | undefined, finalText: string
   }
 
   return {
-    error: coerceGatewayText(payload.error).trim() || finalText || 'Hermes reported an error',
+    error: coerceGatewayText(payload.error).trim() || finalText || `${agentName()} reported an error`,
     partial: Boolean(payload.partial),
     surface: parseErrorSurface(payload.error_surface)
   }
