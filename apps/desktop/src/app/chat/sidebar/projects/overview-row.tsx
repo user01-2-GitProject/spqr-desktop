@@ -7,6 +7,7 @@ import { Codicon } from '@/components/ui/codicon'
 import { Tip } from '@/components/ui/tooltip'
 import type { SessionInfo } from '@/hermes'
 import { useI18n } from '@/i18n'
+import { isSpqrDesktop } from '@/lib/spqr-desktop'
 import { cn } from '@/lib/utils'
 import { $sidebarShowAllSessions } from '@/store/layout'
 import { fetchProjectSessions, projectProfile } from '@/store/projects'
@@ -212,7 +213,7 @@ export function ProjectOverviewRow({
               folder" chat. New session sits outermost: it's the one you reach
               for. */}
           {!project.isNoProject && <ProjectMenu anchorRef={rowRef} isActive={isActive} project={project} />}
-          {onNewSession && !project.missing && (
+          {onNewSession && !project.missing && !(project.isNoProject && isSpqrDesktop()) && (
             <WorkspaceAddButton
               label={s.newSessionIn(project.label)}
               onClick={() => onNewSession(newSessionPath)}

@@ -1892,7 +1892,9 @@ export function ChatSidebar({
                     )}
                     {inProject && enteredProject ? (
                       <div className="group/workspace flex shrink-0 items-center gap-0.5">
-                        {enteredProject.path && <StartWorkButton repoPath={enteredProject.path} />}
+                        {enteredProject.path && !enteredProject.missing && (
+                          <StartWorkButton repoPath={enteredProject.path} />
+                        )}
                         {/* Home has no folder and no record to rename, theme, or delete. */}
                         {!enteredProject.isNoProject && (
                           <ProjectMenu
@@ -1988,7 +1990,14 @@ export function ChatSidebar({
                 open={agentsOpen}
                 pinned={false}
                 projectBackRow={
-                  inProject ? <ProjectBackRow label={s.projects.back} onClick={exitProjectScope} /> : undefined
+                  inProject ? (
+                    <>
+                      <ProjectBackRow label={s.projects.back} onClick={exitProjectScope} />
+                      {enteredProject?.missing && (
+                        <p className="px-2 py-1 text-xs text-destructive">{s.projects.folderMissing}</p>
+                      )}
+                    </>
+                  ) : undefined
                 }
                 projectContent={inProject ? enteredProjectContent : undefined}
                 projectOverview={projectOverview}

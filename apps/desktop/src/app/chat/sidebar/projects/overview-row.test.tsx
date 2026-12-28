@@ -84,6 +84,19 @@ describe('ProjectOverviewRow', () => {
     expect(screen.queryByRole('button', { name: 'New session in Test D' })).toBeNull()
   })
 
+  it('offers no new chat in Home in SPQR, where every new chat belongs to a project', () => {
+    const desktop = window.hermesDesktop
+    window.hermesDesktop = { ...desktop, deepLinkSchemes: ['spqr'] } as Window['hermesDesktop']
+
+    try {
+      render(<ProjectOverviewRow onNewSession={vi.fn()} project={{ ...project, isNoProject: true }} />)
+
+      expect(screen.queryByRole('button', { name: 'New session in Test D' })).toBeNull()
+    } finally {
+      window.hermesDesktop = desktop
+    }
+  })
+
   // Group by → Projects previews only the 3 most-recent sessions per project;
   // sessions 4+ need a visible, in-place way to be reached (#112406).
   it('offers "Show all N sessions" past the preview cap and reveals the rest of the project inline', async () => {
