@@ -381,16 +381,26 @@ print(json.dumps([
   attempt(lambda: open("made.txt", "w")),
   attempt(lambda: open("/home/spqr/.codex/sessions/x", "w")),
   attempt(lambda: open(".git/hook", "w"))]))`
-    const child = launch({
-      program: findProgram('codex'),
-      args: ['sandbox', '-c', 'sandbox_mode="workspace-write"', '--', '/usr/bin/python3', '-c', command],
-      cwd: project,
-      access: 'can_edit',
-      ...chat(),
-      state: { from: path.join(engine, 'agents/this_chat/codex'), to: SPECS.codex.state },
-      readable: [],
-      nested: true
-    })
+    const sandboxed = (...args) =>
+      launch({
+        program: findProgram('codex'),
+        args: ['sandbox', '-c', 'sandbox_mode="workspace-write"', '--', ...args],
+        cwd: project,
+        access: 'can_edit',
+        ...chat(),
+        state: { from: path.join(engine, 'agents/this_chat/codex'), to: SPECS.codex.state },
+        readable: [],
+        nested: true
+      })
+    const before = fs.readdirSync(project)
+    const stopped = sandboxed('/bin/sh', '-c', 'echo started; sleep 60')
+
+    await new Promise(resolve => stopped.stdout.once('data', resolve))
+    stopped.kill()
+    await new Promise(resolve => stopped.once('close', resolve))
+    assert.deepEqual(fs.readdirSync(project), before)
+
+    const child = sandboxed('/usr/bin/python3', '-c', command)
     let out = ''
 
     child.stdout.on('data', chunk => (out += chunk))

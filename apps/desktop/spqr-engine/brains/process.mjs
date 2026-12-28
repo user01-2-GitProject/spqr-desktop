@@ -54,7 +54,7 @@ const ENV_KEPT = ['LANG', 'LC_ALL', 'TERM', 'TZ', 'USER']
 
 // Project files other programs load settings, plugins or hooks from. An editing agent may read
 // them but not change or add them.
-const GUARDED_DIRS = ['.git', '.claude', '.codex', '.opencode', '.gemini', '.agents', '.hermes', '.omp']
+const GUARDED_DIRS = ['.git', '.aws', '.claude', '.codex', '.opencode', '.gemini', '.agents', '.hermes', '.omp']
 const GUARDED_FILES = ['.mcp.json', 'opencode.json', 'opencode.jsonc']
 
 export const isWithin = (dir, parent) => {
