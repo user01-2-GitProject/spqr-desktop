@@ -1,3 +1,5 @@
+import { isSpqrDesktop } from '@/lib/spqr-desktop'
+
 import { notifyError } from './notifications'
 
 // Window flag set by the Electron main process when it opens a standalone
@@ -169,9 +171,14 @@ export function windowConnectionOverride(): null | string {
 }
 
 // True when running inside the Electron desktop shell (the preload bridge is
-// present). The "open in new window" affordance is desktop-only.
+// present). The "open in new window" affordance is desktop-only. A second SPQR
+// window opens its whole board over the chat, so SPQR does not offer it.
 export function canOpenSessionWindow(): boolean {
-  return typeof window !== 'undefined' && typeof window.hermesDesktop?.openSessionWindow === 'function'
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.hermesDesktop?.openSessionWindow === 'function' &&
+    !isSpqrDesktop()
+  )
 }
 
 // True when the shell can open a full peer app window (⌘⇧N / "New Window").

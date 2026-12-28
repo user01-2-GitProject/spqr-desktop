@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { $activeGatewayProfile } from './profile'
 import { $sessions } from './session'
 import {
+  canOpenSessionWindow,
   isPeerInstanceWindow,
   isProfilePinnedWindow,
   openBrowserInNewWindow,
@@ -70,6 +71,14 @@ describe('openSessionInNewWindow', () => {
 
     expect(open).not.toHaveBeenCalled()
     expect(notifyError).not.toHaveBeenCalled()
+  })
+
+  it('is not offered in SPQR, whose second window is a board and not the chat', () => {
+    installBridge(vi.fn())
+    expect(canOpenSessionWindow()).toBe(true)
+
+    desktopWindow.hermesDesktop = { ...desktopWindow.hermesDesktop, deepLinkSchemes: ['spqr'] } as Window['hermesDesktop']
+    expect(canOpenSessionWindow()).toBe(false)
   })
 
   it('no-ops gracefully when the bridge is absent (web fallback)', async () => {

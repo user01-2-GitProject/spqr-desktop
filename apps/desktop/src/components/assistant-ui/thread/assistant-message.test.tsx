@@ -327,6 +327,20 @@ describe('code-keyed error card copy and actions', () => {
     expect(await screen.findByText(en.assistant.thread.errorLayers.generic)).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy()
   })
+
+  it('offers no diagnostics upload in SPQR, whose engine cannot send one', async () => {
+    const desktop = window.hermesDesktop
+    window.hermesDesktop = { ...desktop, deepLinkSchemes: ['spqr'] } as Window['hermesDesktop']
+
+    try {
+      render(<Harness assistant={failedMessage({})} />)
+
+      expect(await screen.findByRole('button', { name: en.assistant.thread.errorCopyDiagnostics })).toBeTruthy()
+      expect(screen.queryByRole('button', { name: en.assistant.thread.errorSendDiagnostics })).toBeNull()
+    } finally {
+      window.hermesDesktop = desktop
+    }
+  })
 })
 
 describe('scheduled retry at the usage-limit reset (#98852)', () => {
