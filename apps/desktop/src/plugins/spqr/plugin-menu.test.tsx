@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import type * as PluginSdk from '@hermes/plugin-sdk'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { atom } from 'nanostores'
 import { describe, expect, it, vi } from 'vitest'
 
 const hostMocks = vi.hoisted(() => ({ paneVisibility: vi.fn(() => atom(false)), revealPane: vi.fn(), undismissPane: vi.fn() }))
 
 vi.mock('@hermes/plugin-sdk', async importOriginal => {
-  const original = await importOriginal<typeof import('@hermes/plugin-sdk')>()
+  const original = await importOriginal<typeof PluginSdk>()
 
   return { ...original, host: { ...original.host, ...hostMocks } }
 })

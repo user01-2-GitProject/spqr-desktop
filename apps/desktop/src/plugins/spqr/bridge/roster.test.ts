@@ -2,8 +2,8 @@
 
 import { beforeEach, describe, expect, it, test, vi } from 'vitest'
 
+import { agentLabel, loadSpqrRoster, resolveSpqrSlot, SPQR_SLOT_KEY } from './roster'
 import type { BridgeApi } from './types'
-import { loadSpqrRoster, resolveSpqrSlot, SPQR_SLOT_KEY, agentLabel } from './roster'
 
 beforeEach(() => localStorage.clear())
 
