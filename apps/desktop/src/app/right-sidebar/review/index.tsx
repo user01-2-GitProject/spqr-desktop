@@ -227,6 +227,19 @@ export function ReviewPane() {
                 {displayPath(revertTarget.path)}
               </span>
             )}
+            {revertTarget?.deletes?.length ? (
+              <>
+                <span className="mt-3 block text-foreground">{c.revertDeletes}</span>
+                <span className="mt-1 block max-h-40 overflow-y-auto font-mono text-[0.7rem] text-(--ui-text-secondary)">
+                  {revertTarget.deletes.map(file => (
+                    <span className="block break-all" key={file}>
+                      {displayPath(file)}
+                    </span>
+                  ))}
+                </span>
+                {revertTarget.more ? <span className="mt-1 block">{c.revertKeeps(revertTarget.more)}</span> : null}
+              </>
+            ) : null}
           </>
         }
         destructive

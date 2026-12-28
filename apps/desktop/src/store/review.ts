@@ -526,12 +526,12 @@ export async function unstageReviewFile(path: null | string): Promise<void> {
   await afterMutation()
 }
 
-export async function revertReviewFile(path: null | string): Promise<void> {
+export async function revertReviewFile(path: null | string, deletes?: string[]): Promise<void> {
   if ($reviewScope.get() !== 'uncommitted') {
     return
   }
 
-  await desktopGit()?.review?.revert(repoCwd() ?? '', path)
+  await desktopGit()?.review?.revert(repoCwd() ?? '', path, ...(deletes ? [deletes] : []))
   await afterMutation()
 }
 
@@ -539,11 +539,28 @@ export async function revertReviewFile(path: null | string): Promise<void> {
 // routes through a confirm dialog. The target is `{ path }` where `path === null`
 // means "revert all"; `undefined` means no confirm is open. We wrap the path in
 // an object so the `null` ("all") case is distinguishable from "closed".
-export const $reviewRevertTarget = atom<{ path: null | string } | undefined>(undefined)
+// `deletes` names the new files that go too, `more` how many beyond those stay; only SPQR fills them.
+interface RevertTarget {
+  deletes?: string[]
+  more?: number
+  path: null | string
+}
+
+export const $reviewRevertTarget = atom<RevertTarget | undefined>(undefined)
 
 /** Open the revert confirm for a single file, or `null` for all changes. */
 export function requestRevert(path: null | string): void {
-  $reviewRevertTarget.set({ path })
+  const untracked = desktopGit()?.review?.untracked
+
+  if (!untracked || !window.hermesDesktop?.deepLinkSchemes?.includes('spqr')) {
+    $reviewRevertTarget.set({ path })
+
+    return
+  }
+
+  void untracked(repoCwd() ?? '', path)
+    .catch(() => ({ files: null, more: 0 }))
+    .then(({ files, more }) => $reviewRevertTarget.set({ deletes: files ?? [], more, path }))
 }
 
 export function cancelRevert(): void {
@@ -557,7 +574,7 @@ export async function confirmRevert(): Promise<void> {
   $reviewRevertTarget.set(undefined)
 
   if (target) {
-    await revertReviewFile(target.path)
+    await revertReviewFile(target.path, target.deletes)
   }
 }
 

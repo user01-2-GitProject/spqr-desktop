@@ -548,7 +548,9 @@ contextBridge.exposeInMainWorld('hermesDesktop', {
         ipcRenderer.invoke('hermes:git:review:diff', repoPath, filePath, scope, baseRef, staged),
       stage: (repoPath, filePath) => ipcRenderer.invoke('hermes:git:review:stage', repoPath, filePath),
       unstage: (repoPath, filePath) => ipcRenderer.invoke('hermes:git:review:unstage', repoPath, filePath),
-      revert: (repoPath, filePath) => ipcRenderer.invoke('hermes:git:review:revert', repoPath, filePath),
+      revert: (repoPath, filePath, confirmed) =>
+        ipcRenderer.invoke('hermes:git:review:revert', repoPath, filePath, confirmed),
+      untracked: (repoPath, filePath) => ipcRenderer.invoke('hermes:git:review:untracked', repoPath, filePath),
       revParse: (repoPath, ref) => ipcRenderer.invoke('hermes:git:review:revParse', repoPath, ref),
       commit: (repoPath, message, push) => ipcRenderer.invoke('hermes:git:review:commit', repoPath, message, push),
       commitContext: repoPath => ipcRenderer.invoke('hermes:git:review:commitContext', repoPath),

@@ -560,9 +560,46 @@ async function reviewUnstage(repoPath, filePath, gitBin) {
   return { ok: true }
 }
 
+const NAMED_FILES_CAP = 500
+
+// The new files an undo would delete, for its confirmation to name. Null in Hermes, whose
+// confirmation covers them without naming them.
+async function reviewUntracked(repoPath, filePath, gitBin) {
+  const cwd = resolveRequestedPathForIpc(repoPath, { purpose: 'Review untracked' })
+
+  if (!plainStatus().length) {
+    return { files: null, more: 0 }
+  }
+
+  const files = await untrackedFiles(await projectGit(cwd, gitBin), filePath)
+
+  return { files: files.slice(0, NAMED_FILES_CAP), more: Math.max(0, files.length - NAMED_FILES_CAP) }
+}
+
+// A nested repo is listed as its folder; git keeps those, and so does an undo.
+async function untrackedFiles(git, filePath) {
+  const list = ['--literal-pathspecs', 'ls-files', '--others', '--exclude-standard', '-z', '--', filePath || '.']
+
+  return (await git.raw(list)).split('\0').filter(name => name && !name.endsWith('/'))
+}
+
+// In SPQR an undo deletes only the new files its confirmation named, and takes names literally:
+// git would read a file called `*.txt` as every text file.
+async function revertNamed(git, filePath, confirmed) {
+  const deletes = (await untrackedFiles(git, filePath)).filter(name => confirmed.includes(name))
+
+  await git.raw(['--literal-pathspecs', 'checkout', 'HEAD', '--', filePath || '.']).catch(() => undefined)
+
+  if (deletes.length) {
+    await git.raw(['--literal-pathspecs', 'clean', '-f', '-q', '--', ...deletes])
+  }
+
+  return { ok: true }
+}
+
 // Discard changes back to the committed state. Destructive — the renderer
 // confirms first. Restores tracked files and removes untracked ones.
-async function reviewRevert(repoPath, filePath, gitBin) {
+async function reviewRevert(repoPath, filePath, gitBin, confirmed = []) {
   const cwd = resolveRequestedPathForIpc(repoPath, { purpose: 'Review revert' })
   const git = await projectGit(cwd, gitBin, { writes: true })
 
@@ -573,6 +610,8 @@ async function reviewRevert(repoPath, filePath, gitBin) {
     if (/^\d+ blob \S+ +BAD\t/m.test(originals)) {
       throw new Error('The original of this file is not on this computer, so undoing would lose your version.')
     }
+
+    return revertNamed(git, filePath, confirmed)
   }
 
   if (filePath) {
@@ -977,5 +1016,6 @@ export {
   reviewRevParse,
   reviewShipInfo,
   reviewStage,
-  reviewUnstage
+  reviewUnstage,
+  reviewUntracked
 }

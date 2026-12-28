@@ -3680,6 +3680,8 @@ export const en: Translations = {
       revertAll: 'Revert all',
       revertConfirm: 'Discard changes to this file and restore it to the committed state? This cannot be undone.',
       revertAllConfirm: 'Discard every change and restore files to the committed state? This cannot be undone.',
+      revertDeletes: 'These new files will be deleted for good:',
+      revertKeeps: count => `New files not listed here, which will be kept: ${count}`,
       staged: 'Staged',
       noChanges: 'No changes',
       notRepo: 'Not a git repository',

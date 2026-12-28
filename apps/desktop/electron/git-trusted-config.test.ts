@@ -6,7 +6,7 @@ import path from 'node:path'
 
 import { afterEach, beforeEach, test, vi } from 'vitest'
 
-import { fileDiffVsHead, repoStatus, reviewCommit, reviewCommitContext, reviewDiff, reviewList, reviewRevert, reviewStage, reviewUnstage } from './git-review-ops'
+import { fileDiffVsHead, repoStatus, reviewCommit, reviewCommitContext, reviewDiff, reviewList, reviewRevert, reviewStage, reviewUnstage, reviewUntracked } from './git-review-ops'
 import { listWorktrees, switchBranch } from './git-worktree-ops'
 
 let root: string
@@ -176,4 +176,40 @@ test.skipIf(process.platform === 'win32')('Hermes keeps running the hooks of a p
   fs.writeFileSync(path.join(repo, 'a.txt'), 'two\n')
   await ops.reviewCommit(repo, 'x', false, 'git')
   assert.deepEqual(traps(), ['project-hook'])
+})
+
+test('undoing never deletes a new file that was not named in the confirmation', async () => {
+  const write = (name: string, text = 'mine') => {
+    fs.mkdirSync(path.dirname(path.join(repo, name)), { recursive: true })
+    fs.writeFileSync(path.join(repo, name), text)
+  }
+
+  const has = (name: string) => fs.existsSync(path.join(repo, name))
+
+  write('.gitignore', 'ignored.txt\n')
+  write('b.txt', 'committed')
+  git(repo, 'add', '.')
+  git(repo, 'commit', '-qm', 'more')
+
+  for (const name of ['ignored.txt', 'new.txt', 'made/one.txt', 'made/two.txt', '*.txt', 'a.txt', 'b.txt']) {
+    write(name)
+  }
+
+  assert.deepEqual((await reviewUntracked(repo, null, 'git')).files.sort(), ['*.txt', 'made/one.txt', 'made/two.txt', 'new.txt'])
+  assert.deepEqual((await reviewUntracked(repo, 'made/', 'git')).files.sort(), ['made/one.txt', 'made/two.txt'])
+  assert.deepEqual((await reviewUntracked(repo, 'a.txt', 'git')).files, [])
+
+  await reviewRevert(repo, 'new.txt', 'git')
+  assert.ok(has('new.txt'))
+  await reviewRevert(repo, '*.txt', 'git', ['*.txt'])
+  assert.ok(!has('*.txt') && has('new.txt'))
+  assert.equal(fs.readFileSync(path.join(repo, 'b.txt'), 'utf8'), 'mine')
+
+  await reviewRevert(repo, null, 'git')
+  assert.equal(fs.readFileSync(path.join(repo, 'a.txt'), 'utf8'), 'one\n')
+  assert.ok(has('new.txt') && has('made/one.txt') && has('made/two.txt'))
+
+  await reviewRevert(repo, null, 'git', ['made/one.txt', 'ignored.txt', 'a.txt', '../fired'])
+  assert.ok(!has('made/one.txt'))
+  assert.ok(has('made/two.txt') && has('new.txt') && has('ignored.txt') && has('a.txt') && fs.existsSync(fired))
 })

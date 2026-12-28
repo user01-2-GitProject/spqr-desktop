@@ -2225,6 +2225,8 @@
   "starmap.title": ["ar"],
   "starmap.viewGraph": ["ar"],
   "statusStack.coding.readOnlyScope": ["de","es","fr","ru"],
+  "statusStack.coding.revertDeletes": ["ar","de","es","fr","ja","ru","zh","zh-hant"],
+  "statusStack.coding.revertKeeps": ["ar","de","es","fr","ja","ru","zh","zh-hant"],
   "statusStack.control.dueWaitingForIdle": ["ar"],
   "tips.close": ["ru"],
   "tips.items.artifacts.text": ["ru"],
