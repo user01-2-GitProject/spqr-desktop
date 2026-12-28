@@ -247,14 +247,19 @@ export function MemoryGraph({ notes, selectedId, onSelect, copy = DEFAULT_MEMORY
   const large = graph.nodes.length > LARGE_GRAPH
   const ranked = useMemo(() => byDegree(graph), [graph])
   const screenGap = SPIRAL_SPACING * view.scale
+
   const labelled = useMemo(() => {
     if (visibleNodes.length <= LABEL_LIMIT) {return null}
+
     if (large && screenGap >= ALL_LABEL_GAP) {return null}
     const ids = new Set<string>(selectedId ? [selectedId] : [])
     ranked.filter(id => id !== selectedId && neighbors.has(id)).slice(0, NEIGHBOR_LABELS).forEach(id => ids.add(id))
+
     if (!large || screenGap >= HUB_LABEL_GAP) {ranked.slice(0, HUB_LABELS).forEach(id => ids.add(id))}
+
     return ids
   }, [large, neighbors, ranked, screenGap, selectedId, visibleNodes.length])
+
   // A big library keeps notes and labels a constant size on screen at any zoom.
   const ink = large ? 1 / view.scale : 1
   const visibleIds = new Set(visibleNodes.map(node => node.id))
@@ -376,7 +381,7 @@ export function MemoryGraph({ notes, selectedId, onSelect, copy = DEFAULT_MEMORY
           />
           {copy.neighbors}
         </label>
-        <span>{copy.count(visibleNodes.length, visibleEdges.length)}</span>
+        {notes.length > 0 && <span>{copy.count(visibleNodes.length, visibleEdges.length)}</span>}
       </div>
       {notes.length === 0 ? (
         <p data-part="memory-graph-empty">{copy.empty}</p>
