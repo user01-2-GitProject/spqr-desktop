@@ -179,7 +179,16 @@ export function resolveNewSessionCwd(): string {
     }
   }
 
-  return workspaceCwdForNewSession()
+  return workspaceCwdForNewSession() || rememberedProjectCwd()
+}
+
+// SPQR's engine runs a chat without a folder in the active project, so say so up front.
+function rememberedProjectCwd(): string {
+  if (!$connection.get()?.localFiles) {
+    return ''
+  }
+
+  return $projects.get().find(project => project.id === $activeProjectId.get())?.primary_path ?? ''
 }
 
 // Entering a project moves the live workspace only when main holds a fresh
