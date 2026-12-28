@@ -110,8 +110,35 @@ test.each([
   expect((await service.listedJobs()).map(job => [job.task_id, job.access])).toEqual([['external', 'unknown'], ['local', 'read_only']])
   expect(warn).toHaveBeenCalledTimes(1)
   expect(warn.mock.calls[0]?.[0]).toContain('codex')
+  expect(service.unreadJobSlots()).toEqual(['codex'])
   await service.listedJobs()
   expect(warn).toHaveBeenCalledTimes(1)
+  expect(service.unreadJobSlots()).toEqual(['codex'])
+  warn.mockRestore()
+})
+
+test('a slot stops being unread once its jobs are listed again', async () => {
+  const { configDir, root } = sandbox()
+  writeFileSync(path.join(configDir, 'codex.token'), '')
+  writeFileSync(path.join(configDir, 'bridge.sock'), '')
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+  let broken = true
+  const service = new BridgeService({ configDir, repo: path.join(root, 'bridge') }, path.join(root, 'state'), () => ({
+    callTool: vi.fn(async (tool: string) => {
+      if (tool === 'list_tasks' && broken) {throw new Error('list_tasks timed out')}
+
+      return tool === 'list_tasks' ? { tasks: [] } : { agents: [] }
+    }),
+    close: vi.fn()
+  }))
+  await service.agents('codex')
+  await service.listedJobs()
+  broken = false
+  await service.agents('codex')
+  expect(service.unreadJobSlots()).toEqual(['codex'])
+  await service.listedJobs()
+
+  expect(service.unreadJobSlots()).toEqual([])
   warn.mockRestore()
 })
 
@@ -129,7 +156,10 @@ test('listing jobs starts no launcher for a slot this desktop has not used', asy
   expect(makeClient).toHaveBeenCalledTimes(1)
 })
 
-test('older bridge without list_tasks retains local history', async () => {
+test.each([
+  'Unknown tool: list_tasks',
+  'unknown_tool: unknown bridge tool'
+])('older bridge without list_tasks retains local history and is no error: %s', async reason => {
   const { configDir, jobsFile, root } = sandbox()
   const repo = path.join(root, 'bridge')
   const stateDir = path.join(root, 'state')
@@ -139,7 +169,7 @@ test('older bridge without list_tasks retains local history', async () => {
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
   const service = new BridgeService({ configDir, repo }, stateDir, () => ({
     callTool: vi.fn(async (tool: string) => {
-      if (tool === 'list_tasks') {throw new Error('Unknown tool: list_tasks')}
+      if (tool === 'list_tasks') {throw new Error(reason)}
 
       return { agents: [] }
     }),
@@ -148,6 +178,7 @@ test('older bridge without list_tasks retains local history', async () => {
   await service.agents('codex')
 
   expect(await service.listedJobs()).toEqual([storedJob('local')])
+  expect(service.unreadJobSlots()).toEqual([])
   expect(warn).not.toHaveBeenCalled()
   warn.mockRestore()
 })

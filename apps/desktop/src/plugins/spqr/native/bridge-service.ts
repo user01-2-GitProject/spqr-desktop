@@ -109,6 +109,7 @@ function text(value: unknown, field: string, max: number, required = true): stri
 export class BridgeService {
   private clients = new Map<string, Pick<McpStdioClient, 'callTool' | 'close'>>()
   private readonly answering = new Set<string>()
+  private readonly unread = new Set<string>()
   private readonly jobsFile: string
   private readonly forumTeamsFile: string
   private readonly runSystemctl: SystemctlRunner
@@ -400,18 +401,27 @@ export class BridgeService {
       const { tasks } = (await this.call(slot, 'list_tasks', { limit: 100 })) as { tasks?: unknown }
 
       if (!Array.isArray(tasks)) {throw new Error('invalid list_tasks response')}
+      this.unread.delete(slot)
 
       return tasks
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error)
 
-      if (!reason.includes('Unknown tool: list_tasks')) {
+      if (/Unknown tool: list_tasks|unknown_tool/.test(reason)) {
+        this.unread.delete(slot)
+      } else {
         this.answering.delete(slot)
+        this.unread.add(slot)
         console.warn(`[spqr] Rubicon jobs for slot ${slot} could not be read: ${reason}`)
       }
 
       return []
     }
+  }
+
+  /** Slots whose last job listing failed, so `listedJobs()` lacks what only the Bridge knows. */
+  unreadJobSlots(): string[] {
+    return [...this.unread]
   }
 
   jobs(): StoredJob[] {
@@ -443,6 +453,7 @@ export class BridgeService {
     for (const client of this.clients.values()) {client.close()}
     this.clients.clear()
     this.answering.clear()
+    this.unread.clear()
   }
 
   /** SPQR setup chose a Bridge folder: drop connections made through the old one. */

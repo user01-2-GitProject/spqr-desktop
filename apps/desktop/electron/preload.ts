@@ -21,6 +21,7 @@ const spqrBridge = {
   get: (input: unknown) => ipcRenderer.invoke('spqr:bridge:get', input),
   cancel: (input: unknown) => ipcRenderer.invoke('spqr:bridge:cancel', input),
   jobs: () => ipcRenderer.invoke('spqr:bridge:jobs'),
+  unreadJobSlots: () => ipcRenderer.invoke('spqr:bridge:unread-job-slots'),
   writeForumTopic: (input: unknown) => ipcRenderer.invoke('spqr:bridge:forum-write', input)
 }
 
