@@ -2,6 +2,7 @@ import { useStore } from '@nanostores/react'
 import { useEffect, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
+import { Tip } from '@/components/ui/tooltip'
 import type { HermesGateway } from '@/hermes'
 import { Lock, Pencil } from '@/lib/icons'
 import { cn } from '@/lib/utils'
@@ -73,21 +74,25 @@ export function AccessSwitch({
   }
 
   return (
-    <Button
-      aria-checked={canEdit}
-      className={cn(
-        'h-(--composer-control-size) shrink-0 gap-1 rounded-md px-2 text-xs font-normal',
-        canEdit ? 'text-foreground' : 'text-(--ui-text-tertiary)'
-      )}
-      disabled={busy}
-      onClick={() => void toggle()}
-      role="switch"
-      title={canEdit ? 'The agent can change files in this project folder' : 'The agent can look but not change files'}
-      type="button"
-      variant="ghost"
+    <Tip
+      label={canEdit ? 'The agent can change files in this project folder' : 'The agent can look but not change files'}
+      placement="control"
     >
-      <Icon className="size-3.5" />
-      {canEdit ? 'Can edit' : 'Read only'}
-    </Button>
+      <Button
+        aria-checked={canEdit}
+        className={cn(
+          'h-(--composer-control-size) shrink-0 gap-1 rounded-md px-2 text-xs font-normal',
+          canEdit ? 'text-foreground' : 'text-(--ui-text-tertiary)'
+        )}
+        disabled={busy}
+        onClick={() => void toggle()}
+        role="switch"
+        type="button"
+        variant="ghost"
+      >
+        <Icon className="size-3.5" />
+        {canEdit ? 'Can edit' : 'Read only'}
+      </Button>
+    </Tip>
   )
 }
