@@ -235,7 +235,14 @@ export class BridgeService {
   }
 
   async agents(slot: unknown) {
-    return this.call(this.slot(slot), 'list_agents', {})
+    const name = this.slot(slot)
+
+    try {
+      return await this.call(name, 'list_agents', {})
+    } catch (error) {
+      this.unread.add(name)
+      throw error
+    }
   }
 
   async start(raw: unknown) {
@@ -419,7 +426,7 @@ export class BridgeService {
     }
   }
 
-  /** Slots whose last job listing failed, so `listedJobs()` lacks what only the Bridge knows. */
+  /** Slots that refused their last job listing or connection, so `listedJobs()` lacks what only the Bridge knows. */
   unreadJobSlots(): string[] {
     return [...this.unread]
   }

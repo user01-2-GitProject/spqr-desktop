@@ -117,6 +117,21 @@ test.each([
   warn.mockRestore()
 })
 
+test('a slot that refuses the connection is unread before it ever listed jobs', async () => {
+  const { configDir, root } = sandbox()
+  writeFileSync(path.join(configDir, 'codex.token'), '')
+  writeFileSync(path.join(configDir, 'bridge.sock'), '')
+  const service = new BridgeService({ configDir, repo: path.join(root, 'bridge') }, path.join(root, 'state'), () => ({
+    callTool: vi.fn(async () => {throw new Error('expired token')}),
+    close: vi.fn()
+  }))
+
+  await expect(service.agents('codex')).rejects.toThrow('expired token')
+  await service.listedJobs()
+
+  expect(service.unreadJobSlots()).toEqual(['codex'])
+})
+
 test('a slot stops being unread once its jobs are listed again', async () => {
   const { configDir, root } = sandbox()
   writeFileSync(path.join(configDir, 'codex.token'), '')
