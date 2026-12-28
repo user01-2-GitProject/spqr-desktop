@@ -43,6 +43,7 @@ export const deProjects: NonNullable<TranslationOverrides['sidebar']>['projects'
   hiddenFromSidebar: 'Aus der Sidebar ausgeblendet',
   noProject: 'Ohne Projekt',
   folderMissing: 'Ordner fehlt',
+  folderUnusable: 'Ordner nicht nutzbar',
   openFolderHint: 'Öffne einen Projektordner, um zu beginnen.',
   undoHide: 'Rückgängig',
   createFailed: 'Projekt konnte nicht erstellt werden',

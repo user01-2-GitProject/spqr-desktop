@@ -264,6 +264,15 @@ describe('resolveNewSessionCwd', () => {
     $activeProjectId.set(null)
   })
 
+  it('never starts a chat in a project whose folder can not be used', () => {
+    $projectTree.set([
+      { id: 'p1', label: 'home', path: '/home/me', repos: [], sessionCount: 0, unusable: 'Open a project folder first' }
+    ])
+    $projectScope.set('p1')
+    expect(resolveNewSessionCwd()).toBe('/home/user/configured')
+    $projectTree.set([])
+  })
+
   beforeEach(() => {
     $projectScope.set(ALL_PROJECTS)
     applyConfiguredDefaultProjectDir('/home/user/configured')

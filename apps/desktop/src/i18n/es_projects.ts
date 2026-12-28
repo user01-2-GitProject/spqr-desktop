@@ -43,6 +43,7 @@ export const esProjects: NonNullable<TranslationOverrides['sidebar']>['projects'
   hiddenFromSidebar: 'Ocultado de la barra lateral',
   noProject: 'Sin proyecto',
   folderMissing: 'Falta la carpeta',
+  folderUnusable: 'Carpeta no utilizable',
   openFolderHint: 'Abre una carpeta de proyecto para empezar.',
   undoHide: 'Deshacer',
   createFailed: 'No se pudo crear el proyecto',

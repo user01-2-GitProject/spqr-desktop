@@ -30,7 +30,8 @@ vi.mock('@/i18n', () => ({
           toggle: (label: string, open: boolean) => `${open ? 'Show' : 'Hide'} ${label} sessions`,
           showAllCount: (count: number) => `Show all ${count} sessions`,
           autoDiscovered: 'Auto-discovered',
-          folderMissing: 'Folder is missing'
+          folderMissing: 'Folder is missing',
+          folderUnusable: "Folder can't be used"
         },
         showMoreIn: (count: number, label: string) => `Show ${count} more in ${label}`
       }
@@ -77,10 +78,13 @@ describe('ProjectOverviewRow', () => {
     expect(screen.queryByRole('button', { name: 'Show Test D sessions' })).toBeNull()
   })
 
-  it('says that a project folder is gone and offers no new chat in it', () => {
-    render(<ProjectOverviewRow onNewSession={vi.fn()} project={{ ...project, missing: true }} />)
+  it.each([
+    ['missing', 'Folder is missing'],
+    ['Open a project folder first', "Folder can't be used"]
+  ])('says that a project folder can not be used (%s) and offers no new chat in it', (unusable, label) => {
+    render(<ProjectOverviewRow onNewSession={vi.fn()} project={{ ...project, unusable }} />)
 
-    expect(screen.getByText('Folder is missing')).toBeTruthy()
+    expect(screen.getByText(label)).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'New session in Test D' })).toBeNull()
   })
 

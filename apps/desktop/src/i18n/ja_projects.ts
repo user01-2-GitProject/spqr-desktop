@@ -38,6 +38,7 @@ export const jaProjects: NonNullable<TranslationOverrides['sidebar']>['projects'
   hiddenFromSidebar: 'サイドバーから非表示にしました',
   noProject: 'プロジェクトなし',
   folderMissing: 'フォルダーが見つかりません',
+  folderUnusable: '使用できないフォルダー',
   openFolderHint: 'プロジェクトフォルダーを開いて始めましょう。',
   undoHide: '元に戻す',
   createFailed: 'プロジェクトを作成できませんでした',

@@ -65,8 +65,9 @@ export interface SidebarProjectTree {
   // claimed. It has no folder, so no repo/worktree structure — its one lane
   // exists only to carry the rows.
   isNoProject?: boolean
-  // SPQR's engine only: none of the project's folders exists any more.
-  missing?: boolean
+  // SPQR's engine only: why none of the project's folders can be used,
+  // 'missing' or a sentence for the user.
+  unusable?: null | string
   repos: SidebarWorkspaceTree[]
   sessionCount: number
   // Tokens and spend over the same sessions `sessionCount` counts, summed by

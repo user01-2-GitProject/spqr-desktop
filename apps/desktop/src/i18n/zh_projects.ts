@@ -42,6 +42,7 @@ export const zhProjects: NonNullable<TranslationOverrides['sidebar']>['projects'
   hiddenFromSidebar: '已从侧边栏隐藏',
   noProject: '无项目',
   folderMissing: '文件夹不存在',
+  folderUnusable: '文件夹无法使用',
   openFolderHint: '打开一个项目文件夹即可开始。',
   undoHide: '撤销',
   createFailed: '无法创建项目',

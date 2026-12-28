@@ -4511,6 +4511,7 @@
     "sidebar.projects.deleteConfirm",
     "sidebar.projects.enter",
     "sidebar.projects.folderMissing",
+    "sidebar.projects.folderUnusable",
     "sidebar.projects.foldersLabel",
     "sidebar.projects.forceRemove",
     "sidebar.projects.hiddenFromSidebar",

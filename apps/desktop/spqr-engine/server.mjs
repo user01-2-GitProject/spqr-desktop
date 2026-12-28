@@ -363,8 +363,8 @@ function buildProjectTree(projects, sessions, previewLimit = 3) {
         sessionCount: groups.reduce((n, g) => n + g.sessions.length, 0)
       }
     })
-    const { id, name: label, primary_path, color, icon, archived, missing } = project
-    return node({ id, label, path: primary_path, color, icon, archived, missing }, repos)
+    const { id, name: label, primary_path, color, icon, archived, unusable } = project
+    return node({ id, label, path: primary_path, color, icon, archived, unusable }, repos)
   })
   const scoped = items.flatMap(item => item.sessionIds)
   if (outside.length) {

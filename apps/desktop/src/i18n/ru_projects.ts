@@ -42,6 +42,7 @@ export const ruProjects: NonNullable<TranslationOverrides['sidebar']>['projects'
   hiddenFromSidebar: 'Скрыто из боковой панели',
   noProject: 'Без проекта',
   folderMissing: 'Папка не найдена',
+  folderUnusable: 'Папку нельзя использовать',
   openFolderHint: 'Откройте папку проекта, чтобы начать.',
   undoHide: 'Отменить',
   createFailed: 'Не удалось создать проект',

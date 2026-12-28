@@ -120,11 +120,12 @@ export function enterProject(id: string): void {
 }
 
 // A project's working root: its primary folder, else the first repo that has
-// one. Empty for the path-less Home bucket. (The sidebar's `projectTreeCwd` is
+// one. Empty for the path-less Home bucket, and in SPQR for a project whose
+// folders can't be used. (The sidebar's `projectTreeCwd` is
 // the same rule over the same tree — this is the store-side copy so the store
 // doesn't reach into the sidebar's React module.)
 export const projectRootCwd = (project: SidebarProjectTree | undefined): string =>
-  (project?.path || project?.repos.find(repo => repo.path)?.path || '').trim()
+  project?.unusable ? '' : (project?.path || project?.repos.find(repo => repo.path)?.path || '').trim()
 
 // ⌘K "go to project": flip the sidebar into grouped mode and enter the project
 // — a pure scope switch, same as clicking the overview row (never spends main).

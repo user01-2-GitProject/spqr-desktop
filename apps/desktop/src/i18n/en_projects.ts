@@ -43,6 +43,7 @@ export const enProjects: Translations['sidebar']['projects'] = {
   hiddenFromSidebar: 'Hidden from sidebar',
   noProject: 'No project',
   folderMissing: 'Folder is missing',
+  folderUnusable: "Folder can't be used",
   openFolderHint: 'Open a project folder to start.',
   undoHide: 'Undo',
   createFailed: 'Could not create project',

@@ -43,6 +43,7 @@ export const frProjects: NonNullable<TranslationOverrides['sidebar']>['projects'
   hiddenFromSidebar: 'Masqué de la barre latérale',
   noProject: 'Sans projet',
   folderMissing: 'Dossier introuvable',
+  folderUnusable: 'Dossier inutilisable',
   openFolderHint: 'Ouvrez un dossier de projet pour commencer.',
   undoHide: 'Annuler',
   createFailed: 'Impossible de créer le projet',

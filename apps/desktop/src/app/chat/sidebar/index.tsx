@@ -1979,7 +1979,7 @@ export function ChatSidebar({
                 onBranchSession={onBranchSession}
                 onDeleteSession={onDeleteSession}
                 onEnterProject={onEnterProject}
-                onNewSessionInWorkspace={onNewSessionInWorkspace}
+                onNewSessionInWorkspace={enteredProject?.unusable ? undefined : onNewSessionInWorkspace}
                 onNewSessionSplit={onNewSessionSplit}
                 onReorderProjects={showAllProfiles ? undefined : reorderProjects}
                 onReorderSessions={showAllProfiles ? undefined : reorderSessions}
@@ -1993,8 +1993,10 @@ export function ChatSidebar({
                   inProject ? (
                     <>
                       <ProjectBackRow label={s.projects.back} onClick={exitProjectScope} />
-                      {enteredProject?.missing && (
-                        <p className="px-2 py-1 text-xs text-destructive">{s.projects.folderMissing}</p>
+                      {enteredProject?.unusable && (
+                        <p className="px-2 py-1 text-xs text-destructive">
+                          {enteredProject.unusable === 'missing' ? s.projects.folderMissing : enteredProject.unusable}
+                        </p>
                       )}
                     </>
                   ) : undefined

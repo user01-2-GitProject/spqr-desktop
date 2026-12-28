@@ -259,6 +259,7 @@ export const arChrome = {
       hiddenFromSidebar: 'أُخفي من الشريط الجانبي',
       noProject: 'بدون مشروع',
       folderMissing: 'المجلد مفقود',
+      folderUnusable: 'لا يمكن استخدام المجلد',
       openFolderHint: 'افتح مجلد مشروع للبدء.',
       undoHide: 'تراجع',
       createFailed: 'تعذّر إنشاء المشروع',

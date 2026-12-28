@@ -41,6 +41,7 @@ export interface SidebarProjectsTranslations {
   hiddenFromSidebar: string
   noProject: string
   folderMissing: string
+  folderUnusable: string
   openFolderHint: string
   undoHide: string
   createFailed: string

@@ -151,6 +151,7 @@ export const zhHantChrome = {
       hiddenFromSidebar: '已從側邊欄移除',
       noProject: '無專案',
       folderMissing: '資料夾不存在',
+      folderUnusable: '資料夾無法使用',
       openFolderHint: '開啟專案資料夾即可開始。',
       undoHide: '復原',
       createFailed: '無法建立專案',

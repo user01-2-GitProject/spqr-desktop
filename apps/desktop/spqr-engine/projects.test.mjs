@@ -177,7 +177,8 @@ test('missing project folder does not break list and remove still works', async 
     const listed = await rpcCall(engine2, 'projects.list', {})
     assert.equal(listed.projects.length, 1)
     assert.equal(listed.projects[0].id, id)
-    assert.equal(listed.projects[0].missing, true)
+    assert.equal(listed.projects[0].unusable, 'missing')
+    assert.equal(listed.active_id, null)
     assert.equal(listed.projects[0].primary_path, projectDir)
 
     const removed = await rpcCall(engine2, 'projects.delete', { id })
@@ -828,7 +829,7 @@ test('projects.tree handles a project whose folder went missing', async () => {
     const [project, ...rest] = tree.projects.filter(p => !p.isNoProject)
     assert.deepEqual(rest, [])
     assert.equal(project.id, id)
-    assert.equal(project.missing, true)
+    assert.equal(project.unusable, 'missing')
     assert.deepEqual(project.previewSessions.map(s => s.id), ['sess_1'])
   } finally {
     await engine2.close()
@@ -914,6 +915,40 @@ test('every new HTTP route requires the token', async () => {
       })
       assert.equal(unauth.status, 401, `${method} ${route} without auth must fail`)
     }
+  } finally {
+    await engine.close()
+  }
+})
+
+test('a stored project in a folder that is refused now stays listed, but is not used until it is allowed', async t => {
+  const home = tmpHome()
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'spqr-old-home-'))
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'spqr-default-'))
+  const project = { id: 'p_old', name: 'Old', primary_path: folder, folders: [{ path: folder, is_primary: true }] }
+  fs.writeFileSync(path.join(home, 'projects.json'), JSON.stringify({ version: 1, active_id: 'p_old', projects: [project] }))
+  fs.writeFileSync(path.join(home, 'sessions.json'), JSON.stringify({ version: 1, sessions: [sessionRow(1, { cwd: folder })] }))
+  const userHome = process.env.HOME
+  t.after(() => { process.env.HOME = userHome })
+  process.env.HOME = folder
+
+  const engine = await startSpqrEngine({ home, cwd, port: 0, logUnknown: false })
+  try {
+    const listed = await rpcCall(engine, 'projects.list')
+    assert.match(listed.projects[0].unusable, /can not work in your whole home folder/)
+    assert.equal(listed.active_id, null)
+    assert.equal((await rpcCall(engine, 'projects.set_active', { id: 'p_old' })).active_id, null)
+
+    const tree = await rpcCall(engine, 'projects.tree')
+    assert.equal(tree.active_id, null)
+    assert.equal(tree.projects[0].unusable, listed.projects[0].unusable)
+    assert.deepEqual(tree.projects[0].sessionIds, ['sess_1'])
+    assert.equal((await rpcCall(engine, 'session.create')).info.cwd, cwd)
+
+    process.env.HOME = userHome
+    const allowed = await rpcCall(engine, 'projects.list')
+    assert.equal(allowed.projects[0].unusable, null)
+    assert.equal(allowed.active_id, 'p_old')
+    assert.equal((await rpcCall(engine, 'session.create')).info.cwd, folder)
   } finally {
     await engine.close()
   }

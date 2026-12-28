@@ -121,23 +121,26 @@ function pathExistsAsDir(dir) {
   }
 }
 
-// A folder that is gone stays in the project, so its chats keep their place.
-function projectPayload(project) {
-  const present = project.folders.filter(f => pathExistsAsDir(f.path))
-  const primary = present.length === 0 || present.some(f => f.path === project.primary_path)
-    ? project.primary_path
-    : present[0].path
-  return {
-    ...project,
-    missing: present.length === 0,
-    primary_path: primary,
-    folders: project.folders.map(f => ({ ...f, is_primary: f.path === primary }))
-  }
-}
-
 /** `refusal` says why a folder may not be a project, or null when it may. */
 export function createProjectStore(file, refusal = () => null) {
   let data = { version: 1, active_id: null, projects: [] }
+
+  const folderProblem = dir => (pathExistsAsDir(dir) ? refusal(dir) : 'missing')
+
+  // The rule is asked again each time, so a folder that is gone or not allowed keeps its project and
+  // chats, and works again as soon as the reason is gone.
+  function projectPayload(project) {
+    const usable = project.folders.filter(f => !folderProblem(f.path))
+    const primary = usable.length === 0 || usable.some(f => f.path === project.primary_path)
+      ? project.primary_path
+      : usable[0].path
+    return {
+      ...project,
+      unusable: usable.length ? null : folderProblem(primary),
+      primary_path: primary,
+      folders: project.folders.map(f => ({ ...f, is_primary: f.path === primary }))
+    }
+  }
 
   function load() {
     let raw
@@ -171,9 +174,7 @@ export function createProjectStore(file, refusal = () => null) {
   }
 
   function listPayload() {
-    const projects = data.projects.map(projectPayload)
-    const active = projects.some(p => p.id === data.active_id) ? data.active_id : null
-    return { projects, active_id: active }
+    return { projects: data.projects.map(projectPayload), active_id: activeId() }
   }
 
   function get(id) {
@@ -292,7 +293,7 @@ export function createProjectStore(file, refusal = () => null) {
     if (typeof id !== 'string' || !get(id)) throw new Error('Unknown project')
     data.active_id = id
     save()
-    return { active_id: id }
+    return { active_id: activeId() }
   }
 
   function resolvePathForChat(cwd) {
@@ -311,7 +312,12 @@ export function createProjectStore(file, refusal = () => null) {
 
   function activeProject() {
     const active = data.active_id ? get(data.active_id) : null
-    return active ? projectPayload(active) : null
+    const payload = active && projectPayload(active)
+    return payload && !payload.unusable ? payload : null
+  }
+
+  function activeId() {
+    return activeProject()?.id ?? null
   }
 
   load()
@@ -324,7 +330,7 @@ export function createProjectStore(file, refusal = () => null) {
       const p = get(id)
       return p ? projectPayload(p) : null
     },
-    activeId: () => (data.projects.some(p => p.id === data.active_id) ? data.active_id : null),
+    activeId,
     activeProject,
     create: addProject,
     update: updateProject,
