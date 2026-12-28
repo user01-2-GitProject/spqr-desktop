@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { afterEach, beforeEach, test } from 'vitest'
+import { afterEach, beforeEach, test, vi } from 'vitest'
 
 import { bridgeFor, makeBrain, SPECS } from '../spqr-engine/brains/cli.mjs'
 import { chatRpc, initSessions } from '../spqr-engine/chat.mjs'
@@ -19,10 +19,15 @@ beforeEach(() => {
   events = []
   fs.mkdirSync(project)
   fs.mkdirSync(path.join(root, 'engine'))
+  fs.writeFileSync(path.join(root, 'auth.json'), '{"OPENAI_API_KEY":"fake"}')
+  vi.stubEnv('CODEX_HOME', root)
+  vi.stubEnv('SPQR_CONFIG_DIR', root)
+  vi.stubEnv('SPQR_BRIDGE_LAUNCHER', '/bin/false')
   initSessions(path.join(root, 'engine', 'sessions.json'))
 })
 
 afterEach(() => {
+  vi.unstubAllEnvs()
   delete process.env.SPQR_CODEX_BIN
   delete process.env.SPQR_AGY_BIN
   fs.rmSync(root, { recursive: true, force: true })

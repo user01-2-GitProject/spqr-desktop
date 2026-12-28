@@ -2,10 +2,19 @@ import assert from 'node:assert/strict'
 import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { test } from 'vitest'
+import { afterEach, test, vi } from 'vitest'
 
 import { chatRpc, initSessions } from '../spqr-engine/chat.mjs'
 import { makeBrain } from '../spqr-engine/brains/cli.mjs'
+
+afterEach(() => vi.unstubAllEnvs())
+
+async function withoutUserSetup(root) {
+  await writeFile(path.join(root, 'auth.json'), '{"OPENAI_API_KEY":"fake"}')
+  vi.stubEnv('CODEX_HOME', root)
+  vi.stubEnv('SPQR_CONFIG_DIR', root)
+  vi.stubEnv('SPQR_BRIDGE_LAUNCHER', '/bin/false')
+}
 
 test('SPQR shutdown aborts and joins an active provider turn', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'spqr-chat-shutdown-'))
@@ -94,6 +103,7 @@ test('SPQR shutdown drops a provider turn still waiting in its startup queue', a
 
 test('a provider process aborted after partial output cannot complete the turn', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'spqr-provider-abort-'))
+  await withoutUserSetup(root)
   const binary = path.join(root, 'fake-codex')
   const previousBinary = process.env.SPQR_CODEX_BIN
   await writeFile(
@@ -129,6 +139,7 @@ test('a provider process aborted after partial output cannot complete the turn',
 
 test('a provider process with partial output and a nonzero exit cannot complete the turn', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'spqr-provider-error-'))
+  await withoutUserSetup(root)
   const binary = path.join(root, 'fake-codex')
   const previousBinary = process.env.SPQR_CODEX_BIN
   await writeFile(
