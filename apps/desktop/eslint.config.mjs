@@ -1,13 +1,13 @@
 import shared from '../../eslint.config.shared.mjs'
 import globals from 'globals'
 
-const pluginFence = parent => ({
+const pluginFence = depth => ({
   'no-restricted-imports': [
     'error',
     {
       patterns: [
         {
-          group: ['@/*', `${parent}*`, '@hermes/shared'],
+          regex: `^(@/|@hermes/shared(/|$)|(\\./)*(\\.\\.(/|$)(\\./)*){${depth}}|\\.{1,2}/.*[^./][^/]*/\\.\\.(/|$))`,
           message: 'Plugins import only @hermes/plugin-sdk (and react). Missing something? Add it to the SDK.'
         }
       ]
@@ -34,10 +34,10 @@ export default [
     // internals — the same isolation a runtime-fetched published plugin gets,
     // enforced on bundled ones so the SDK surface stays honest and sufficient.
     files: ['src/plugins/**/*.{ts,tsx}'],
-    rules: pluginFence('../')
+    rules: pluginFence(1)
   },
-  { files: ['src/plugins/spqr/*/*.{ts,tsx}'], rules: pluginFence('../../') },
-  { files: ['src/plugins/spqr/*/*/*.{ts,tsx}'], rules: pluginFence('../../../') },
+  { files: ['src/plugins/spqr/*/*.{ts,tsx}'], rules: pluginFence(2) },
+  { files: ['src/plugins/spqr/*/*/*.{ts,tsx}'], rules: pluginFence(3) },
   {
     files: ['**/*.test.tsx'],
     rules: {
