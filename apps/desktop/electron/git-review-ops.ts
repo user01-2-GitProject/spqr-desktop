@@ -10,6 +10,8 @@ import path from 'node:path'
 
 import simpleGit from 'simple-git'
 
+import { isWithin, standIns } from '../spqr-engine/brains/process.mjs'
+
 import { plainDiff, plainStatus, requireUserFilters, type TrustedGit, trustedGit } from './git-trusted-config'
 import { resolveRequestedPathForIpc } from './hardening'
 import { execGit, noConsoleGitEnv, simpleGitBinary, windowsGitHost } from './no-console-git'
@@ -98,6 +100,29 @@ async function projectGit(cwd, gitBin, { writes = false } = {}) {
 
   return gitFor(cwd, gitBin, trusted)
 }
+
+/** The path arguments that keep SPQR's stand-ins for protected names (see guardProject) out of a git command. */
+async function withoutStandIns(git) {
+  const files = standIns()
+
+  if (!files.length) {
+    return []
+  }
+
+  const top = (await git.raw(['rev-parse', '--show-toplevel'])).replace(/\r?\n$/, '')
+
+  return files.filter(file => isWithin(file, top)).map(file => `:(top,exclude,literal)${path.relative(top, file)}`)
+}
+
+/** The path arguments for a git command that reads the user's own files. */
+async function userFiles(git) {
+  const excluded = await withoutStandIns(git)
+
+  return excluded.length ? ['--', ':/', ...excluded] : []
+}
+
+const userStatus = async (git, options: string[] = []) =>
+  git.status([...plainStatus(), ...options, ...(await userFiles(git))])
 
 /** An all-add diff for a file git does not know yet. */
 async function untrackedDiff(cwd, filePath, gitBin) {
@@ -370,7 +395,7 @@ async function reviewList(repoPath, scope, baseRef, gitBin) {
       }
 
       const range = scope === 'branch' ? `${base}...HEAD` : base
-      const summary = await git.diffSummary([...plainDiff(), range])
+      const summary = await git.diffSummary([...plainDiff(), range, ...(await userFiles(git))])
 
       const files = summary.files.slice(0, REVIEW_FILE_CAP).map(file => ({
         path: resolveRenamePath(file.file),
@@ -386,7 +411,7 @@ async function reviewList(repoPath, scope, baseRef, gitBin) {
         // hundreds of thousands of rows for browser profiles, generated
         // artifacts, or dependency trees before the response reaches the
         // renderer.
-        const status = await git.status([...plainStatus(), '--untracked-files=normal'])
+        const status = await userStatus(git, ['--untracked-files=normal'])
         const knownPaths = new Set(files.map(file => file.path))
 
         for (const path of status.not_added) {
@@ -412,7 +437,7 @@ async function reviewList(repoPath, scope, baseRef, gitBin) {
       // `normal` reports an untracked directory as one row instead of walking
       // every descendant. The result is also capped before per-file stat/read
       // work and before crossing the Electron IPC boundary.
-      git.status([...plainStatus(), '--untracked-files=normal']),
+      userStatus(git, ['--untracked-files=normal']),
       git.diffSummary([...plainDiff(), '--cached']),
       git.diffSummary(plainDiff())
     ])
@@ -537,9 +562,9 @@ async function nestedRepos(git) {
 }
 
 async function addAll(git) {
-  const nested = await nestedRepos(git)
+  const left = [...(await nestedRepos(git)), ...(await withoutStandIns(git))]
 
-  return nested.length ? ['add', '-A', '--', ':/', ...nested] : ['add', '-A']
+  return left.length ? ['add', '-A', '--', ':/', ...left] : ['add', '-A']
 }
 
 async function reviewStage(repoPath, filePath, gitBin) {
@@ -571,22 +596,25 @@ async function reviewUntracked(repoPath, filePath, gitBin) {
     return { files: null, more: 0 }
   }
 
-  const files = await untrackedFiles(await projectGit(cwd, gitBin), filePath)
+  const files = await untrackedFiles(await projectGit(cwd, gitBin), cwd, filePath)
 
   return { files: files.slice(0, NAMED_FILES_CAP), more: Math.max(0, files.length - NAMED_FILES_CAP) }
 }
 
 // A nested repo is listed as its folder; git keeps those, and so does an undo.
-async function untrackedFiles(git, filePath) {
+async function untrackedFiles(git, cwd, filePath) {
   const list = ['--literal-pathspecs', 'ls-files', '--others', '--exclude-standard', '-z', '--', filePath || '.']
 
-  return (await git.raw(list)).split('\0').filter(name => name && !name.endsWith('/'))
+  const names = (await git.raw(list)).split('\0').filter(name => name && !name.endsWith('/'))
+  const [folder, own] = [await fs.realpath(cwd), standIns()]
+
+  return names.filter(name => !own.includes(path.join(folder, name)))
 }
 
 // In SPQR an undo deletes only the new files its confirmation named, and takes names literally:
 // git would read a file called `*.txt` as every text file.
-async function revertNamed(git, filePath, confirmed) {
-  const deletes = (await untrackedFiles(git, filePath)).filter(name => confirmed.includes(name))
+async function revertNamed(git, cwd, filePath, confirmed) {
+  const deletes = (await untrackedFiles(git, cwd, filePath)).filter(name => confirmed.includes(name))
 
   await git.raw(['--literal-pathspecs', 'checkout', 'HEAD', '--', filePath || '.']).catch(() => undefined)
 
@@ -611,7 +639,7 @@ async function reviewRevert(repoPath, filePath, gitBin, confirmed = []) {
       throw new Error('The original of this file is not on this computer, so undoing would lose your version.')
     }
 
-    return revertNamed(git, filePath, confirmed)
+    return revertNamed(git, cwd, filePath, confirmed)
   }
 
   if (filePath) {
@@ -689,14 +717,14 @@ async function reviewCommitContext(repoPath, gitBin) {
   let status
 
   try {
-    status = await git!.status(plainStatus())
+    status = await userStatus(git!)
   } catch {
     return { diff: '', recent: '' }
   }
 
   // What will land: staged changes if any, otherwise all tracked changes vs HEAD.
   let diff = capText(
-    status.staged.length > 0 ? await safe(['--cached']) : await safe(['HEAD']),
+    status.staged.length > 0 ? await safe(['--cached']) : await safe(['HEAD', ...(await userFiles(git))]),
     COMMIT_CONTEXT_DIFF_MAX_CHARS,
     'diff truncated for commit-message generation'
   )
@@ -935,7 +963,7 @@ async function repoStatus(repoPath, gitBin) {
     // `simple-git` defaults bare `-u` to recursive `all`, which can make a
     // generated workspace consume gigabytes before the 200-row UI cap is
     // applied. `normal` reports each untracked directory as one entry.
-    status = await git.status([...plainStatus(), '--untracked-files=normal'])
+    status = await userStatus(git, ['--untracked-files=normal'])
   } catch {
     // Not a repo / git unavailable / remote backend.
     return null
@@ -969,7 +997,7 @@ async function repoStatus(repoPath, gitBin) {
 
   // +/- vs HEAD (staged + unstaged tracked changes). No HEAD yet → leave 0.
   try {
-    const summary = await git.diffSummary([...plainDiff(), 'HEAD'])
+    const summary = await git.diffSummary([...plainDiff(), 'HEAD', ...(await userFiles(git))])
     result.added = summary.insertions
     result.removed = summary.deletions
   } catch {

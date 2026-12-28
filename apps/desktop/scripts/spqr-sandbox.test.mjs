@@ -7,6 +7,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, afterEach, beforeAll, beforeEach, test } from 'vitest'
 
+import { repoStatus, reviewCommit, reviewCommitContext, reviewList, reviewRevert, reviewUntracked } from '../electron/git-review-ops'
 import { makeBrain, SPECS } from '../spqr-engine/brains/cli.mjs'
 import { loginFor } from '../spqr-engine/brains/logins.mjs'
 import { clearPlaceholders, findProgram, launch, projectRefusal } from '../spqr-engine/brains/process.mjs'
@@ -490,6 +491,88 @@ test.skipIf(missing.length)('two editing chats in one project share the protecte
 
   fs.symlinkSync(path.join(home, '.claude'), path.join(project, '.claude'))
   await assert.rejects(run('opencode', { access: 'can_edit' }), /\.claude is a link/)
+})
+
+// Runs `check` while an agent edits the project, then stops it.
+async function whileEditing(check) {
+  const marker = `spqr-edit-${path.basename(root)}`
+  const controller = new AbortController()
+
+  process.env.SPQR_OPENCODE_BIN = program('fake-opencode', sleeper(marker))
+  const turn = run('opencode', { access: 'can_edit', signal: controller.signal }).catch(() => {})
+
+  try {
+    assert.ok(await until(() => running(marker).length >= 2))
+    await check()
+  } finally {
+    controller.abort()
+    await turn
+  }
+}
+
+test.skipIf(missing.length)('only an untouched stand-in is taken away, never what the user made in its place', async () => {
+  const list = path.join(engine, 'placeholders.json')
+  const names = () => fs.readdirSync(project).sort()
+  const own = ['.claude', '.codex', '.git', '.mcp.json', 'code.txt', 'link', 'opencode.json']
+  let saved
+
+  await whileEditing(() => {
+    saved = fs.readFileSync(list, 'utf8')
+    fs.rmSync(path.join(project, '.mcp.json'))
+    fs.writeFileSync(path.join(project, '.mcp.json'), '{}\n')
+    fs.appendFileSync(path.join(project, 'opencode.json'), '')
+    fs.chmodSync(path.join(project, 'opencode.json'), 0o644)
+    fs.rmdirSync(path.join(project, '.claude'))
+    fs.mkdirSync(path.join(project, '.claude'))
+    write(path.join(project, '.codex/mine.toml'), 'x')
+    fs.rmSync(path.join(project, '.codex/mine.toml'))
+  })
+  assert.deepEqual(names(), own)
+  assert.ok(!fs.existsSync(list))
+
+  const older = JSON.stringify(['.mcp.json', '.claude'].map(name => path.join(project, name)))
+
+  for (const text of [saved, saved.slice(0, -9), older, '{}', 'null', '']) {
+    fs.writeFileSync(list, text)
+    clearPlaceholders(engine)
+    assert.deepEqual(names(), own, text)
+  }
+})
+
+test.skipIf(missing.length)('the app never shows, commits or undoes a stand-in while an agent edits', async () => {
+  const git = (...args) => execFileSync('git', ['-C', project, ...args], { encoding: 'utf8' })
+  const shown = async () => (await reviewList(project, 'uncommitted', null, 'git')).files.map(file => file.path)
+
+  process.env.GIT_CONFIG_GLOBAL = write(path.join(root, 'gitconfig'), '[user]\nname=t\nemail=t@example.invalid\n')
+  fs.rmSync(path.join(project, '.git'), { recursive: true })
+  git('init', '-q', '-b', 'main')
+  write(path.join(project, 'opencode.json'), '{"mine":true}')
+  git('add', '.')
+  git('commit', '-qm', 'init')
+  fs.rmSync(path.join(project, 'opencode.json'))
+
+  await whileEditing(async () => {
+    write(path.join(project, 'sub/new.txt'), 'new')
+    assert.ok(fs.existsSync(path.join(project, '.mcp.json')) && fs.existsSync(path.join(project, 'opencode.json')))
+    assert.deepEqual(await shown(), ['sub/'])
+    assert.deepEqual((await reviewList(project, 'lastTurn', 'HEAD', 'git')).files.map(f => f.path), ['sub/'])
+    assert.deepEqual((await repoStatus(project, 'git')).files.map(f => f.path), ['sub/'])
+    assert.doesNotMatch((await reviewCommitContext(project, 'git')).diff, /mcp|opencode/)
+    assert.deepEqual((await reviewUntracked(project, null, 'git')).files, ['sub/new.txt'])
+    await reviewCommit(project, 'kept', false, 'git')
+    assert.equal(git('show', '--name-only', '--format=', 'HEAD'), 'sub/new.txt\n')
+    assert.equal(git('show', 'HEAD:opencode.json'), '{"mine":true}')
+
+    write(path.join(project, '.mcp.json.new'), '{"mine":1}')
+    fs.renameSync(path.join(project, '.mcp.json.new'), path.join(project, '.mcp.json'))
+    assert.deepEqual(await shown(), ['.mcp.json'])
+    fs.writeFileSync(path.join(project, 'later.txt'), 'x')
+    await reviewRevert(project, null, 'git', ['later.txt', 'opencode.jsonc'])
+    assert.ok(!fs.existsSync(path.join(project, 'later.txt')))
+    assert.ok(fs.existsSync(path.join(project, 'opencode.jsonc')))
+  })
+  assert.ok(!fs.existsSync(path.join(project, 'opencode.jsonc')))
+  assert.equal(fs.readFileSync(path.join(project, '.mcp.json'), 'utf8'), '{"mine":1}')
 })
 
 test.skipIf(missing.length)('the bridge works through the relay while its token stays outside', async () => {

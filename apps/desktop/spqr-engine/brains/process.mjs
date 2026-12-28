@@ -178,33 +178,48 @@ function programFiles(program) {
   return { real, files, path: node ? [path.dirname(node)] : [] }
 }
 
+// Each stand-in by its file name: how many turns need it, and what identifies it. The change time
+// moves with every write, rename and permission change, so a stand-in the user touched or replaced
+// no longer matches. The device number is left out because btrfs may number it anew after a restart.
 const placeholders = new Map()
 const placeholderList = home => path.join(home, 'placeholders.json')
 
-function removePlaceholder(file) {
+function identity(file) {
+  const stat = fs.lstatSync(file, { bigint: true, throwIfNoEntry: false })
+
+  return stat && `${stat.ino}:${stat.ctimeNs}`
+}
+
+function removePlaceholder([file, id]) {
   try {
+    if (identity(file) !== id) return
     if (fs.lstatSync(file).isDirectory()) fs.rmdirSync(file)
-    else if (fs.readFileSync(file, 'utf8') === '{}\n') fs.unlinkSync(file)
+    else fs.unlinkSync(file)
   } catch {
-    // It holds something of the user's now, or is gone already.
+    // It is gone already, or can not be removed.
   }
 }
 
-/** Remove the empty stand-ins a crashed engine left in project folders. */
+/** The stand-ins that are in project folders now. They are SPQR's, not the user's. */
+export const standIns = () =>
+  [...placeholders].filter(([file, { id }]) => identity(file) === id).map(([file]) => file)
+
+/** Remove the stand-ins a crashed engine left in project folders. Without a readable list nothing is removed. */
 export function clearPlaceholders(home) {
   try {
     JSON.parse(fs.readFileSync(placeholderList(home), 'utf8')).forEach(removePlaceholder)
-    fs.unlinkSync(placeholderList(home))
   } catch {
-    // There were none.
+    // There were none, or the list is damaged.
   }
+
+  fs.rmSync(placeholderList(home), { force: true })
 }
 
 // Only something that exists can be mounted read-only, so names that are missing get an empty
 // stand-in for the length of the turn.
 function guardProject(cwd, home) {
   const files = [...GUARDED_DIRS, ...GUARDED_FILES].map(name => path.join(cwd, name))
-  const saveList = () => fs.writeFileSync(placeholderList(home), JSON.stringify([...placeholders.keys()]))
+  const saveList = () => fs.writeFileSync(placeholderList(home), JSON.stringify([...placeholders].map(([file, { id }]) => [file, id])))
   const link = files.find(file => fs.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink())
 
   if (link) {
@@ -213,19 +228,23 @@ function guardProject(cwd, home) {
 
   const held = files.filter(file => placeholders.has(file) || !fs.existsSync(file))
 
-  for (const file of held) placeholders.set(file, (placeholders.get(file) || 0) + 1)
-  if (held.length) saveList()
+  for (const file of held) {
+    const entry = placeholders.get(file) || { turns: 0 }
+
+    entry.turns += 1
+    placeholders.set(file, entry)
+  }
 
   const guard = {
     files,
     release() {
       for (const file of held.splice(0)) {
-        const count = placeholders.get(file) - 1
+        const entry = placeholders.get(file)
 
-        if (count) placeholders.set(file, count)
-        else {
+        entry.turns -= 1
+        if (!entry.turns) {
           placeholders.delete(file)
-          removePlaceholder(file)
+          removePlaceholder([file, entry.id])
         }
       }
 
@@ -235,10 +254,12 @@ function guardProject(cwd, home) {
   }
 
   try {
-    for (const file of held) {
-      if (GUARDED_DIRS.includes(path.basename(file))) fs.mkdirSync(file, { recursive: true })
-      else if (!fs.existsSync(file)) fs.writeFileSync(file, '{}\n')
+    for (const file of held.filter(name => !fs.existsSync(name))) {
+      if (GUARDED_DIRS.includes(path.basename(file))) fs.mkdirSync(file)
+      else fs.writeFileSync(file, '{}\n', { flag: 'wx' })
+      placeholders.get(file).id = identity(file)
     }
+    if (held.length) saveList()
   } catch (error) {
     guard.release()
     throw error
