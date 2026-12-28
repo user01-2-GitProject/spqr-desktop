@@ -3,18 +3,19 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 
+import { buildEmperorTaskPrompt } from '../bridge/emperor-prompt'
+import { loadEmperor, saveEmperor } from '../bridge/emperors'
+import { SPQR_SLOT_KEY } from '../bridge/roster'
+import { assignWorkflowOccupant, createWorkflowLayout } from '../workflow/layout'
+import { $workflowLayout } from '../workflow/store'
+
 import { $forumActiveEntityId, $forumEntities, forumEntityDestination, forumRoomIdAt, moveForumEntity, resetForumEntities, routeForumEntityTo, syncForumAgentRoster } from './entities'
+import { ForumLevelView } from './ForumLevelView'
 import { FORUM_LOCATION_NAMES, FORUM_WORLD } from './model/forum'
 import { $forumStation, $forumWorld, resetForumStation } from './model/forum-store'
 import { $forumNavigationRequest, $forumSelectedDestination, $forumTaskRoom, resetForumGame } from './navigation'
-import { ForumLevelView } from './ForumLevelView'
-import { RoomTaskPanel } from './RoomTaskPanel'
 import { $forumRoomTeams, resetForumRoomTeams, setForumRoomTeamMember } from './room-policy'
-import { loadEmperor, saveEmperor } from '../bridge/emperors'
-import { SPQR_SLOT_KEY } from '../bridge/roster'
-import { buildEmperorTaskPrompt } from '../bridge/emperor-prompt'
-import { assignWorkflowOccupant, createWorkflowLayout } from '../workflow/layout'
-import { $workflowLayout } from '../workflow/store'
+import { RoomTaskPanel } from './RoomTaskPanel'
 
 type BridgeApi = NonNullable<Window['spqrDesktop']>['bridge']
 type StartInput = Parameters<BridgeApi['start']>[0]
@@ -355,4 +356,25 @@ test('the workflow stream opens a persisted task result', async () => {
 
   await waitFor(() => expect(api.get).toHaveBeenCalledWith({ slot: 'caesar', task_id: 'task-old' }))
   expect(screen.getByLabelText('Agent result').textContent).toBe('Route is connected.')
+})
+
+test('the workflow stream says when a task was started outside SPQR Desktop', async () => {
+  const api = fakeApi({
+    jobs: vi.fn(async () => [{ slot: 'caesar', task_id: 'outside', agent_id: 'codex', task: '', workspace: '', access: 'unknown', created_at: 1, state: 'succeeded', terminal: true }])
+  })
+  render(<RoomTaskPanel api={api} />)
+
+  expect(await within(screen.getByRole('region', { name: 'Workflow stream' })).findByText('Started outside SPQR Desktop · access unknown')).toBeTruthy()
+})
+
+test('Refresh notices that Rubicon came up after the task dock opened', async () => {
+  const api = fakeApi()
+  const running = await api.status()
+  vi.mocked(api.status).mockResolvedValueOnce({ ...running, daemonRunning: false })
+  render(<RoomTaskPanel api={api} />)
+  expect(await screen.findByText('Rubicon offline')).toBeTruthy()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+
+  expect(await screen.findByText('Ready')).toBeTruthy()
 })

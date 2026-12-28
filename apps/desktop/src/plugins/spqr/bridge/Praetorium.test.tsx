@@ -1,18 +1,18 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { Praetorium } from './Praetorium'
-import { registerBridgeLocales } from './i18n'
-import type { BridgeApi, StoredJob } from './types'
+import { $everyoneChatDraft } from '../chat/everyone-draft'
+import { $forumRoomTeams, resetForumRoomTeams } from '../game/room-policy'
+import { $workflowDelegations } from '../workflow/delegation'
 import { assignWorkflowOccupant, createWorkflowLayout, plugWorkflowVine } from '../workflow/layout'
 import { $workflowLayout, updateWorkflowLayout } from '../workflow/store'
-import { $workflowDelegations } from '../workflow/delegation'
-import { EMPEROR_PERSONAS, type EmperorAction } from './emperors'
-import { $everyoneChatDraft } from '../chat/everyone-draft'
+
 import { $bridgeBotCreateRequested, requestBridgeBotCreation } from './bots'
+import { EMPEROR_PERSONAS, type EmperorAction } from './emperors'
+import { registerBridgeLocales } from './i18n'
+import { Praetorium } from './Praetorium'
 import { loadSpqrRoster } from './roster'
-import { RoomTaskPanel } from '../game/RoomTaskPanel'
-import { $forumRoomTeams, resetForumRoomTeams, setForumRoomTeamMember } from '../game/room-policy'
+import type { BridgeApi, StoredJob } from './types'
 
 const hostMocks = vi.hoisted(() => ({ revealPane: vi.fn(), raiseSpqrWindow: vi.fn() }))
 
@@ -22,9 +22,8 @@ vi.mock('@hermes/plugin-sdk', async () => {
   const textarea = await vi.importActual('@/components/ui/textarea')
   const i18n = await vi.importActual('@/i18n/plugin-i18n')
 
-  return { ...button, ...input, ...textarea, ...i18n, Tip: ({ children }: { children: unknown }) => children, host: { revealPane: hostMocks.revealPane } }
+  return { ...button, ...input, ...textarea, ...i18n, Tip: ({ children }: { children: unknown }) => children, host: { revealPane: hostMocks.revealPane }, raiseSpqrWindow: hostMocks.raiseSpqrWindow }
 })
-vi.mock('@/components/pane-shell/tree/spqr-floating-state', () => ({ raiseSpqrWindow: hostMocks.raiseSpqrWindow }))
 
 let dispose: () => void
 beforeEach(async () => {
@@ -116,6 +115,25 @@ describe('Praetorium', () => {
     expect((screen.getByRole('combobox', { name: 'Adiutor II agent' }) as HTMLSelectElement).value).toBe('agent\0caesar\0codex')
     expect(document.querySelectorAll('[data-throne-square]')).toHaveLength(4)
     expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull()
+  })
+
+  it('says in the job list that it could not be read, instead of looking like no jobs', async () => {
+    const api = fake()
+    api.unreadJobSlots = vi.fn(async () => ['caesar'])
+    render(<Praetorium api={api} />)
+    const jobs = screen.getByRole('region', { name: 'Jobs' })
+
+    expect((await within(jobs).findByRole('alert')).textContent).toBe('SPQR could not read the job list from Rubicon. The jobs shown may be out of date.')
+    expect(within(jobs).queryByText('Orders you give show up here.')).toBeNull()
+  })
+
+  it('does not claim to be connecting when Rubicon refuses the slot', async () => {
+    const api = fake()
+    vi.mocked(api.agents).mockRejectedValue(new Error('expired token'))
+    render(<Praetorium api={api} />)
+
+    expect(await screen.findByText(/Rubicon does not accept the token of this slot/)).toBeTruthy()
+    expect(screen.queryByText('Connecting…')).toBeNull()
   })
 
   it('assigns an agent from a tile and adds or removes Adiutors', async () => {
@@ -290,6 +308,22 @@ describe('Praetorium', () => {
         await waitFor(() => expect(document.querySelector('.bridge-jobs li[data-emperor-focus]')?.textContent).toContain('in progress'))
         expect(within(document.querySelector('.bridge-jobs li')!).getByRole('button', { name: 'Cancel' })).toBeTruthy()
       }
+    }
+  })
+
+  it('picks up a job started outside SPQR while it is open, without claiming its task or access', async () => {
+    vi.useFakeTimers()
+
+    try {
+      const jobs: StoredJob[] = []
+      render(<Praetorium api={fake(jobs)} />)
+      await act(() => vi.advanceTimersByTimeAsync(100))
+      jobs.push({ slot: 'caesar', task_id: 'outside', agent_id: 'codex', task: '', workspace: '', access: 'unknown', created_at: Date.now(), state: 'succeeded', terminal: true })
+      await act(() => vi.advanceTimersByTimeAsync(15_000))
+
+      expect(within(screen.getByRole('region', { name: 'Jobs' })).getByText('Started outside SPQR Desktop · access unknown')).toBeTruthy()
+    } finally {
+      vi.useRealTimers()
     }
   })
 
