@@ -6547,7 +6547,7 @@ function buildApplicationMenu() {
       // No accelerator: ⌘⇧N is a rebindable renderer keybind (session.newWindow);
       // a menu accelerator would fight the rebind panel and (on macOS) be
       // swallowed before the renderer sees it. Here purely for discoverability.
-      { click: () => createInstanceWindow(), label: 'New Window' },
+      ...(PRODUCT_IDENTITY.spqr ? [] : [{ click: () => createInstanceWindow(), label: 'New Window' }]),
       // Same no-accelerator rationale: ⌘O is the rebindable renderer keybind
       // (workspace.openFolder). Clicking runs the same open-folder-as-project
       // flow through the renderer.

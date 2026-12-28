@@ -113,13 +113,14 @@ describe('KEYBIND_ACTIONS', () => {
 })
 
 describe('SPQR', () => {
-  it('has no shortcut that turns a plain project folder into a git repository', () => {
+  it('has no shortcut for a new worktree or a new window', () => {
     const desktop = window.hermesDesktop
-    expect(allKeybindActions().some(action => action.id === 'workspace.newWorktree')).toBe(true)
+    const left = () => allKeybindActions().filter(({ id }) => ['session.newWindow', 'workspace.newWorktree'].includes(id))
+    expect(left()).toHaveLength(2)
     window.hermesDesktop = { ...desktop, deepLinkSchemes: ['spqr'] } as Window['hermesDesktop']
 
     try {
-      expect(allKeybindActions().some(action => action.id === 'workspace.newWorktree')).toBe(false)
+      expect(left()).toEqual([])
     } finally {
       window.hermesDesktop = desktop
     }

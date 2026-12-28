@@ -182,8 +182,9 @@ export function canOpenSessionWindow(): boolean {
 }
 
 // True when the shell can open a full peer app window (⌘⇧N / "New Window").
+// SPQR keeps its board in one window.
 export function canOpenNewWindow(): boolean {
-  return typeof window !== 'undefined' && typeof window.hermesDesktop?.openWindow === 'function'
+  return typeof window !== 'undefined' && typeof window.hermesDesktop?.openWindow === 'function' && !isSpqrDesktop()
 }
 
 // True when the shell can pop the in-app Browser into its own OS window.

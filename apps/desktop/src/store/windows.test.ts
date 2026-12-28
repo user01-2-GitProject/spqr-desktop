@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { $activeGatewayProfile } from './profile'
 import { $sessions } from './session'
 import {
+  canOpenNewWindow,
   canOpenSessionWindow,
   isPeerInstanceWindow,
   isProfilePinnedWindow,
@@ -129,6 +130,17 @@ describe('openSessionInNewWindow', () => {
 })
 
 describe('openNewWindow', () => {
+  it('is not offered and does nothing in SPQR', async () => {
+    const open = vi.fn().mockResolvedValue({ ok: true })
+    installBridge(undefined, open)
+    expect(canOpenNewWindow()).toBe(true)
+
+    desktopWindow.hermesDesktop = { ...desktopWindow.hermesDesktop, deepLinkSchemes: ['spqr'] } as Window['hermesDesktop']
+    expect(canOpenNewWindow()).toBe(false)
+    await openNewWindow()
+    expect(open).not.toHaveBeenCalled()
+  })
+
   it('no-ops gracefully when the bridge is absent (web fallback)', async () => {
     delete desktopWindow.hermesDesktop
 
