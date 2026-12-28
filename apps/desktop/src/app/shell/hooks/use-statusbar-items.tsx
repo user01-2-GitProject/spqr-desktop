@@ -404,7 +404,11 @@ export function useStatusbarItems({
 
   const rollbackBody = t.settings.about.channel.rollbackBody
 
-  const clientVersionItem = useMemo<StatusbarItem>(() => {
+  const clientVersionItem = useMemo<StatusbarItem | null>(() => {
+    if (SPQR_DESKTOP) {
+      return null
+    }
+
     const applying = updateApply.applying || updateApply.stage === 'restart'
 
     const status = resolveVersionStatus({
@@ -734,7 +738,7 @@ export function useStatusbarItems({
         toggleLabel: copy.toggleTerminal,
         variant: 'action'
       },
-      clientVersionItem,
+      ...(clientVersionItem ? [clientVersionItem] : []),
       ...(backendVersionItem ? [backendVersionItem] : [])
     ],
     [

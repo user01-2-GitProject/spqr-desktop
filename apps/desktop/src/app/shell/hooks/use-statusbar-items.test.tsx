@@ -440,7 +440,7 @@ describe('free-tier Sign in in every interface mode', () => {
   })
 })
 
-describe('the backend version', () => {
+describe('the Hermes versions', () => {
   const desktop = window.hermesDesktop
 
   afterEach(() => {
@@ -451,13 +451,15 @@ describe('the backend version', () => {
   it.each([
     { scheme: 'hermes', shown: true },
     { scheme: 'spqr', shown: false }
-  ])('is shown in $scheme: $shown', async ({ scheme, shown }) => {
+  ])('are shown in $scheme: $shown', async ({ scheme, shown }) => {
     window.hermesDesktop = { ...desktop, deepLinkSchemes: [scheme] } as Window['hermesDesktop']
     vi.resetModules()
     const { useStatusbarItems: useItems } = await import('./use-statusbar-items')
     const session = await import('@/store/session')
+    const updates = await import('@/store/updates')
     const router = await import('react-router')
     session.$connection.set({ mode: 'remote' } as never)
+    updates.$desktopVersion.set({ appVersion: '0.22.2' } as never)
 
     const { result } = renderHook(
       () =>
@@ -480,6 +482,8 @@ describe('the backend version', () => {
       { wrapper: ({ children }: { children: ReactNode }) => <router.MemoryRouter>{children}</router.MemoryRouter> }
     )
 
-    expect(result.current.statusbarItems.some(item => item.id === 'version-backend')).toBe(shown)
+    expect(result.current.statusbarItems.map(item => item.id).filter(id => id.startsWith('version-'))).toEqual(
+      shown ? ['version-client', 'version-backend'] : []
+    )
   })
 })
