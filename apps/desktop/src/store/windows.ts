@@ -1,6 +1,7 @@
 import { isSpqrDesktop } from '@/lib/spqr-desktop'
 
 import { notifyError } from './notifications'
+import { requestRoute } from './recovery-requests'
 
 // Window flag set by the Electron main process when it opens a standalone
 // session window (see electron/main.ts buildSessionWindowUrl). It rides in the
@@ -231,11 +232,18 @@ async function runWindowOpen(call: () => Promise<WindowOpenResult>, failMessage:
 // unlisted subagent child is routed via its parent surface
 // (`parentSessionId`), because a child lives on the backend that spawned it;
 // with no owner anywhere it inherits the profile the user is looking at
-// (#82768, #61286).
+// (#82768, #61286). SPQR has one window, so there the chat opens in it.
 export async function openSessionInNewWindow(
   sessionId: string,
   opts?: { watch?: boolean; parentSessionId?: null | string }
 ): Promise<void> {
+  if (sessionId && isSpqrDesktop()) {
+    const { sessionRoute } = await import('@/app/routes')
+    requestRoute(sessionRoute(sessionId))
+
+    return
+  }
+
   if (!sessionId || !canOpenSessionWindow()) {
     return
   }

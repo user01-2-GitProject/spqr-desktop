@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { sessionRoute } from '@/app/routes'
+
 import { $activeGatewayProfile } from './profile'
+import { $routeRequest } from './recovery-requests'
 import { $sessions } from './session'
 import {
   canOpenNewWindow,
@@ -72,6 +75,17 @@ describe('openSessionInNewWindow', () => {
 
     expect(open).not.toHaveBeenCalled()
     expect(notifyError).not.toHaveBeenCalled()
+  })
+
+  it('opens the chat in the main window in SPQR, so a click on a subagent is never dead', async () => {
+    const open = vi.fn().mockResolvedValue({ ok: true })
+    installBridge(open)
+    desktopWindow.hermesDesktop = { ...desktopWindow.hermesDesktop, deepLinkSchemes: ['spqr'] } as Window['hermesDesktop']
+
+    await openSessionInNewWindow('child', { watch: true, parentSessionId: 's1' })
+
+    expect(open).not.toHaveBeenCalled()
+    expect($routeRequest.get()?.path).toBe(sessionRoute('child'))
   })
 
   it('is not offered in SPQR, whose second window is a board and not the chat', () => {
