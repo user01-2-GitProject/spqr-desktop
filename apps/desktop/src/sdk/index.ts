@@ -1859,7 +1859,9 @@ export {
   type PluginMessages,
   type PluginMessageValue,
   type PluginTranslate,
+  resolveTranslations,
   translateNow,
+  TRANSLATIONS,
   useI18n,
   usePluginI18n
 } from '@/i18n'

@@ -1,6 +1,5 @@
-import { describe, expect, it } from 'vitest'
-
-import { resolveTranslations, TRANSLATIONS } from '@/i18n'
+import { resolveTranslations, TRANSLATIONS } from '@hermes/plugin-sdk'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { applySpqrWording, rewriteCatalog, spqrWordingAnyLocale, spqrWordingEnglish } from './wording'
 
@@ -71,5 +70,43 @@ describe('applySpqrWording', () => {
     expect(flat).not.toContain('Hermes Desktop')
     expect(JSON.stringify(resolveTranslations('en'))).toContain('About SPQR')
     expect(flat).toContain('Hermes Cloud')
+  })
+})
+
+describe('the agent the chat hands work to', () => {
+  const spqrDesktop = window.spqrDesktop
+
+  afterEach(() => {
+    window.spqrDesktop = spqrDesktop
+    vi.resetModules()
+  })
+
+  const agentLabels = async () => {
+    vi.resetModules()
+    const i18n = await import('@/i18n')
+    const wording = await import('./wording')
+    wording.applySpqrWording()
+
+    return Object.values(i18n.TRANSLATIONS).map(catalog => [
+      catalog.statusStack.coding.agentShip,
+      ...catalog.composer.newSessionPlaceholders
+    ])
+  }
+
+  it('is SPQR in the SPQR product, in every locale', async () => {
+    window.spqrDesktop = { identity: 'spqr' } as Window['spqrDesktop']
+    const labels = await agentLabels()
+
+    expect(labels[0]).toContain('Ask SPQR to open PR')
+    expect(labels[0]).toContain('Give SPQR a task')
+    expect(labels.flat().filter(label => label.includes('Hermes'))).toEqual([])
+  })
+
+  it('stays Hermes in the ordinary Hermes app', async () => {
+    window.spqrDesktop = undefined
+    const labels = await agentLabels()
+
+    expect(labels[0]).toContain('Ask Hermes to open PR')
+    expect(labels[0]).toContain('Give Hermes a task')
   })
 })
