@@ -16,6 +16,7 @@ const TOOLS = ['bwrap', 'pasta', 'ip', 'setpriv', 'xdg-dbus-proxy', 'dbus-daemon
 const ENABLED = ['opencode', 'claude', 'codex', 'agy']
 const missing = TOOLS.filter(name => !findProgram(name))
 const savedEnv = { ...process.env }
+const SCRATCH = path.join(os.homedir(), '.cache')
 const inAnHour = () => Date.now() + 3_600_000
 const jwt = ms => `h.${Buffer.from(JSON.stringify({ exp: Math.floor(ms / 1000) })).toString('base64url')}.OWN-codex`
 
@@ -212,7 +213,8 @@ afterAll(() => {
 })
 
 beforeEach(() => {
-  root = fs.realpathSync(fs.mkdtempSync('/var/tmp/spqr-sandbox-'))
+  fs.mkdirSync(SCRATCH, { recursive: true })
+  root = fs.realpathSync(fs.mkdtempSync(path.join(SCRATCH, 'spqr-sandbox-')))
   home = path.join(root, 'home')
   engine = path.join(home, '.spqr', 'engine')
   project = path.join(home, 'work', 'demo')
@@ -512,7 +514,7 @@ print(json.dumps({"type": "item.completed", "item": {"type": "agent_message", "t
 
 test('agents are refused a project that is, holds or overlaps the home, a login folder or the system', () => {
   fs.symlinkSync(path.join(home, '.codex'), path.join(home, 'work/alias'))
-  for (const folder of [home, path.dirname(home), '/', '/tmp', '/etc', '/usr/share', '/run']) {
+  for (const folder of [home, path.dirname(home), '/', '/tmp', '/etc', '/usr/share', '/run', '/var', '/var/tmp', '/opt', '/srv']) {
     assert.match(projectRefusal(folder, engine), /whole home folder, disk or system folders/, folder)
   }
   for (const folder of ['.claude', '.codex/sessions', '.config', '.spqr', '.spqr/engine/attachments', 'work/alias']) {
@@ -520,6 +522,45 @@ test('agents are refused a project that is, holds or overlaps the home, a login 
   }
   assert.match(projectRefusal(path.join(home, 'gone'), engine), /is missing/)
   assert.equal(projectRefusal(project, engine), null)
+})
+
+// Top folders and disks as other computers have them, in a namespace of the test's own.
+test.skipIf(missing.length)('agents are refused a top folder and a whole disk, but not a project on a second disk', () => {
+  const ours = ['data', 'plain', 'media', 'mnt', 'opt', 'srv', 'var']
+  const kept = fs.readdirSync('/').filter(name => !ours.includes(name))
+  const args = kept.flatMap(name => {
+    const file = `/${name}`
+
+    return fs.lstatSync(file).isSymbolicLink() ? ['--symlink', fs.readlinkSync(file), file] : ['--dev-bind-try', file, file]
+  })
+  const disks = ['/data/disk', '/mnt/data', '/mnt/deep/disk', '/media/me/stick', `${home}/work/disk`]
+  const refused = [
+    ...['/data', '/plain', '/mnt', '/media', '/opt/app', '/srv/www/site', '/var/www/site', '/mnt/unplugged', '/media/unplugged'],
+    ...['/media/me', '/mnt/deep', ...disks, `${home}/work`, `${home}/work/to-disk`]
+  ]
+  const allowed = ['/mnt/data/projects/site', '/media/me/stick/site', '/data/projects/site', project, `${home}/work/to-site`]
+
+  fs.symlinkSync('/mnt/data', path.join(home, 'work/to-disk'))
+  fs.symlinkSync('/mnt/data/projects/site', path.join(home, 'work/to-site'))
+
+  const code = `import { projectRefusal } from ${JSON.stringify(path.join(REPO, 'spqr-engine/brains/process.mjs'))}
+const broad = folder => /disk or system folders/.test(projectRefusal(folder, ${JSON.stringify(engine)}))
+const seen = ${JSON.stringify([...refused, ...allowed])}.filter(broad)
+process.env.HOME = '/var/home/me'
+console.log(JSON.stringify([seen, ['/var/home/me', '/var/home/me/site'].filter(broad)]))`
+  const seen = execFileSync(
+    'bwrap',
+    [
+      ...['--tmpfs', '/', ...args],
+      ...disks.flatMap(disk => ['--tmpfs', disk]),
+      ...[...refused, ...allowed].filter(folder => !folder.startsWith(home)).flatMap(folder => ['--dir', folder]),
+      ...['--dir', '/var/home/me/site'],
+      ...[process.execPath, '--input-type=module', '-e', code]
+    ],
+    { encoding: 'utf8' }
+  )
+
+  assert.deepEqual(JSON.parse(seen), [refused, ['/var/home/me']])
 })
 
 test('a refused folder stops the agent before it starts, in both modes', async () => {

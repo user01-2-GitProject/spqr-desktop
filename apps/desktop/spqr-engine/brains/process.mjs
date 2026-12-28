@@ -31,6 +31,8 @@ const SYSTEM_PATHS = [
   '/etc/pki'
 ]
 const SYSTEM_ROOTS = ['/usr', '/bin', '/sbin', '/lib', '/lib64', '/etc', '/proc', '/dev', '/run', '/sys', '/boot']
+const SERVICE_ROOTS = ['/var', '/opt', '/srv']
+const DISK_ROOTS = ['/', '/mnt', '/media']
 const LOGIN_PATHS = [
   '.aws',
   '.cache',
@@ -79,6 +81,23 @@ const realOr = file => {
   }
 }
 
+const mountPoints = () =>
+  fs
+    .readFileSync('/proc/self/mountinfo', 'utf8')
+    .trim()
+    .split('\n')
+    .map(line => line.split(' ')[4].replace(/\\(\d{3})/g, (_, code) => String.fromCharCode(parseInt(code, 8))))
+
+// Too broad for an agent: the home folder or what holds it, anything that belongs to the system or
+// its services, every folder directly under /, /mnt or /media, and a folder that is a mounted disk
+// or has one inside. A home folder may itself be in /var (Fedora Atomic).
+const isBroad = (folder, home) =>
+  isWithin(home, folder) ||
+  DISK_ROOTS.includes(path.dirname(folder)) ||
+  SYSTEM_ROOTS.some(root => isWithin(folder, realOr(root))) ||
+  (!isWithin(folder, home) && SERVICE_ROOTS.some(root => isWithin(folder, realOr(root)))) ||
+  mountPoints().some(mount => isWithin(mount, folder))
+
 /** Why agents may not work in this folder, in words for the user, or null when they may. */
 export function projectRefusal(cwd, engineHome) {
   let folder
@@ -92,7 +111,7 @@ export function projectRefusal(cwd, engineHome) {
   const home = realOr(os.homedir())
   const overlaps = other => isWithin(folder, other) || isWithin(other, folder)
 
-  if (isWithin(home, folder) || folder === '/tmp' || SYSTEM_ROOTS.some(root => isWithin(folder, realOr(root)))) {
+  if (isBroad(folder, home)) {
     return 'Open a project folder first: an agent can not work in your whole home folder, disk or system folders'
   }
 

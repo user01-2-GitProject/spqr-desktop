@@ -174,6 +174,55 @@ test('can_edit is refused for the disk, the home folder and an agent SPQR can no
   assert.throws(() => limited['session.access.set']({ session_id: id, access: 'can_edit' }), /can not be used with "Can edit"/)
 })
 
+test('no way of giving a chat a folder lets an agent start in one that is refused', async () => {
+  const link = path.join(root, 'link')
+  const file = path.join(root, 'engine', 'sessions.json')
+  const messages = [{ role: 'user', content: 'hi', row: 1, at: 1 }]
+  const saved = {
+    stored: 'chat_saved', title: '', cwd: '/var/tmp', brain: 'opencode', model: null, resume: null, started: 1, lastActive: 1,
+    messages, access: 'can_edit'
+  }
+
+  fs.writeFileSync(file, JSON.stringify({ version: 1, sessions: [saved] }))
+  initSessions(file)
+  fs.symlinkSync('/var/tmp', link)
+  process.env.SPQR_OPENCODE_BIN = script('fake-opencode', `#!/bin/sh\ntouch ${path.join(root, 'started')}\n`)
+
+  const chat = openChat(makeBrain('opencode'))
+  const moved = method => {
+    const s = chat['session.create']({ cwd: project })
+
+    chat['session.access.set']({ session_id: s.session_id, access: 'can_edit' })
+    assert.equal(chat[method]({ session_id: s.session_id, session_key: s.session_key, cwd: link }).access, 'read_only')
+
+    return s.session_id
+  }
+
+  try {
+    chat['session.access.set']({ access: 'can_edit' })
+    const created = chat['session.create']({ cwd: link })
+
+    assert.equal(created.info.access, 'read_only')
+
+    const ids = [
+      created.session_id,
+      chat['session.resume']({ session_id: 'chat_saved' }).session_id,
+      chat['session.branch']({ session_id: 'chat_saved' }).session_id,
+      moved('session.cwd.set'),
+      moved('session.workspace.move')
+    ]
+
+    for (const id of ids) {
+      assert.throws(() => chat['session.access.set']({ session_id: id, access: 'can_edit' }), /Open a project folder first/)
+      await send(chat, id, 'go')
+      assert.match(completions(id)[0].payload.text, /Open a project folder first/)
+    }
+    assert.ok(!fs.existsSync(path.join(root, 'started')))
+  } finally {
+    delete process.env.SPQR_OPENCODE_BIN
+  }
+})
+
 test('Hermes is refused in both modes, because nothing SPQR starts can confine it', async () => {
   const chat = openChat(makeBrain('hermes'))
   const { session_id: id } = chat['session.create']({ cwd: project })
