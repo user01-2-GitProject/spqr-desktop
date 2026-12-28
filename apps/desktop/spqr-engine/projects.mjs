@@ -121,17 +121,22 @@ function pathExistsAsDir(dir) {
   }
 }
 
+// A folder that is gone stays in the project, so its chats keep their place.
 function projectPayload(project) {
-  const folders = project.folders.filter(f => pathExistsAsDir(f.path))
-  const primary = folders.some(f => f.path === project.primary_path) ? project.primary_path : folders[0]?.path ?? null
+  const present = project.folders.filter(f => pathExistsAsDir(f.path))
+  const primary = present.length === 0 || present.some(f => f.path === project.primary_path)
+    ? project.primary_path
+    : present[0].path
   return {
     ...project,
+    missing: present.length === 0,
     primary_path: primary,
-    folders: folders.map(f => ({ ...f, is_primary: f.path === primary }))
+    folders: project.folders.map(f => ({ ...f, is_primary: f.path === primary }))
   }
 }
 
-export function createProjectStore(file) {
+/** `refusal` says why a folder may not be a project, or null when it may. */
+export function createProjectStore(file, refusal = () => null) {
   let data = { version: 1, active_id: null, projects: [] }
 
   function load() {
@@ -175,7 +180,9 @@ export function createProjectStore(file) {
     return data.projects.find(p => p.id === id) || null
   }
 
-  function ensureUniqueFolder(dir, exceptId = null) {
+  function ensureUsableFolder(dir, exceptId = null) {
+    const reason = refusal(dir)
+    if (reason) throw new Error(reason)
     for (const p of data.projects) {
       if (exceptId && p.id === exceptId) continue
       if (p.folders.some(f => f.path === dir)) {
@@ -193,14 +200,14 @@ export function createProjectStore(file) {
       const dir = realDir(entry)
       if (!dir) throw new Error('Project folder must be an existing directory')
       if (!dirs.includes(dir)) {
-        ensureUniqueFolder(dir)
+        ensureUsableFolder(dir)
         dirs.push(dir)
       }
     }
     if (dirs.length === 0 && primaryRaw != null) {
       const dir = realDir(primaryRaw)
       if (!dir) throw new Error('Project folder must be an existing directory')
-      ensureUniqueFolder(dir)
+      ensureUsableFolder(dir)
       dirs.push(dir)
     }
     if (dirs.length === 0) throw new Error('A project needs at least one folder')
@@ -254,7 +261,7 @@ export function createProjectStore(file) {
     const dir = realDir(input.path)
     if (!dir) throw new Error('Project folder must be an existing directory')
     if (project.folders.some(f => f.path === dir)) return projectPayload(project)
-    ensureUniqueFolder(dir, id)
+    ensureUsableFolder(dir, id)
     if (project.folders.length >= MAX_FOLDERS) throw new Error('Too many folders')
     const isPrimary = Boolean(input.is_primary ?? input.isPrimary)
     if (isPrimary) {

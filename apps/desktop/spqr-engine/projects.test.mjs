@@ -177,7 +177,8 @@ test('missing project folder does not break list and remove still works', async 
     const listed = await rpcCall(engine2, 'projects.list', {})
     assert.equal(listed.projects.length, 1)
     assert.equal(listed.projects[0].id, id)
-    assert.deepEqual(listed.projects[0].folders, [])
+    assert.equal(listed.projects[0].missing, true)
+    assert.equal(listed.projects[0].primary_path, projectDir)
 
     const removed = await rpcCall(engine2, 'projects.delete', { id })
     assert.equal(removed.projects.length, 0)
@@ -824,13 +825,63 @@ test('projects.tree handles a project whose folder went missing', async () => {
   const engine2 = await startSpqrEngine({ home, cwd: process.cwd(), port: 0, logUnknown: false })
   try {
     const tree = await rpcCall(engine2, 'projects.tree', { preview_limit: 3 })
-    assert.equal(tree.projects.length, 1)
-    assert.equal(tree.projects[0].id, id)
-    assert.deepEqual(tree.projects[0].repos, [])
-    assert.equal(tree.projects[0].sessionCount, 0)
-    assert.deepEqual(tree.scoped_session_ids, [])
+    const [project, ...rest] = tree.projects.filter(p => !p.isNoProject)
+    assert.deepEqual(rest, [])
+    assert.equal(project.id, id)
+    assert.equal(project.missing, true)
+    assert.deepEqual(project.previewSessions.map(s => s.id), ['sess_1'])
   } finally {
     await engine2.close()
+  }
+})
+
+test('a chat belongs to one project, the closest one, and chats outside every project stay reachable', async () => {
+  const home = tmpHome()
+  const outer = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'spqr-nested-')))
+  const inner = path.join(outer, 'inner')
+  fs.mkdirSync(inner)
+  fs.writeFileSync(path.join(home, 'sessions.json'), JSON.stringify({
+    version: 1,
+    sessions: [
+      sessionRow(1, { stored: 'nest_1', cwd: outer, lastActive: 3 }),
+      sessionRow(2, { stored: 'nest_2', cwd: inner, lastActive: 2 }),
+      sessionRow(3, { stored: 'nest_3', cwd: `${outer}-elsewhere`, lastActive: 1 })
+    ]
+  }))
+
+  const engine = await startSpqrEngine({ home, cwd: process.cwd(), port: 0, logUnknown: false })
+  try {
+    const a = await rpcCall(engine, 'projects.create', { name: 'Outer', folders: [outer] })
+    const b = await rpcCall(engine, 'projects.create', { name: 'Inner', folders: [inner] })
+    const chats = tree => Object.fromEntries(tree.projects.map(p => [p.id, p.sessionIds.filter(id => id.startsWith('nest_'))]))
+
+    assert.deepEqual(chats(await rpcCall(engine, 'projects.tree')), {
+      [a.project.id]: ['nest_1'],
+      [b.project.id]: ['nest_2'],
+      __no_project__: ['nest_3']
+    })
+
+    await rpcCall(engine, 'projects.delete', { id: a.project.id })
+    const after = await rpcCall(engine, 'projects.tree')
+    assert.deepEqual(chats(after), { [b.project.id]: ['nest_2'], __no_project__: ['nest_1', 'nest_3'] })
+    assert.equal(after.projects.at(-1).isNoProject, true)
+    assert.deepEqual(after.scoped_session_ids.filter(id => id.startsWith('nest_')), ['nest_2'])
+  } finally {
+    await engine.close()
+  }
+})
+
+test('a folder agents may not use is refused as a project, with the reason', async () => {
+  const home = tmpHome()
+  const engine = await startSpqrEngine({ home, cwd: process.cwd(), port: 0, logUnknown: false })
+  try {
+    for (const folder of [os.homedir(), '/', '/usr/share']) {
+      await assert.rejects(rpcCall(engine, 'projects.create', { name: 'No', folders: [folder] }), /whole home folder, disk or system folders/)
+    }
+    await assert.rejects(rpcCall(engine, 'projects.create', { name: 'No', folders: [home] }), /where logins and settings are kept/)
+    assert.deepEqual((await rpcCall(engine, 'projects.list')).projects, [])
+  } finally {
+    await engine.close()
   }
 })
 

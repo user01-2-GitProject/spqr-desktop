@@ -19,6 +19,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import { WebSocketServer } from 'ws'
 
+import { projectRefusal } from './brains/process.mjs'
 import { chatRpc, initSessions, listSessions, modelInfo, modelOptions, sessionRest } from './chat.mjs'
 import { createProjectStore } from './projects.mjs'
 
@@ -303,30 +304,45 @@ function normalizePreviewLimit(value) {
   return Math.min(2000, Math.max(1, Math.trunc(n)))
 }
 
+const NO_PROJECT_ID = '__no_project__'
+
 function buildProjectTree(projects, sessions, previewLimit = 3) {
   const payload = projects.list()
   const limit = normalizePreviewLimit(previewLimit)
-  const scoped = new Set()
+  const byFolder = new Map()
+  const outside = []
+  for (const session of sessions) {
+    const folder = projects.resolvePathForChat(session.cwd)?.folder.path
+    if (!folder) outside.push(session)
+    else if (byFolder.has(folder)) byFolder.get(folder).push(session)
+    else byFolder.set(folder, [session])
+  }
+  const node = (fields, repos) => {
+    const chats = repos
+      .flatMap(repo => repo.groups.flatMap(group => group.sessions))
+      .sort((a, b) => (b.last_active || 0) - (a.last_active || 0))
+    return {
+      ...fields,
+      isAuto: false,
+      repos,
+      sessionCount: chats.length,
+      previewSessions: chats.slice(0, limit),
+      sessionIds: chats.map(s => s.id),
+      lastActive: chats[0]?.last_active || 0
+    }
+  }
   const items = payload.projects.map(project => {
-    const folders = project.folders || []
-    const repos = folders.map(folder => {
-      const folderPath = realOrResolved(folder.path) || folder.path
+    const repos = project.folders.map(folder => {
+      const folderPath = folder.path
       const groupsMap = new Map()
-      for (const session of sessions) {
+      for (const session of byFolder.get(folderPath) || []) {
         const cwd = realOrResolved(session.cwd)
-        if (!cwd) continue
-        const prefix = folderPath.endsWith(path.sep) ? folderPath : folderPath + path.sep
-        if (cwd !== folderPath && !cwd.startsWith(prefix)) continue
-        const key = cwd
-        if (!groupsMap.has(key)) {
+        if (!groupsMap.has(cwd)) {
           const isMain = cwd === folderPath
           const info = gitRepoInfo(cwd)
-          const label = isMain
-            ? (info.isGit ? (info.branch || 'main') : path.basename(cwd) || cwd)
-            : path.basename(cwd) || cwd
-          groupsMap.set(key, {
+          groupsMap.set(cwd, {
             id: `g:${project.id}:${folderPath}:${cwd}`,
-            label,
+            label: (isMain && info.isGit && (info.branch || 'main')) || path.basename(cwd) || cwd,
             path: cwd,
             sessions: [],
             isMain,
@@ -336,8 +352,7 @@ function buildProjectTree(projects, sessions, previewLimit = 3) {
             sourceId: project.id
           })
         }
-        groupsMap.get(key).sessions.push(session)
-        if (typeof session.id === 'string' && session.id) scoped.add(session.id)
+        groupsMap.get(cwd).sessions.push(session)
       }
       const groups = [...groupsMap.values()]
       return {
@@ -348,34 +363,16 @@ function buildProjectTree(projects, sessions, previewLimit = 3) {
         sessionCount: groups.reduce((n, g) => n + g.sessions.length, 0)
       }
     })
-    const previewSessions = []
-    const seen = new Set()
-    for (const repo of repos) {
-      for (const group of repo.groups) {
-        for (const s of group.sessions) {
-          if (seen.has(s.id)) continue
-          seen.add(s.id)
-          previewSessions.push(s)
-        }
-      }
-    }
-    previewSessions.sort((a, b) => (b.last_active || 0) - (a.last_active || 0))
-    return {
-      id: project.id,
-      label: project.name,
-      path: project.primary_path,
-      color: project.color,
-      icon: project.icon,
-      archived: project.archived,
-      isAuto: false,
-      repos,
-      sessionCount: repos.reduce((n, r) => n + r.sessionCount, 0),
-      previewSessions: previewSessions.slice(0, limit),
-      sessionIds: previewSessions.map(s => s.id),
-      lastActive: previewSessions[0]?.last_active || 0
-    }
+    const { id, name: label, primary_path, color, icon, archived, missing } = project
+    return node({ id, label, path: primary_path, color, icon, archived, missing }, repos)
   })
-  return { projects: items, active_id: payload.active_id, scoped_session_ids: [...scoped] }
+  const scoped = items.flatMap(item => item.sessionIds)
+  if (outside.length) {
+    const lane = { id: NO_PROJECT_ID, label: 'Home', path: null }
+    const repo = { ...lane, groups: [{ ...lane, sessions: outside }], sessionCount: outside.length }
+    items.push(node({ ...lane, isNoProject: true }, [repo]))
+  }
+  return { projects: items, active_id: payload.active_id, scoped_session_ids: scoped }
 }
 
 function projectSessionsPayload(projects, projectId, sessions) {
@@ -500,7 +497,7 @@ export async function startSpqrEngine({
   fs.mkdirSync(SPQR_HOME, { recursive: true })
   initSessions(path.join(SPQR_HOME, 'sessions.json'))
 
-  const projects = createProjectStore(path.join(SPQR_HOME, 'projects.json'))
+  const projects = createProjectStore(path.join(SPQR_HOME, 'projects.json'), dir => projectRefusal(dir, SPQR_HOME))
   const configFile = path.join(SPQR_HOME, 'config.json')
   const defaults = fixture('config_defaults', SPQR_HOME, CWD)
   let config = loadConfig(configFile)
