@@ -336,6 +336,13 @@ export function defaultSpqrRects(ids: readonly string[], viewport: FloatingViewp
     }, viewport)
   }
 
+  // An extra chat covers the chat window, as a tab would, not the projects beside it.
+  if (rects.workspace) {
+    for (const id of ids.filter(id => id.startsWith('session-tile:'))) {
+      rects[id] = rects.workspace
+    }
+  }
+
   ids.filter(id => !rects[id]).forEach((id, index) => {
     const size = Math.max(240, Math.floor(Math.min(width, height) * .35 / FLOATING_GRID) * FLOATING_GRID)
     rects[id] = clampWindowRect({ x: FLOATING_GRID * (index + 2), y: top + FLOATING_GRID * (index + 2), width: size, height: size }, viewport)

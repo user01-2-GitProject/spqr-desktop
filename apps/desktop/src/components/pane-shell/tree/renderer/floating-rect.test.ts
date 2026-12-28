@@ -142,6 +142,12 @@ describe('SPQR snapped window geometry', () => {
     expect(rect).toEqual({ x: 0, y: 34, width: 200, height: 266 })
   })
 
+  it('opens an extra chat over the chat window, clear of the projects', () => {
+    const rects = defaultSpqrRects(['sessions', 'workspace', 'session-tile:a'], { width: 1600, height: 1000, top: 34, bottom: 20 })
+
+    expect(rects['session-tile:a']).toEqual(rects.workspace)
+  })
+
   it('gives the projects window the most room in its column, and a readable width in a narrow app', () => {
     const rects = defaultSpqrRects(['sessions', 'spqr:rooms', 'spqr:command', 'workspace'], { width: 900, height: 700, top: 34, bottom: 20 })
 
