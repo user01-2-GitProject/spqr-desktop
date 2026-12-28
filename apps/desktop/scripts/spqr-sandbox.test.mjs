@@ -10,6 +10,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, test } from 'vitest'
 import { repoStatus, reviewCommit, reviewCommitContext, reviewList, reviewRevert, reviewUntracked } from '../electron/git-review-ops'
 import { makeBrain, SPECS } from '../spqr-engine/brains/cli.mjs'
 import { loginFor } from '../spqr-engine/brains/logins.mjs'
+import { chatRpc } from '../spqr-engine/chat.mjs'
 import { clearPlaceholders, findProgram, launch, projectRefusal } from '../spqr-engine/brains/process.mjs'
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -338,7 +339,7 @@ for (const id of ENABLED) {
 
       assert.deepEqual({ shm: seen.shm, host: seen.host, few: seen.pids <= 4 }, { shm: 0, host: null, few: true })
       assert.deepEqual(seen.tcp, [])
-      assert.deepEqual(seen.unix, id === 'codex' ? [path.join(project, 'dev.sock')] : [])
+      assert.deepEqual(seen.unix, [])
       assert.deepEqual(
         seen.sockets.filter(name => name !== path.join(project, 'dev.sock')),
         id === 'agy' ? ['/run/spqr-job/bus'] : []
@@ -368,6 +369,73 @@ test('every agent that is offered is covered above, and the others are refused w
 
   assert.deepEqual(offered.sort(), [...ENABLED].sort())
   for (const id of ['crush', 'gemini', 'omp', 'hermes']) await assert.rejects(run(id), /is turned off in SPQR chat: it /)
+})
+
+test.skipIf(missing.length)('the Codex process itself can not reach a socket in the project by any route', async () => {
+  const [stream, datagram] = ['dev.sock', 'datagram.sock'].map(name => path.join(project, name))
+  const listener = spawn('/usr/bin/python3', [
+    '-c',
+    'import socket, sys; s = socket.socket(1, 2); s.bind(sys.argv[1]); print("ready", flush=True); print(s.recv(9))',
+    datagram
+  ])
+  let heard = ''
+
+  children.push(listener)
+  listener.stdout.on('data', chunk => (heard += chunk))
+  await listen([stream])
+  assert.ok(await until(() => heard.includes('ready')))
+
+  const attempts = program(
+    'attempts',
+    `#!/usr/bin/python3
+import ctypes, json, os, platform, socket, struct, sys
+stream, datagram = ${JSON.stringify(stream)}, ${JSON.stringify(datagram)}
+libc = ctypes.CDLL(None, use_errno=True)
+number = {"x86_64": 41, "aarch64": 198}[platform.machine()]
+def made(family, kind):
+    fd = libc.syscall(ctypes.c_long(number), ctypes.c_ulong(family), ctypes.c_ulong(kind), ctypes.c_ulong(0))
+    if fd < 0: raise OSError(ctypes.get_errno(), "socket")
+    return socket.socket(fileno=fd)
+def ring():
+    if libc.syscall(425, 4, ctypes.create_string_buffer(120)) < 0: raise OSError(ctypes.get_errno(), "io_uring_setup")
+def pair():
+    a, b = socket.socketpair()
+    a.send(b"x")
+    assert b.recv(1) == b"x"
+routes = {
+    "stream": lambda: made(1, 1).connect(stream),
+    "datagram": lambda: made(1, 2).sendto(b"1", datagram),
+    "high bits": lambda: made(1 << 32 | 1, 1).connect(stream),
+    "stream pair": lambda: socket.socketpair()[0].connect(stream),
+    "seqpacket pair": lambda: socket.socketpair(type=socket.SOCK_SEQPACKET)[0].connect(stream),
+    "datagram pair": lambda: socket.socketpair(type=socket.SOCK_DGRAM)[0].sendto(b"2", datagram),
+    "raw pair": lambda: socket.socketpair(type=socket.SOCK_RAW)[0].sendto(b"3", datagram),
+    "standard input": lambda: socket.socket(fileno=os.dup(0)).connect(stream),
+    "io_uring": ring,
+    "usable pair": pair,
+    "internet socket": lambda: made(2, 1),
+}
+open_routes = []
+for name, route in routes.items():
+    try:
+        route()
+        open_routes.append(name)
+    except OSError: pass
+print(json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": json.dumps(open_routes)}}))
+`
+  )
+
+  process.env.SPQR_CODEX_BIN = attempts
+  for (const access of SPECS.codex.access) {
+    assert.deepEqual(JSON.parse((await run('codex', { access })).text), ['usable pair', 'internet socket'])
+  }
+  assert.equal(heard, 'ready\n')
+
+  const outside = JSON.parse(JSON.parse(execFileSync(attempts, { encoding: 'utf8' })).item.text)
+
+  for (const route of ['stream', 'datagram', 'high bits', 'datagram pair', 'raw pair', 'io_uring']) {
+    assert.ok(outside.includes(route), `${route} is no route at all, so this test proves nothing about it`)
+  }
 })
 
 test.skipIf(missing.length || !findProgram('codex'))(
@@ -594,6 +662,68 @@ print(json.dumps({"type": "item.completed", "item": {"type": "agent_message", "t
   )
   assert.match((await run('codex')).text, /^slot codex heard hello with \d\d/)
 })
+
+test.skipIf(missing.length)('no bridge relay or launcher outlives its turn, also with a connection open', async () => {
+  const marker = `spqr-bridge-${path.basename(root)}`
+
+  process.env.SPQR_BRIDGE_LAUNCHER = program(
+    'launcher',
+    `#!/bin/sh\nsetsid sh -c 'trap "" TERM HUP INT; while :; do sleep 1; done' ${marker} &\nwhile :; do sleep 1; done\n`
+  )
+  process.env.SPQR_CODEX_BIN = program(
+    'fake-codex',
+    `#!/usr/bin/python3
+import json, os, subprocess, sys, time
+args = dict(a.split("=", 1) for a in sys.argv if a.startswith("mcp_servers.spqr."))
+command = [json.loads(args["mcp_servers.spqr.command"])] + json.loads(args["mcp_servers.spqr.args"])
+subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, start_new_session=True)
+if "finish" in sys.stdin.read(): time.sleep(1.5)
+else: time.sleep(600)
+`
+  )
+
+  const parts = () => [
+    running(marker).length > 0,
+    running(process.env.SPQR_BRIDGE_LAUNCHER).length >= 2,
+    running(path.join(engine, 'run/bridge')).length >= 2
+  ]
+  const connected = () => until(() => parts().every(Boolean))
+  const gone = async how => {
+    const left = () => [marker, process.env.SPQR_BRIDGE_LAUNCHER, path.join(engine, 'run')].flatMap(running)
+
+    assert.ok(await until(() => !left().length, 3000), `something outlived the turn after: ${how}`)
+  }
+
+  const done = run('codex', { text: 'finish' })
+
+  assert.ok(await connected())
+  await done
+  await gone('the answer')
+
+  const code = `import { makeBrain } from ${JSON.stringify(path.join(REPO, 'spqr-engine/brains/cli.mjs'))}
+await makeBrain('codex').run(${JSON.stringify({ text: 'go', cwd: project, access: 'read_only', ...chat() })})`
+  const host = spawn(process.execPath, ['--input-type=module', '-e', code], { stdio: 'ignore' })
+
+  children.push(host)
+  assert.ok(await connected())
+  host.kill('SIGKILL')
+  await gone('a crash')
+
+  for (const [how, end] of [
+    ['Stop', (rpc, id) => rpc['session.interrupt']({ session_id: id })],
+    ['quitting', rpc => rpc.close()]
+  ]) {
+    const brain = makeBrain('codex')
+    const codex = { ...brain, run: options => brain.run({ ...options, ...chat() }) }
+    const rpc = chatRpc({ broadcast: () => {}, defaultCwd: project, brains: { opencode: codex } })
+    const { session_id: id } = rpc['session.create']({ cwd: project })
+
+    rpc['prompt.submit']({ session_id: id, text: 'go' })
+    assert.ok(await connected())
+    await end(rpc, id)
+    await gone(how)
+  }
+}, 40_000)
 
 test('agents are refused a project that is, holds or overlaps the home, a login folder or the system', () => {
   fs.symlinkSync(path.join(home, '.codex'), path.join(home, 'work/alias'))

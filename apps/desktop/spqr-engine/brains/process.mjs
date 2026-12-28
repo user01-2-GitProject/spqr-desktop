@@ -10,7 +10,7 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 
 export const AGENT_HOME = '/home/spqr'
-export const BRIDGE_SOCKET = '/run/spqr-job/bridge'
+const BRIDGE_PORT = '7777'
 
 const SYSTEM_PATHS = [
   '/usr',
@@ -299,13 +299,16 @@ export async function keyringItem() {
 
 const sessionBus = () => process.env.DBUS_SESSION_BUS_ADDRESS || `unix:path=/run/user/${process.getuid()}/bus`
 
-// Gives each connection its own bridge launcher, outside the agent's sandbox, so the agent can
-// use the bridge without holding its token.
+// Starts a program of its own for each connection to a socket file, or to a port of the turn's own
+// network. Two of them, outside the agent's sandbox, let the agent use the bridge without holding
+// its token or any Unix socket: port -> socket file -> bridge launcher on the computer's network.
 const BRIDGE_RELAY = `
 import os, socket, subprocess, sys
-server = socket.socket(socket.AF_UNIX)
-server.bind(sys.argv[1])
-server.listen()
+address = sys.argv[1]
+server = socket.create_server(("127.0.0.1", int(address))) if address.isdigit() else socket.socket(socket.AF_UNIX)
+if not address.isdigit():
+    server.bind(address)
+    server.listen()
 if os.fork():
     os._exit(0)
 quiet = os.open(os.devnull, os.O_RDWR)
@@ -319,16 +322,14 @@ while True:
     peer.close()
 `
 
-/** The MCP command an agent runs to reach the relay above. */
-export const BRIDGE_COMMAND = [
-  '/usr/bin/python3',
-  '-I',
-  '-S',
-  '-c',
-  `
-import os, socket, threading
-bridge = socket.socket(socket.AF_UNIX)
-bridge.connect("${BRIDGE_SOCKET}")
+const BRIDGE_CLIENT = `
+import os, socket, sys, threading
+address = sys.argv[1]
+if address.isdigit():
+    bridge = socket.create_connection(("127.0.0.1", int(address)))
+else:
+    bridge = socket.socket(socket.AF_UNIX)
+    bridge.connect(address)
 def send():
     while data := os.read(0, 65536):
         bridge.sendall(data)
@@ -338,7 +339,9 @@ while data := bridge.recv(65536):
     while data:
         data = data[os.write(1, data):]
 `
-]
+
+/** The MCP command an agent runs to reach the relay above. */
+export const BRIDGE_COMMAND = ['/usr/bin/python3', '-I', '-S', '-c', BRIDGE_CLIENT, BRIDGE_PORT]
 
 const OUTER = `
 set -e
@@ -360,7 +363,7 @@ if [ -n "$SPQR_KEYRING_ITEM" ]; then
     9<>"$SPQR_RUN/ready" </dev/null >/dev/null 2>&1 &
   timeout 5 head -c1 "$SPQR_RUN/ready" >/dev/null || { echo 'SPQR could not reach the desktop keyring' >&2; exit 1; }
 fi
-[ -z "$SPQR_BRIDGE" ] || /usr/bin/python3 -I -S -c "$SPQR_RELAY" "$SPQR_RUN/job/bridge" "$SPQR_BRIDGE" "$SPQR_SLOT"
+[ -z "$SPQR_BRIDGE" ] || /usr/bin/python3 -I -S -c "$SPQR_RELAY" "$SPQR_RUN/bridge" "$SPQR_BRIDGE" "$SPQR_SLOT"
 exec pasta --quiet --log-file "$SPQR_RUN/pasta.log" --netns-only -4 --config-net \\
   -a 192.0.2.2 -n 24 -g 192.0.2.1 --no-map-gw --dns-forward 169.254.1.1 \\
   -t none -u none -T none -U none -- /bin/sh -c "$SPQR_NETWORK" sh "$@"
@@ -370,13 +373,18 @@ const NETWORK = `
 set -e
 for network in $SPQR_BLOCKED; do ip route add unreachable "$network"; done
 ip route add 169.254.1.1 via 192.0.2.1
-exec /usr/bin/setpriv --ambient-caps=-all --inh-caps=-all "$@"
+plain='/usr/bin/setpriv --ambient-caps=-all --inh-caps=-all'
+python='/usr/bin/python3 -I -S -c'
+[ -z "$SPQR_BRIDGE" ] || $plain $python "$SPQR_RELAY" ${BRIDGE_PORT} $python "$SPQR_CLIENT" "$SPQR_RUN/bridge"
+exec $plain "$@"
 `
 
 // Runs inside the sandbox just before the agent: no inherited files, no Unix sockets but the ones
 // in /run/spqr-job, no signals out, no kernel keyring, no core dumps. Landlock forbids mounting
-// once it restricts files, so an agent that brings its own bubblewrap (Codex) keeps only the
-// socket and signal scopes; its own sandbox then denies sockets to the commands it runs.
+// once it restricts files, so for an agent that brings its own bubblewrap (Codex) it keeps only its
+// abstract socket and signal scopes, and the system call filter refuses Unix sockets altogether: new
+// ones, pairs that could still connect elsewhere (datagram and raw), and io_uring, which would make
+// them past the filter. The kernel reads the family as 32 bits and the type as 4, and so do the rules.
 const BOOTSTRAP = `
 import ctypes, errno, os, platform, resource, sys
 os.closerange(3, 65536)
@@ -401,10 +409,20 @@ os.close(ruleset)
 seccomp = ctypes.CDLL("libseccomp.so.2")
 seccomp.seccomp_init.restype = ctypes.c_void_p
 context = ctypes.c_void_p(seccomp.seccomp_init(0x7FFF0000))
-for name in (b"keyctl", b"add_key", b"request_key"):
+class Match(ctypes.Structure):
+    _fields_ = [("arg", ctypes.c_uint), ("op", ctypes.c_int), ("mask", ctypes.c_uint64), ("value", ctypes.c_uint64)]
+def refuse(name, *matches):
     number = seccomp.seccomp_syscall_resolve_name(name)
-    if number < 0 or seccomp.seccomp_rule_add(context, 0x00050000 | errno.EPERM, number, 0):
-        raise SystemExit("SPQR sandbox: could not close the kernel keyring")
+    rules = (Match * len(matches))(*matches)
+    if number < 0 or seccomp.seccomp_rule_add_array(context, 0x00050000 | errno.EPERM, number, len(matches), rules):
+        raise SystemExit("SPQR sandbox: could not refuse the system call " + name.decode())
+for name in (b"keyctl", b"add_key", b"request_key"):
+    refuse(name)
+if not resolve_unix:
+    refuse(b"socket", Match(0, 7, 0xFFFFFFFF, 1))
+    refuse(b"socketpair", Match(1, 7, 15, 2))
+    refuse(b"socketpair", Match(1, 7, 15, 3))
+    refuse(b"io_uring_setup")
 if seccomp.seccomp_load(context):
     raise SystemExit("SPQR sandbox: could not load the system call filter")
 resource.setrlimit(resource.RLIMIT_CORE, (1, 1))
@@ -493,6 +511,7 @@ export function launch(options) {
           SPQR_BRIDGE: bridge?.launcher || '',
           SPQR_SLOT: bridge?.slot || '',
           SPQR_RELAY: BRIDGE_RELAY,
+          SPQR_CLIENT: BRIDGE_CLIENT,
           SPQR_NETWORK: NETWORK,
           SPQR_BLOCKED: [...new Set([...LOCAL_NETWORKS, ...own])].join(' ')
         }
