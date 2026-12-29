@@ -65,7 +65,7 @@ async function run() {
 
   const locked = session.fromPartition(SHOWN_PARTITION)
 
-  installShownPages({ app, ipcMain, preload: path.join(root, 'preload.cjs'), session: locked, webContentsFromId: id => webContents.fromId(id) })
+  installShownPages({ app, ipcMain, preload: process.argv[3], session: locked, webContentsFromId: id => webContents.fromId(id) })
   await locked.netLog.startLogging(path.join(root, 'net.json'), { captureMode: 'everything' })
   protocol.handle('hermes-media', () => new Response('media'))
 

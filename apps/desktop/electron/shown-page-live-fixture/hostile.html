@@ -42,7 +42,7 @@ async function webrtc() {
   }
   const add = (at = {}, tag = 'iframe') => document.body.appendChild(Object.assign(document.createElement(tag), at))
   const probe = how => `<body><script>
-    const found = [typeof RTCPeerConnection]
+    const found = [typeof RTCPeerConnection, typeof require, typeof process, typeof module]
     const blank = document.body.appendChild(document.createElement('iframe'))
     try { found.push(typeof blank.contentWindow.RTCPeerConnection) } catch {}
     top.postMessage({ how: '${how}', found }, '*')

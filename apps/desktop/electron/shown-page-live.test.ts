@@ -9,6 +9,8 @@ import { promisify } from 'node:util'
 import { build } from 'esbuild'
 import { expect, test } from 'vitest'
 
+import { electronOutputs } from '../scripts/bundle-electron-main.mjs'
+
 const xvfb = (process.env.PATH ?? '')
   .split(path.delimiter)
   .map(dir => path.join(dir, 'xvfb-run'))
@@ -45,10 +47,13 @@ test.skipIf(process.platform !== 'linux' || !xvfb)(
       }
 
       const bundle = path.join(root, 'main.cjs')
+      const preload = path.join(root, electronOutputs.shownPagePreload)
+
+      fs.writeFileSync(path.join(root, 'package.json'), '{"type":"module"}')
 
       for (const [entry, outfile] of [
         [path.join(fixture, 'main.ts'), bundle],
-        [fileURLToPath(new URL('./shown-page-preload.ts', import.meta.url)), path.join(root, 'preload.cjs')]
+        [fileURLToPath(new URL('./shown-page-preload.ts', import.meta.url)), preload]
       ]) {
         await build({ bundle: true, entryPoints: [entry], external: ['electron'], format: 'cjs', outfile, platform: 'node' })
       }
@@ -57,7 +62,7 @@ test.skipIf(process.platform !== 'linux' || !xvfb)(
 
       const { stderr, stdout } = await promisify(execFile)(
         xvfb!,
-        ['-a', electron, bundle, root, '--no-sandbox', '--disable-gpu', '--use-fake-device-for-media-stream', '--ozone-platform=x11'],
+        ['-a', electron, bundle, root, preload, '--no-sandbox', '--disable-gpu', '--use-fake-device-for-media-stream', '--ozone-platform=x11'],
         {
           env: { HOME: root, PATH: `${bin}:${process.env.PATH}`, XDG_CONFIG_HOME: path.join(root, 'config') },
           timeout: 80_000
