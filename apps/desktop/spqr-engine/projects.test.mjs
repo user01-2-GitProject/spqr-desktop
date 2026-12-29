@@ -995,3 +995,31 @@ test("removing a project removes SPQR's private copy of its folder, and never th
     await engine.close()
   }
 })
+
+test('the undo copy of a moved project folder survives the start and goes along, and deleting the old project spares it', async () => {
+  const home = tmpHome()
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'spqr-move-')))
+  const [old, moved] = ['old', 'new'].map(name => path.join(root, name))
+  const owners = () =>
+    fs.readdirSync(path.join(home, 'history')).map(name => JSON.parse(fs.readFileSync(path.join(home, 'history', name, 'spqr.json'), 'utf8')).folder)
+
+  fs.mkdirSync(old)
+  setHistoryHome(home)
+  await prepareUndo(old)
+  fs.renameSync(old, moved)
+
+  const project = { id: 'p_1', name: 'Mine', primary_path: old, folders: [{ path: old, is_primary: true }] }
+  fs.writeFileSync(path.join(home, 'projects.json'), JSON.stringify({ version: 1, active_id: 'p_1', projects: [project] }))
+
+  const engine = await startSpqrEngine({ home, port: 0, logUnknown: false })
+  try {
+    assert.deepEqual(owners(), [old])
+    await prepareUndo(moved)
+    assert.deepEqual(owners(), [moved])
+    await rpcCall(engine, 'projects.delete', { id: 'p_1' })
+    await new Promise(resolve => setTimeout(resolve, 100))
+    assert.deepEqual(owners(), [moved])
+  } finally {
+    await engine.close()
+  }
+})

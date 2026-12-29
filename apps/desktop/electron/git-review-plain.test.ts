@@ -492,3 +492,78 @@ test('two names of one new file are both undone', async () => {
   assert.deepEqual(await undoAll(), { ok: true })
   assert.deepEqual(await rows(), [])
 })
+
+test('a moved or renamed folder keeps its undo copy, also through a clean-up', async () => {
+  const moved = path.join(root, 'elsewhere', 'renamed')
+
+  write('a.txt', 'one\n')
+  await prepareUndo(folder)
+  write('a.txt', 'two\n')
+  fs.mkdirSync(path.dirname(moved))
+  fs.renameSync(folder, moved)
+
+  const old = folder
+
+  setHistoryHome(engine)
+  await forgetHistories(kept => kept === old)
+  folder = moved
+  await prepareUndo(folder)
+  assert.deepEqual(await rows(), ['M a.txt'])
+  await forgetHistories(kept => kept !== old)
+  assert.equal(stores().length, 1)
+  await undoAll()
+  assert.equal(read('a.txt'), 'one\n')
+
+  write('a.txt', 'three\n')
+  fs.renameSync(moved, old)
+  fs.symlinkSync(old, moved)
+  folder = old
+  assert.deepEqual(await rows(), ['M a.txt'])
+})
+
+test('a folder that may be a moved one is asked about, and a copied one is new', async () => {
+  const copy = path.join(root, 'copy')
+  const [id] = [await prepareUndo(folder)].map(() => stores()[0])
+  const notes = path.join(store(), id, 'spqr.json')
+  const saved = fs.readFileSync(notes, 'utf8')
+  const old = folder
+  const unsure = /may be the one that was at .*project/
+
+  fs.cpSync(folder, copy, { recursive: true })
+  folder = copy
+  await prepareUndo(folder)
+  assert.equal(stores().length, 2)
+  await forgetHistories(kept => kept === old)
+
+  fs.renameSync(old, path.join(root, 'moved'))
+  fs.mkdirSync(old)
+  folder = path.join(root, 'moved')
+  await assert.rejects(prepareUndo(folder), unsure)
+  assert.match((await list()).plain?.problem ?? '', unsure)
+  fs.rmdirSync(old)
+
+  for (const other of [{ born: '1' }, { dev: '1' }]) {
+    fs.writeFileSync(notes, JSON.stringify({ ...JSON.parse(saved), ...other }))
+    await assert.rejects(prepareUndo(folder), unsure)
+  }
+
+  const { stat } = fs.promises
+
+  // A disk that does not record when a folder was made.
+  const spy = vi.spyOn(fs.promises, 'stat').mockImplementation((async (file: string, options: { bigint: true }) =>
+    Object.assign(await stat(file, options), { birthtimeNs: 0n })) as unknown as typeof stat)
+
+  fs.writeFileSync(notes, JSON.stringify({ ...JSON.parse(saved), born: '0' }))
+  await assert.rejects(prepareUndo(folder), unsure)
+  spy.mockRestore()
+
+  fs.writeFileSync(notes, saved)
+  fs.renameSync(folder, path.join(root, 'kept'))
+  folder = path.join(root, 'other', path.basename(old))
+  fs.mkdirSync(folder, { recursive: true })
+  await assert.rejects(prepareUndo(folder), unsure)
+
+  await forgetHistories(() => false)
+  await prepareUndo(folder)
+  assert.deepEqual(await rows(), [])
+})

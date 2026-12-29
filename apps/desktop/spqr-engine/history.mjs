@@ -215,6 +215,14 @@ async function scan(folder, { until, nested }) {
   return found
 }
 
+// What stays the same when a folder is moved or renamed. A number alone is used again for a new
+// folder once the old one is deleted; the time of creation tells those apart.
+async function identityOf(folder) {
+  const { birthtimeNs, dev, ino } = await fsp.stat(folder, { bigint: true })
+
+  return { born: String(birthtimeNs), dev: String(dev), ino: String(ino) }
+}
+
 const readNotes = async store => JSON.parse(await fsp.readFile(path.join(store, NOTES), 'utf8'))
 
 // A stand-in hides the user's own file of that name for the length of a turn; the saved one stays.
@@ -242,6 +250,7 @@ async function save(store, folder, { nested = false, unchanged } = {}) {
 
   try {
     await fsp.mkdir(home, { recursive: true, mode: 0o700 })
+    const identity = await identityOf(folder)
     const { bytes, files, leftOut, modes } = await scan(folder, { nested, until })
     const disk = await fsp.statfs(home)
 
@@ -253,7 +262,7 @@ async function save(store, folder, { nested = false, unchanged } = {}) {
     await fsp.writeFile(path.join(next, 'info', 'attributes'), ATTRIBUTES)
     await git(next, folder, ['update-index', '--add', '--remove', '-z', '--stdin'], { input: files.join('\0'), until })
     await carryHidden(store, next, folder, modes)
-    await fsp.writeFile(path.join(next, NOTES), JSON.stringify({ folder, keptAt: Date.now(), leftOut, modes }))
+    await fsp.writeFile(path.join(next, NOTES), JSON.stringify({ ...identity, folder, keptAt: Date.now(), leftOut, modes }))
 
     if (unchanged && !(await unchanged())) {
       await fsp.rm(next, { recursive: true, force: true })
@@ -273,6 +282,44 @@ async function save(store, folder, { nested = false, unchanged } = {}) {
   }
 }
 
+/**
+ * A folder without a copy may be one that was moved or renamed. Its copy comes along when that is
+ * certain. When it only may be so, this throws: a new copy would accept its open changes unseen.
+ */
+async function takeOver(store, folder) {
+  if (fs.existsSync(store) || !fs.existsSync(home)) return
+
+  const mine = await identityOf(folder)
+  const unsure = []
+
+  for (const name of (await fsp.readdir(home)).filter(entry => /^[0-9a-f]{32}$/.test(entry))) {
+    const from = path.join(home, name)
+    const notes = await readNotes(from).catch(() => null)
+
+    if (!notes) continue
+
+    const now = await fsp.realpath(notes.folder).catch(error => (['ENOENT', 'ENOTDIR'].includes(error.code) ? null : notes.folder))
+    const gone = now === null || now === folder
+    const same = mine.born !== '0' && Object.keys(mine).every(key => notes[key] === mine[key])
+
+    if (same && gone) {
+      await queued(from, async () => {
+        await fsp.writeFile(path.join(from, `${NOTES}.new`), JSON.stringify({ ...notes, folder }))
+        await fsp.rename(path.join(from, `${NOTES}.new`), path.join(from, NOTES))
+        await fsp.rename(from, store)
+      })
+
+      return
+    }
+
+    if (same || (gone && (notes.ino === mine.ino || path.basename(notes.folder) === path.basename(folder)))) unsure.push(notes.folder)
+  }
+
+  if (unsure.length) {
+    throw refuse(`This folder may be the one that was at ${unsure[0]}. SPQR is not certain, so it does not use the undo copy of that one here, and changes made since then would go unseen. Put the folder back there, or delete that project in SPQR to start again from how this folder is now.`)
+  }
+}
+
 const forget = store => queued(store, () => fsp.rm(store, { recursive: true, force: true }))
 
 /** Make sure changes in this folder can be undone, or throw why they can not, in words for the user. */
@@ -287,7 +334,12 @@ export async function prepareUndo(folder) {
 
     if (repository === 'broken') throw refuse('This folder belongs to a git project that git can not read.')
     if (repository) await forget(store)
-    else await queued(store, () => fs.existsSync(store) || save(store, real))
+    else {
+      await queued(store, async () => {
+        await takeOver(store, real)
+        if (!fs.existsSync(store)) await save(store, real)
+      })
+    }
   } catch (error) {
     problems.set(store, error.message)
     throw error
@@ -303,6 +355,7 @@ export async function historyFor(folder) {
     const store = storeOf(real)
 
     if (await ownRepository(real)) return null
+    if (!fs.existsSync(store)) await queued(store, () => takeOver(store, real))
 
     return {
       env: environment(store, real),
