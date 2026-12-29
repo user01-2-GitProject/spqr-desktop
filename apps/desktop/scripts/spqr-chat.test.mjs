@@ -283,6 +283,61 @@ test('a missing project folder is named, not blamed on the agent', async () => {
   assert.match(completions(id)[0].payload.text, /project folder .*gone is missing/)
 })
 
+test('a turn SPQR refuses carries its own reason, and an agent that fails after its start does not', async () => {
+  const surface = async (brain, { access, cwd = project, before } = {}) => {
+    const chat = openChat(brain)
+    const { session_id: id } = chat['session.create']({ cwd })
+
+    if (access) chat['session.access.set']({ session_id: id, access })
+    before?.()
+    await send(chat, id, 'go')
+    const { error_surface, text } = completions(id)[0].payload
+
+    assert.deepEqual(events.find(e => e.type === 'error' && e.session_id === id).payload.error_surface, error_surface)
+    if (error_surface.code === 'agent_refused') assert.equal(text, `${error_surface.provider_label} was not started. ${error_surface.message}`)
+
+    return error_surface
+  }
+  const refused = async (reason, ...args) => {
+    const { code, message, retryable } = await surface(...args)
+
+    assert.deepEqual([code, retryable], ['agent_refused', false])
+    assert.match(message, reason)
+  }
+  const { PATH } = process.env
+  const gone = path.join(root, 'gone')
+
+  await refused(/^Hermes is turned off in SPQR chat/, makeBrain('hermes'))
+  await refused(/^Open a project folder first/, makeBrain('opencode'), { cwd: '/' })
+  await refused(/^The project folder .*gone is missing/, makeBrain('opencode'), { cwd: gone })
+  fs.mkdirSync(gone)
+  await refused(/^The project folder .*gone is missing/, makeBrain('opencode'), {
+    access: 'can_edit',
+    cwd: gone,
+    before: () => fs.rmdirSync(gone)
+  })
+
+  try {
+    process.env.SPQR_OPENCODE_BIN = 'no-such-agent'
+    await refused(/^opencode is not installed/, makeBrain('opencode'))
+    process.env.SPQR_OPENCODE_BIN = script('fake-opencode', '#!/bin/sh\nexit 1\n')
+    process.env.PATH = path.join(root, 'empty')
+    await refused(/^"pasta" is not installed/, makeBrain('opencode'))
+  } finally {
+    process.env.PATH = PATH
+    delete process.env.SPQR_OPENCODE_BIN
+  }
+
+  const failing = fakeBrain([], {
+    async run({ onStart }) {
+      onStart()
+      throw new Error('it broke')
+    }
+  })
+
+  assert.deepEqual(await surface(failing), { layer: 'runtime', code: 'agent_failed', provider_label: 'Fake' })
+})
+
 test('an editing turn starts only when it can be undone, or the user accepted that it can not', async () => {
   const stores = () => fs.readdirSync(path.join(root, 'engine', 'history'))
   const calls = []
@@ -307,8 +362,7 @@ test('an editing turn starts only when it can be undone, or the user accepted th
   await send(chat, id, 'change it again')
   assert.equal(calls.length, 2)
   assert.equal(access(), 'read_only')
-  assert.match(contents(chat, id).at(-1), /could not be undone.*nested.*Can edit/s)
-  assert.doesNotMatch(contents(chat, id).at(-1), /could not answer/)
+  assert.match(contents(chat, id).at(-1), /^Fake was not started\. .*could not be undone.*nested.*Can edit/s)
   assert.match((await prepare()).problem, /nested/)
 
   edit({ without_undo: true })

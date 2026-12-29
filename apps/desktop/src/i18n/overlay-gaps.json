@@ -58,6 +58,8 @@
   "assistant.thread.errorCodes.SESSION_OWNER_UNCONFIRMED.title": ["ar","de","es","fr","ja","ru","zh","zh-hant"],
   "assistant.thread.errorCodes.agent_failed.body": ["ar","de","es","fr","ja","ru","zh","zh-hant"],
   "assistant.thread.errorCodes.agent_failed.title": ["ar","de","es","fr","ja","ru","zh","zh-hant"],
+  "assistant.thread.errorCodes.agent_refused.body": ["ar","de","es","fr","ja","ru","zh","zh-hant"],
+  "assistant.thread.errorCodes.agent_refused.title": ["ar","de","es","fr","ja","ru","zh","zh-hant"],
   "assistant.thread.errorCodes.auth.body": ["ar","ja","ru","zh","zh-hant"],
   "assistant.thread.errorCodes.auth.title": ["ar","ja","ru","zh","zh-hant"],
   "assistant.thread.errorCodes.auth_permanent.body": ["ar","ja","ru","zh","zh-hant"],

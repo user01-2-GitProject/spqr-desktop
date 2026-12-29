@@ -931,6 +931,14 @@ test('a refused folder stops the agent before it starts, in both modes', async (
   assert.ok(!fs.existsSync(path.join(engine, 'agents/this_chat')))
 })
 
+test.skipIf(skipSandbox)('an agent tells that it started, before it fails', async () => {
+  let started = false
+
+  process.env.SPQR_OPENCODE_BIN = program('fake-opencode', '#!/bin/sh\nexit 3\n')
+  await assert.rejects(run('opencode', { onStart: () => (started = true) }), /exited with code 3/)
+  assert.ok(started)
+})
+
 test('without pasta an agent does not start at all', async () => {
   const started = path.join(project, 'started')
   const bin = path.join(root, 'tools')

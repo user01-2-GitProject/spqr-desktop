@@ -212,6 +212,8 @@
     "assistant.thread.errorCodes.SESSION_OWNER_UNCONFIRMED.title",
     "assistant.thread.errorCodes.agent_failed.body",
     "assistant.thread.errorCodes.agent_failed.title",
+    "assistant.thread.errorCodes.agent_refused.body",
+    "assistant.thread.errorCodes.agent_refused.title",
     "assistant.thread.errorCodes.auth.body",
     "assistant.thread.errorCodes.auth.title",
     "assistant.thread.errorCodes.auth_permanent.body",

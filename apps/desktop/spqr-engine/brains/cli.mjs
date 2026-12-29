@@ -381,6 +381,7 @@ export function makeBrain(id) {
       access = 'read_only',
       model,
       resume,
+      onStart,
       onText,
       signal,
       env = process.env,
@@ -427,6 +428,8 @@ export function makeBrain(id) {
           stdin: spec.stdin,
           signal
         })
+
+        onStart?.()
 
         const turn = {
           text: '',

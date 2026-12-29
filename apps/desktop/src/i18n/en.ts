@@ -4619,6 +4619,10 @@ export const en: Translations = {
           title: agent => `${agent} couldn't finish this reply`,
           body: 'Retry, or pick another agent if it keeps happening.'
         },
+        agent_refused: {
+          title: agent => `${agent} was not started`,
+          body: 'SPQR did not start the agent.'
+        },
         SESSION_OWNER_BUSY: {
           title: 'Hermes is busy in this chat',
           body: 'Another turn is running here and your message could not join its queue. Nothing was sent. Retry once that turn ends.'

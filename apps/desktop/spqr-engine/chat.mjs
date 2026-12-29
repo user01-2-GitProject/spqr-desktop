@@ -402,6 +402,10 @@ export function chatRpc({ broadcast, defaultCwd, getDefaultCwd, childEnv = proce
   async function requireUndo(s, signal) {
     if (accessOf(s.access) !== 'can_edit' || s.noUndo === s.cwd) return
 
+    const refusal = editRefusal(brainFor(s), s.cwd)
+
+    if (refusal) throw new Error(refusal)
+
     const stopped = new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }))
 
     try {
@@ -410,10 +414,7 @@ export function chatRpc({ broadcast, defaultCwd, getDefaultCwd, childEnv = proce
       signal.throwIfAborted()
       s.access = 'read_only'
       changed(s)
-      throw Object.assign(
-        new Error(`The agent was not started, because its changes in this folder could not be undone. ${error.message} This chat is read only now. To let the agent change files anyway, switch it to "Can edit".`),
-        { notice: true }
-      )
+      throw new Error(`Its changes in this folder could not be undone. ${error.message} This chat is read only now. To let the agent change files anyway, switch it to "Can edit".`)
     }
   }
 
@@ -426,6 +427,7 @@ export function chatRpc({ broadcast, defaultCwd, getDefaultCwd, childEnv = proce
     const brain = brainFor(s)
 
     let stopEditing = null
+    let started = false
 
     try {
       await requireUndo(s, controller.signal)
@@ -445,6 +447,9 @@ export function chatRpc({ broadcast, defaultCwd, getDefaultCwd, childEnv = proce
         home: engineHome(),
         attachments: attachmentsDir(s),
         state: agentsDir(s),
+        onStart: () => {
+          started = true
+        },
         onText: piece => {
           if (controller.signal.aborted) return
           partial += piece
@@ -488,10 +493,14 @@ export function chatRpc({ broadcast, defaultCwd, getDefaultCwd, childEnv = proce
         return
       }
 
-      const message = error?.notice ? error.message : `${brainFor(s).label} could not answer: ${error?.message || error}`
+      const { label } = brainFor(s)
+      const reason = String(error?.message || error)
+      const message = started ? `${label} could not answer: ${reason}` : `${label} was not started. ${reason}`
 
       s.messages.push({ role: 'assistant', content: message, row: ++rowCounter, at: Date.now() / 1000 })
-      const error_surface = { layer: 'runtime', code: 'agent_failed', provider_label: brainFor(s).label }
+      const error_surface = started
+        ? { layer: 'runtime', code: 'agent_failed', provider_label: label }
+        : { layer: 'runtime', code: 'agent_refused', message: reason, provider_label: label, retryable: false }
 
       event('error', s.id, { message, error_surface })
       event('message.complete', s.id, { text: message, status: 'error', error_surface })

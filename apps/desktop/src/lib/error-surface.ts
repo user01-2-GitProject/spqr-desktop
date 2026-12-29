@@ -62,6 +62,8 @@ export const ERROR_CODE_KEYS = [
   'no_reply',
   // SPQR: the agent program named in `provider_label` failed.
   'agent_failed',
+  // SPQR: its own engine did not start the agent; the reason rides in `message` and is the card body.
+  'agent_refused',
   // The Nous free tier refused or could not serve the turn (agent/error_surface.py
   // `free_tier_<kind>`). The backend's sentence rides in `message` and is the card body.
   'free_tier_disabled',
@@ -96,7 +98,7 @@ export interface ErrorSurface {
    *  (OPENAI_API_KEY). Deep-links Settings → Keys to that row. Absent from
    *  older backends. */
   apiKeyEnv?: string
-  /** Free-tier codes: the backend's own plain sentence for this failure (it
+  /** Free-tier codes and `agent_refused`: the backend's own plain sentence for this failure (it
    *  names the wait, the model, the way forward). Shown as the card body. */
   message?: string
   /** Epoch seconds when the provider said its limit lifts (Retry-After header /
