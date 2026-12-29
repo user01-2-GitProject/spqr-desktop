@@ -99,7 +99,7 @@ describe('the agent the chat hands work to', () => {
     const { TRANSLATIONS: catalogs } = await import('@/i18n')
 
     expect(catalogs.en.sidebar.projects.deleteConfirm).toBe(
-      'This removes the saved project from SPQR. Files, git repos, and worktrees stay untouched.'
+      "This removes the saved project from SPQR. If its folder has no git, SPQR's own undo copy of it goes too, so changes made before now can no longer be undone. The files in the folder stay, and so do git repos and worktrees."
     )
     expect(Object.values(catalogs).filter(catalog => catalog.sidebar.projects.deleteConfirm.includes('Hermes'))).toEqual([])
   })
