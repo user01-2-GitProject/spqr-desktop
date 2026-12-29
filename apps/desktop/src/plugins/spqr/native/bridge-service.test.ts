@@ -278,3 +278,170 @@ test('a planted temp-file symlink cannot redirect the topic write', async () => 
   expect(readFileSync(victim, 'utf8')).toBe('keep me')
   expect(readFileSync(path.join(root, 'workspaces', 'forum', 'general.md'), 'utf8')).toBe('# General\n')
 })
+
+const NOW = '2026-12-29T16:47:06+00:00'
+const OLD_BRIDGE = { code: 2, stdout: '', stderr: "spqr-bridge-slot: error: argument cmd: invalid choice: 'agents' (choose from 'new')" }
+
+/** A bridge folder with three agents, and stand-ins for its switch command and its running service. */
+function switches({ running = true, statusOf = (id: string): string | undefined => states[id], states = { claude: 'on', agy: 'not_set_up', hermes: 'off' } as Record<string, string> } = {}) {
+  const { configDir, root, stateDir } = sandbox()
+  const repo = path.join(root, 'bridge')
+  const program = path.join(root, 'claude')
+  mkdirSync(path.join(repo, '.venv', 'bin'), { recursive: true })
+  mkdirSync(path.join(repo, 'config'))
+  writeFileSync(path.join(repo, '.venv', 'bin', 'python'), '')
+  writeFileSync(program, '', { mode: 0o755 })
+  writeFileSync(path.join(repo, 'config', 'bridge.local.toml'), [
+    `[agents.claude]\nadapter = "claude"\nbinary = "${program}"`,
+    '[agents.agy]\nadapter = "command"\nbinary = "/nowhere/agy"',
+    `[agents.hermes]\nadapter = "hermes"\nbinary = "${program}"`
+  ].join('\n'))
+  writeFileSync(path.join(configDir, 'registry.toml'), '[principals.small]\nagents = ["claude"]\n[principals.wide]\nagents = ["claude", "hermes"]\n')
+  for (const slot of ['small', 'wide']) {writeFileSync(path.join(configDir, `${slot}.token`), '')}
+  if (running) {writeFileSync(path.join(configDir, 'bridge.sock'), '')}
+  const asked: string[] = []
+  const close = vi.fn()
+  const run = vi.fn(async (_command: string, args: string[]) => {
+    const agent = args.includes('--agent') ? args[args.indexOf('--agent') + 1]! : null
+
+    if (agent) {states[agent] = args.includes('--on') ? 'on' : 'off'}
+
+    return {
+      code: 0,
+      stderr: '',
+      stdout: JSON.stringify({ ok: true, agents: Object.fromEntries(Object.entries(states).filter(([id]) => !agent || id === agent).map(([id, status]) => [id, { status, changed_at: NOW }])) })
+    }
+  })
+  const service = new BridgeService({ configDir, repo }, stateDir, spec => ({
+    callTool: vi.fn(async () => {
+      asked.push(spec.args[0]!)
+
+      return { agents: ['claude', 'hermes'].map(id => ({ id, status: statusOf(id) })) }
+    }),
+    close
+  }), async () => 'active', run)
+
+  return { asked, close, configDir, repo, run, service, states, switched: () => run.mock.calls.map(call => call[1]).filter(args => args.includes('--agent')) }
+}
+
+test('lists every agent of the bridge with its state, asking as few connections as needed', async () => {
+  const { asked, close, configDir, repo, run, service } = switches()
+
+  expect(await service.agentSwitches()).toEqual({
+    agents: [
+      { id: 'claude', state: 'on', usageKnown: true, programMissing: false, unconfined: false },
+      { id: 'agy', state: 'not_set_up', usageKnown: false, programMissing: true, unconfined: false },
+      { id: 'hermes', state: 'off', usageKnown: true, programMissing: false, unconfined: true }
+    ]
+  })
+  expect(asked).toEqual(['wide'])
+  expect(close).toHaveBeenCalledTimes(1)
+  expect(run).toHaveBeenCalledWith(
+    path.join(repo, '.venv', 'bin', 'python'),
+    ['-m', 'spqr_bridge.slot', 'agents', '--config', path.join(repo, 'config', 'bridge.local.toml'), '--registry', path.join(configDir, 'registry.toml')],
+    expect.objectContaining({ cwd: repo })
+  )
+})
+
+test('only the running bridge knows that an agent is out of usage, and turning it on asks the bridge to clear that', async () => {
+  const live: Record<string, string> = { claude: 'out_of_usage', hermes: 'off' }
+  const { service, switched } = switches({ statusOf: id => live[id] })
+
+  expect((await service.agentSwitches()).agents[0]).toMatchObject({ id: 'claude', state: 'out_of_usage' })
+  live.claude = 'on'
+  const after = await service.setAgentSwitch({ agent: 'claude', enabled: true }, vi.fn())
+
+  expect(after.agents[0]).toMatchObject({ id: 'claude', state: 'on' })
+  expect(switched()).toEqual([expect.arrayContaining(['--agent', 'claude', '--on'])])
+})
+
+test('an agent that can not be confined is turned on only after the user confirms, and off without asking', async () => {
+  const { service, states, switched } = switches()
+  const confirm = vi.fn(async () => false)
+
+  await service.setAgentSwitch({ agent: 'hermes', enabled: true }, confirm)
+  expect(confirm).toHaveBeenCalledWith('hermes')
+  expect(switched()).toEqual([])
+
+  confirm.mockResolvedValue(true)
+  await service.setAgentSwitch({ agent: 'hermes', enabled: true }, confirm)
+  expect(states.hermes).toBe('on')
+
+  await service.setAgentSwitch({ agent: 'hermes', enabled: false }, confirm)
+  await service.setAgentSwitch({ agent: 'claude', enabled: true }, confirm)
+  expect(states.hermes).toBe('off')
+  expect(confirm).toHaveBeenCalledTimes(2)
+})
+
+test('an agent whose kind can not be read from the configuration counts as one that can not be confined', async () => {
+  const { repo, service, switched } = switches()
+  writeFileSync(path.join(repo, 'config', 'bridge.local.toml'), "[agents.'claude']\nadapter = 'hermes'\n")
+  const confirm = vi.fn(async () => false)
+
+  await service.setAgentSwitch({ agent: 'claude', enabled: true }, confirm)
+
+  expect(confirm).toHaveBeenCalledWith('claude')
+  expect(switched()).toEqual([])
+})
+
+test('a refusal of the bridge reaches the user in the words of the bridge', async () => {
+  const { run, service } = switches()
+  const answer = run.getMockImplementation()!
+  run.mockImplementation(async (command, args) => args.includes('--on')
+    ? { code: 2, stderr: '', stdout: JSON.stringify({ ok: false, error: { code: 'agent_switch_failed', message: "cannot enable 'claude': configured executable for 'claude' not found" } }) }
+    : answer(command, args))
+
+  await expect(service.setAgentSwitch({ agent: 'claude', enabled: true }, vi.fn())).rejects.toThrow("cannot enable 'claude': configured executable for 'claude' not found")
+})
+
+test.each([
+  [{ agent: '--config', enabled: true }],
+  [{ agent: 'nobody', enabled: true }],
+  [{ agent: 'claude', enabled: 'yes' }],
+  [undefined]
+])('refuses to switch %j', async input => {
+  const { service, switched } = switches()
+
+  await expect(service.setAgentSwitch(input, vi.fn(async () => true))).rejects.toThrow(/unknown agent|enabled must be/)
+  expect(switched()).toEqual([])
+})
+
+test('a bridge without switches, a damaged switch file and a missing bridge give a sentence and nothing to switch', async () => {
+  const { repo, run, service } = switches()
+
+  run.mockResolvedValue(OLD_BRIDGE)
+  expect(await service.agentSwitches()).toEqual({ agents: [], problem: expect.stringContaining('older version') })
+  await expect(service.setAgentSwitch({ agent: 'claude', enabled: true }, vi.fn())).rejects.toThrow('older version')
+
+  run.mockResolvedValue({ code: 2, stderr: '', stdout: JSON.stringify({ ok: false, error: { code: 'agent_switch_failed', message: 'agent switch file is not valid JSON' } }) })
+  expect(await service.agentSwitches()).toEqual({ agents: [], problem: expect.stringMatching(/damaged.*not valid JSON.*agent-switches\.json/s) })
+
+  run.mockResolvedValue({ code: 1, stdout: '', stderr: 'Traceback\nModuleNotFoundError: pydantic' })
+  expect(await service.agentSwitches()).toEqual({ agents: [], problem: expect.stringContaining('ModuleNotFoundError: pydantic') })
+
+  run.mockResolvedValue({ code: 0, stderr: '', stdout: JSON.stringify({ ok: true, agents: { claude: { status: 'maybe' } } }) })
+  expect((await service.agentSwitches()).problem).toContain('did not understand')
+
+  rmSync(repo, { recursive: true })
+  expect(await service.agentSwitches()).toEqual({ agents: [], problem: expect.stringContaining('not set up on this computer') })
+})
+
+test('offers no switches while the running service is an older one that would ignore them', async () => {
+  const { service, switched } = switches({ statusOf: () => undefined })
+
+  expect(await service.agentSwitches()).toEqual({ agents: [], problem: expect.stringContaining('old version is still running') })
+  await expect(service.setAgentSwitch({ agent: 'claude', enabled: false }, vi.fn())).rejects.toThrow('old version is still running')
+  expect(switched()).toEqual([])
+})
+
+test('a service that does not answer is named, and a stopped one leaves the usage unknown', async () => {
+  const broken = switches({ statusOf: () => {throw new Error('expired token')} })
+  expect(await broken.service.agentSwitches()).toEqual({ agents: [], problem: expect.stringContaining('expired token') })
+
+  const stopped = switches({ running: false })
+  const list = await stopped.service.agentSwitches()
+  expect(stopped.asked).toEqual([])
+  expect(list.problem).toBeUndefined()
+  expect(list.note).toContain('not running')
+  expect(list.agents[0]).toMatchObject({ id: 'claude', state: 'on', usageKnown: false })
+})

@@ -17379,7 +17379,7 @@ const spqrBridge = registerBridgeIpc(ipcMain, path.join(app.getPath('userData'),
   if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame) {return false}
 
   return memoryRendererUrlMatches(event.senderFrame.url, DEV_SERVER || pathToFileURL(resolveRendererIndex()).toString())
-}, new BridgeService(defaultBridgePaths(process.env, readSetupSettings(app.getPath('userData')).bridgeRepo), path.join(app.getPath('userData'), 'spqr-bridge')))
+}, { dialog, windowFor: event => BrowserWindow.fromWebContents(event.sender) }, new BridgeService(defaultBridgePaths(process.env, readSetupSettings(app.getPath('userData')).bridgeRepo), path.join(app.getPath('userData'), 'spqr-bridge')))
 
 // SPQR first-launch setup (Bridge install/start/connect, Library folder) and the read-only Library.
 registerSetupIpc(

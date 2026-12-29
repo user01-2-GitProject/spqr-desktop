@@ -31,6 +31,14 @@ Settings (environment, both optional):
 The bridge has no "list jobs" tool, so the page remembers the jobs it started in
 `<userData>/spqr-bridge/jobs.json` (mode 0600, last 200). Agent output is shown as plain text.
 
+## Agent switches
+
+The Party window lists every agent of the bridge with a switch. The main process runs
+`python -m spqr_bridge.slot agents` for it and asks the running bridge which agents are out of
+usage. `electron/preload.ts` passes a change on only during a real click on that switch
+(`data-spqr-agent-switch="<agent>:on|off"`), and main asks in a system dialog before it turns on an
+agent that can not be confined.
+
 ## Files
 
 - `native/mcp-stdio.ts`: minimal MCP stdio client

@@ -25,6 +25,31 @@ const spqrBridge = {
   writeForumTopic: (input: unknown) => ipcRenderer.invoke('spqr:bridge:forum-write', input)
 }
 
+let clickedSwitch = ''
+
+globalThis.addEventListener?.(
+  'click',
+  event => {
+    const button = event.isTrusted && event.target instanceof Element ? event.target.closest<HTMLElement>('[data-spqr-agent-switch]') : null
+    clickedSwitch = button?.dataset.spqrAgentSwitch ?? ''
+    setTimeout(() => {clickedSwitch = ''})
+  },
+  true
+)
+
+const spqrAgentSwitches = {
+  list: () => ipcRenderer.invoke('spqr:agents:list'),
+  set: async (agent: string, enabled: boolean) => {
+    if (clickedSwitch !== `${agent}:${enabled ? 'on' : 'off'}`) {
+      throw new Error('Only your own click on the switch can turn an agent on or off.')
+    }
+
+    clickedSwitch = ''
+
+    return ipcRenderer.invoke('spqr:agents:set', { agent, enabled })
+  }
+}
+
 // SPQR first-launch setup and the read-only Library of Alexandria folder.
 const spqrSetup = {
   status: () => ipcRenderer.invoke('spqr:setup:status'),
@@ -53,7 +78,7 @@ const spqrIdentity: 'hermes' | 'spqr' = Array.isArray(deepLinkSchemes) && deepLi
 
 // SPQR's local capabilities are published before the inherited desktop setup,
 // so a later Hermes-only initialization failure cannot take this boundary with it.
-contextBridge.exposeInMainWorld('spqrDesktop', { bridge: spqrBridge, identity: spqrIdentity, library: spqrLibrary, memory: sharedMemory, setup: spqrSetup })
+contextBridge.exposeInMainWorld('spqrDesktop', { agentSwitches: spqrAgentSwitches, bridge: spqrBridge, identity: spqrIdentity, library: spqrLibrary, memory: sharedMemory, setup: spqrSetup })
 
 // Which translucency the OS can back. Asked synchronously because the renderer
 // needs it before its first paint, and answered by main because deciding it
