@@ -5,6 +5,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
+import { cleanWork } from './shown.mjs'
+
 export const STORE_VERSION = 1
 export const MAX_SAVED_SESSIONS = 50
 
@@ -28,6 +30,10 @@ function cleanMessage(m) {
   }
   if (typeof m.access === 'string') out.access = m.access
   if (Array.isArray(m.files)) out.files = m.files.filter(f => typeof f === 'string')
+
+  const work = cleanWork(m.work)
+
+  if (work) out.work = work
   return out
 }
 

@@ -10,6 +10,7 @@ import path from 'node:path'
 import { storeBase64, storeCopy } from './attachments.mjs'
 import { accessRefusal, makeBrain, SPECS } from './brains/cli.mjs'
 import { clearPlaceholders, isWithin, projectRefusal } from './brains/process.mjs'
+import { followTurn, projectNeedsBuild, resultsOf, showFilter, withoutShown } from './shown.mjs'
 import { loadSessions, saveSessions } from './store.mjs'
 
 // Every agent that can be the Brain. The chat's model picker lists them; picking one
@@ -263,6 +264,28 @@ export function chatRpc({ broadcast, defaultCwd, getDefaultCwd, childEnv = proce
     return s
   }
 
+  // What the Preview window shows for a chat: its latest turn, its results and nothing it can't know.
+  async function preview(s) {
+    const project = projectRefusal(s.cwd, engineHome()) ? null : fs.realpathSync(s.cwd)
+    const works = [...s.messages.map(m => m.work), activeTurns.get(s.id)?.follow?.work].filter(
+      work => work && project && work.project === project
+    )
+    const results = resultsOf(works)
+
+    return {
+      session_id: s.id,
+      project,
+      turn: works.at(-1) ?? null,
+      results,
+      needs_build: Boolean(project && !results.length && (await projectNeedsBuild(project)))
+    }
+  }
+
+  let previews = Promise.resolve()
+  const previewChanged = s => {
+    previews = previews.then(async () => event('spqr.preview', s.id, await preview(s))).catch(() => {})
+  }
+
   const opened = s => ({
     session_id: s.id,
     stored_session_id: s.stored,
@@ -396,13 +419,30 @@ export function chatRpc({ broadcast, defaultCwd, getDefaultCwd, childEnv = proce
 
   async function runTurn(s, text, userRow, controller) {
     let partial = ''
+    let follow = null
     s.running = true
     s.lastActive = Date.now() / 1000
     event('message.start', s.id)
 
     const brain = brainFor(s)
+    const say = piece => {
+      if (!piece || controller.signal.aborted) return
+      partial += piece
+      event('message.delta', s.id, { text: piece })
+    }
 
     try {
+      follow = await followTurn({
+        project: s.cwd,
+        agent: brain.label,
+        task: withoutRefs(s.messages.find(m => m.row === userRow)?.content ?? ''),
+        edits: accessOf(s.access) === 'can_edit',
+        onChange: () => previewChanged(s)
+      })
+      activeTurns.get(s.id).follow = follow
+      previewChanged(s)
+
+      const visible = showFilter(follow.show)
       const forgotten = s.resume && brain.remembers?.(agentsDir(s)) === false
       const replay = s.resume === REPLAY || forgotten
       const earlier = s.messages.filter(m => m.row < userRow)
@@ -417,19 +457,19 @@ export function chatRpc({ broadcast, defaultCwd, getDefaultCwd, childEnv = proce
         home: engineHome(),
         attachments: attachmentsDir(s),
         state: agentsDir(s),
-        onText: piece => {
-          if (controller.signal.aborted) return
-          partial += piece
-          event('message.delta', s.id, { text: piece })
-        }
+        onText: piece => say(visible.push(piece))
       })
+
+      say(visible.end())
+      const work = await follow.end('finished')
 
       s.resume = result.resume
       const answerRow = ++rowCounter
+      const answer = withoutShown(result.text) || (result.text && 'The result is in the Preview window.')
 
-      s.messages.push({ role: 'assistant', content: result.text, row: answerRow, at: Date.now() / 1000 })
+      s.messages.push({ role: 'assistant', content: answer, row: answerRow, at: Date.now() / 1000, work })
       event('message.complete', s.id, {
-        text: result.text,
+        text: answer,
         usage: {
           model: s.model,
           input: result.usage.input,
@@ -452,8 +492,11 @@ export function chatRpc({ broadcast, defaultCwd, getDefaultCwd, childEnv = proce
         }
       })
     } catch (error) {
+      const work = await follow?.end(controller.signal.aborted ? 'stopped' : 'failed')
+
       if (controller.signal.reason === STOPPED) {
         if (partial) s.messages.push({ role: 'assistant', content: partial, row: ++rowCounter, at: Date.now() / 1000 })
+        s.messages.at(-1).work = work
         s.resume = REPLAY
         event('message.complete', s.id, { text: partial, status: 'interrupted' })
 
@@ -462,7 +505,7 @@ export function chatRpc({ broadcast, defaultCwd, getDefaultCwd, childEnv = proce
 
       const message = `${brainFor(s).label} could not answer: ${error?.message || error}`
 
-      s.messages.push({ role: 'assistant', content: message, row: ++rowCounter, at: Date.now() / 1000 })
+      s.messages.push({ role: 'assistant', content: message, row: ++rowCounter, at: Date.now() / 1000, work })
       const error_surface = { layer: 'runtime', code: 'agent_failed', provider_label: brainFor(s).label }
 
       event('error', s.id, { message, error_surface })
@@ -472,6 +515,7 @@ export function chatRpc({ broadcast, defaultCwd, getDefaultCwd, childEnv = proce
       s.running = false
       s.lastActive = Date.now() / 1000
       changed(s)
+      previewChanged(s)
     }
   }
 
@@ -744,6 +788,8 @@ export function chatRpc({ broadcast, defaultCwd, getDefaultCwd, childEnv = proce
 
       return { ...opened(s), resumed: s.stored, messages: [], messages_omitted: true }
     },
+
+    'spqr.preview': params => preview(getSession(params.session_id)),
 
     'session.active_list': () => ({ sessions: [...sessions.values()].map(summary) }),
     'model.options': params => modelOptions(sessions.get(params.session_id)),

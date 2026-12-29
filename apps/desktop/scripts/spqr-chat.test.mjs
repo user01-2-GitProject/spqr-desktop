@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -7,6 +8,7 @@ import { afterEach, beforeEach, test, vi } from 'vitest'
 import { bridgeFor, makeBrain, SPECS } from '../spqr-engine/brains/cli.mjs'
 import { chatRpc, initSessions } from '../spqr-engine/chat.mjs'
 import { startSpqrEngine } from '../spqr-engine/server.mjs'
+import { MAX_FILE_BYTES, openInside } from '../spqr-engine/shown.mjs'
 
 const skipSandbox = process.env.SPQR_SKIP_SANDBOX_TESTS === '1'
 
@@ -644,4 +646,124 @@ test("deleting a chat, or its falling off the saved list, removes its agents' me
 
   await chat['session.delete']({ session_id: id })
   assert.ok(!fs.existsSync(memory))
+})
+
+const preview = (chat, id) => chat['spqr.preview']({ session_id: id })
+const editing = (chat, id) => chat['session.access.set']({ session_id: id, access: 'can_edit' })
+const write = (name, text = name) => {
+  fs.mkdirSync(path.dirname(path.join(project, name)), { recursive: true })
+  fs.writeFileSync(path.join(project, name), text)
+}
+
+test('a file the agent names is shown, and the line naming it never reaches the chat', async () => {
+  const pieces = ['Here it is.\n\n', '[', '[show', ': page.html', ']]', '\nTry [[it]].']
+  const chat = openChat(
+    fakeBrain([], {
+      async run({ onText }) {
+        write('page.html')
+        write('newer.png')
+        pieces.forEach(onText)
+
+        return { text: pieces.join(''), resume: 'r', usage }
+      }
+    })
+  )
+  const { session_id: id } = chat['session.create']({ cwd: project })
+
+  editing(chat, id)
+  await send(chat, id, 'make a page')
+
+  const streamed = events.filter(e => e.type === 'message.delta').map(e => e.payload.text).join('')
+
+  assert.equal(streamed, 'Here it is.\n\nTry [[it]].')
+  assert.equal(contents(chat, id).at(-1), 'Here it is.\n\nTry [[it]].')
+
+  const { turn, results } = await preview(chat, id)
+
+  assert.deepEqual(results.map(r => [r.path, r.kind, r.agent]), [['page.html', 'html', 'Fake']])
+  assert.deepEqual([turn.agent, turn.task, turn.state], ['Fake', 'make a page', 'finished'])
+  assert.deepEqual(turn.changed.files.map(f => f.path).sort(), ['newer.png', 'page.html'])
+
+  initSessions(path.join(root, 'engine', 'sessions.json'))
+  assert.deepEqual((await preview(openChat(fakeBrain([])), chat['session.resume']({ session_id: id }).stored_session_id)).results, results)
+})
+
+test('without a named file the newest visual change of the turn is shown, while it runs', async () => {
+  let finish
+  const chat = openChat(
+    fakeBrain([], {
+      async run() {
+        write('site/index.html', '<h1>one</h1>')
+        await new Promise(resolve => (finish = resolve))
+        write('site/chart.png')
+        write('README.md')
+
+        return { text: 'done', resume: 'r', usage }
+      }
+    })
+  )
+  const { session_id: id } = chat['session.create']({ cwd: project })
+
+  write('old.html')
+  editing(chat, id)
+  chat['prompt.submit']({ session_id: id, text: 'go' })
+
+  const live = await waitFor(() => events.find(e => e.type === 'spqr.preview' && e.payload.results.length))
+
+  assert.equal(live.payload.turn.state, 'working')
+  assert.equal(live.payload.results[0].path, 'site/index.html')
+  assert.deepEqual(live.payload.turn.changed.files, [{ path: 'site/index.html', change: 'new' }])
+
+  finish()
+  await waitFor(() => completions(id).length)
+  assert.deepEqual((await preview(chat, id)).results.map(r => r.path), ['site/chart.png', 'site/index.html'])
+
+  chat['session.rewind']({ session_id: id, target_message_id: chat['session.resume']({ session_id: id }).messages[0].id })
+  assert.deepEqual((await preview(chat, id)).results, [])
+})
+
+test('a file outside the project, a link out of it and a special file are never shown', async () => {
+  const names = ['../secret.html', path.join(root, 'secret.html'), 'link.html', 'linked/secret.html', 'pipe.html', 'gone.html', 'notes.txt']
+  const chat = openChat(
+    fakeBrain([], { run: async () => ({ text: names.map(n => `[[show: ${n}]]`).join('\n'), resume: 'r', usage }) })
+  )
+  const { session_id: id } = chat['session.create']({ cwd: project })
+
+  fs.writeFileSync(path.join(root, 'secret.html'), 'secret')
+  fs.symlinkSync(path.join(root, 'secret.html'), path.join(project, 'link.html'))
+  fs.symlinkSync(root, path.join(project, 'linked'))
+  execFileSync('mkfifo', [path.join(project, 'pipe.html')])
+  write('notes.txt')
+  await send(chat, id, 'go')
+
+  assert.deepEqual((await preview(chat, id)).results, [])
+  for (const [name, code] of [['../secret.html', 'outside'], ['link.html', 'outside'], ['linked/secret.html', 'outside'], ['pipe.html', 'special'], ['.', 'special'], ['gone.html', 'missing']]) {
+    await assert.rejects(openInside(project, name), { code }, name)
+  }
+  fs.closeSync(fs.openSync(path.join(project, 'big.png'), 'w'))
+  fs.truncateSync(path.join(project, 'big.png'), MAX_FILE_BYTES + 1)
+  await assert.rejects(openInside(project, 'big.png'), { code: 'large' })
+})
+
+test('a stopped and a failed turn say so, and a project without a page that opens alone says that', async () => {
+  let fail = false
+  const chat = openChat(
+    fakeBrain([], {
+      run: ({ signal }) =>
+        new Promise((_, reject) => (fail ? reject(new Error('no')) : signal.addEventListener('abort', () => reject(new Error('x')))))
+    })
+  )
+  const { session_id: id } = chat['session.create']({ cwd: project })
+
+  assert.equal((await preview(chat, id)).needs_build, false)
+  write('package.json', '{"scripts":{"dev":"vite"}}')
+  write('index.html', '<script type="module" src="/src/main.tsx"></script>')
+  chat['prompt.submit']({ session_id: id, text: 'go' })
+  await waitFor(() => events.some(e => e.type === 'spqr.preview'))
+  await chat['session.interrupt']({ session_id: id })
+  assert.equal((await preview(chat, id)).turn.state, 'stopped')
+  fail = true
+  await send(chat, id, 'again')
+  assert.equal((await preview(chat, id)).turn.state, 'failed')
+  assert.equal((await preview(chat, id)).needs_build, true)
 })

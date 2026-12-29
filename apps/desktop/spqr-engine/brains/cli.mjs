@@ -15,6 +15,7 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { loginFor } from './logins.mjs'
+import { SHOW_HINT } from '../shown.mjs'
 import { spec as opencode } from './opencode.mjs'
 import { abortError, AGENT_HOME, BRIDGE_COMMAND, findProgram, keyringItem, launch, projectRefusal } from './process.mjs'
 
@@ -376,7 +377,7 @@ export function makeBrain(id) {
     remembers: state => fs.existsSync(path.join(state, id)),
     models: () => spec.models || [id],
     async run({
-      text,
+      text: request,
       cwd = os.homedir(),
       access = 'read_only',
       model,
@@ -394,6 +395,7 @@ export function makeBrain(id) {
 
       if (refusal) throw new Error(refusal)
 
+      const text = `${request}\n\n(${SHOW_HINT})`
       const folder = fs.realpathSync(cwd)
       const named = spec.bin()
       const program = path.isAbsolute(named) ? named : findProgram(named)
