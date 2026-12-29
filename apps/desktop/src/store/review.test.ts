@@ -13,6 +13,7 @@ import {
   $reviewLoading,
   $reviewMaxChurn,
   $reviewOpen,
+  $reviewPlain,
   $reviewRevertTarget,
   $reviewScope,
   $reviewScopeCwd,
@@ -27,6 +28,7 @@ import {
   confirmRevert,
   createOrOpenPr,
   generateCommitMessage,
+  keepChanges,
   openReview,
   openReviewForPath,
   refreshReview,
@@ -732,5 +734,34 @@ describe('mutation gating', () => {
     await stageReviewFile('a.ts')
 
     expect(review.stage).toHaveBeenCalledWith('/repo', 'a.ts')
+  })
+})
+
+describe('a folder without git', () => {
+  const plain = { keptAt: 1, leftOut: [], problem: null, ready: true }
+
+  afterEach(() => {
+    $reviewOpen.set(false)
+    $reviewPlain.set(null)
+    $reviewScope.set('uncommitted')
+  })
+
+  it('shows build output too, and undoes and keeps whatever scope was left on', async () => {
+    const review = stubReview({ list: vi.fn(async () => ({ base: null, files: [file('build/out.txt')], plain })) })
+
+    $currentCwd.set('/plain')
+    $reviewScope.set('branch')
+    $reviewOpen.set(true)
+    await refreshReview()
+    expect($reviewFiles.get().map(row => row.path)).toEqual(['build/out.txt'])
+    expect($reviewPlain.get()).toEqual(plain)
+
+    await revertReviewFile(null, ['build/out.txt'])
+    expect(review.revert).toHaveBeenCalledWith('/plain', null, ['build/out.txt'])
+    await keepChanges()
+    expect(review.commit).toHaveBeenCalledWith('/plain', '', false)
+
+    $currentCwd.set('/elsewhere')
+    expect($reviewPlain.get()).toBeNull()
   })
 })

@@ -3682,6 +3682,17 @@ export const en: Translations = {
       revertAllConfirm: 'Discard every change and restore files to the committed state? This cannot be undone.',
       revertDeletes: 'These new files will be deleted for good:',
       revertKeeps: count => `New files not listed here, which will be kept: ${count}`,
+      keepChanges: 'Keep changes',
+      undo: 'Undo',
+      undoAll: 'Undo all',
+      undoConfirm: since =>
+        `Put this file back to how it was on ${since}? Everything done to it since then is lost, your own changes too.`,
+      undoAllConfirm: since =>
+        `Put every listed file back to how it was on ${since}? Everything done to them since then is lost, your own changes too.`,
+      noSavedCopy:
+        'SPQR has no saved copy of this folder yet, so it can not show or undo changes. It saves one before an agent first changes files here.',
+      cannotUndo: problem => `Changes in this folder can not be shown or undone. ${problem}`,
+      notCovered: 'Not in the saved copy, so not shown or undone here:',
       staged: 'Staged',
       noChanges: 'No changes',
       notRepo: 'Not a git repository',

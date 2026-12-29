@@ -35,6 +35,7 @@ import {
   $reviewFiles,
   $reviewLoading,
   $reviewOpen,
+  $reviewPlain,
   $reviewScopeCwd,
   $reviewSelectedPath,
   $reviewTreeMode,
@@ -312,6 +313,7 @@ function ReviewDirRow({
 function ReviewFileRow({ node, depth }: { node: ReviewTreeNode; depth: number }) {
   const { t } = useI18n()
   const c = t.statusStack.coding
+  const plain = useStore($reviewPlain)
   const selectedPath = useStore($reviewSelectedPath)
   const file = node.file!
   const selected = file.path === selectedPath
@@ -421,23 +423,25 @@ function ReviewFileRow({ node, depth }: { node: ReviewTreeNode; depth: number })
         </span>
 
         <span className="hidden shrink-0 items-center gap-0.5 group-hover/review-row:flex">
-          <Tip label={file.staged ? c.unstage : c.stage}>
+          {!plain && (
+            <Tip label={file.staged ? c.unstage : c.stage}>
+              <Button
+                aria-label={file.staged ? c.unstage : c.stage}
+                className="size-4 rounded text-muted-foreground/70 hover:text-foreground"
+                onClick={event => {
+                  event.stopPropagation()
+                  void (file.staged ? unstageReviewFile(file.path) : stageReviewFile(file.path))
+                }}
+                size="icon-xs"
+                variant="ghost"
+              >
+                <Codicon name={file.staged ? 'remove' : 'add'} size="0.7rem" />
+              </Button>
+            </Tip>
+          )}
+          <Tip label={plain ? c.undo : c.revert}>
             <Button
-              aria-label={file.staged ? c.unstage : c.stage}
-              className="size-4 rounded text-muted-foreground/70 hover:text-foreground"
-              onClick={event => {
-                event.stopPropagation()
-                void (file.staged ? unstageReviewFile(file.path) : stageReviewFile(file.path))
-              }}
-              size="icon-xs"
-              variant="ghost"
-            >
-              <Codicon name={file.staged ? 'remove' : 'add'} size="0.7rem" />
-            </Button>
-          </Tip>
-          <Tip label={c.revert}>
-            <Button
-              aria-label={c.revert}
+              aria-label={plain ? c.undo : c.revert}
               className="size-4 rounded text-muted-foreground/70 hover:text-(--ui-red)"
               onClick={event => {
                 event.stopPropagation()
@@ -485,6 +489,7 @@ function ReviewFileContextMenu({
 }) {
   const { t } = useI18n()
   const c = t.statusStack.coding
+  const plain = useStore($reviewPlain)
   const m = t.fileMenu
   const localFs = !isDesktopFsRemoteMode()
 
@@ -495,17 +500,19 @@ function ReviewFileContextMenu({
         <ContextMenuItem onSelect={onOpenChanges}>{c.openChanges}</ContextMenuItem>
         <ContextMenuItem onSelect={onOpenFile}>{c.openFile}</ContextMenuItem>
         <ContextMenuSeparator />
-        <ContextMenuItem
-          onSelect={() =>
-            void (file.staged ? unstageReviewFile(file.path) : stageReviewFile(file.path)).catch(err =>
-              notifyError(err, file.staged ? c.unstage : c.stage)
-            )
-          }
-        >
-          {file.staged ? c.unstage : c.stage}
-        </ContextMenuItem>
+        {!plain && (
+          <ContextMenuItem
+            onSelect={() =>
+              void (file.staged ? unstageReviewFile(file.path) : stageReviewFile(file.path)).catch(err =>
+                notifyError(err, file.staged ? c.unstage : c.stage)
+              )
+            }
+          >
+            {file.staged ? c.unstage : c.stage}
+          </ContextMenuItem>
+        )}
         <ContextMenuItem onSelect={() => requestRevert(file.path)} variant="destructive">
-          {c.revert}
+          {plain ? c.undo : c.revert}
         </ContextMenuItem>
         <ContextMenuSeparator />
         <ContextMenuItem onSelect={() => revealFileInTree(dragPath)}>{m.revealInSidebar}</ContextMenuItem>

@@ -3,7 +3,7 @@ import { atom, computed } from 'nanostores'
 import { SIDEBAR_COLLAPSE_MEDIA_QUERY } from '@/app/layout-constants'
 import { PANE_TOGGLE_REVEAL_EVENT } from '@/components/pane-shell'
 import { isPaneVisible, revealTreePane } from '@/components/pane-shell/tree/store'
-import type { HermesReviewFile, HermesReviewScope, HermesReviewShipInfo } from '@/global'
+import type { HermesPlainFolder, HermesReviewFile, HermesReviewScope, HermesReviewShipInfo } from '@/global'
 import { matchesQuery } from '@/hooks/use-media-query'
 import { desktopGit } from '@/lib/desktop-git'
 import { isExcludedPath } from '@/lib/excluded-paths'
@@ -119,6 +119,8 @@ function recordTurnBase(cwd: string, sha: string): void {
 }
 
 export const $reviewFiles = atom<HermesReviewFile[]>([])
+// Set for a folder without git that SPQR reviews against its own copy: no scopes, staging or commits.
+export const $reviewPlain = atom<HermesPlainFolder | null>(null)
 export const $reviewLoading = atom(false)
 // False when the active session isn't in a local git repo (detached/fresh chat,
 // remote backend). Lets the pane say "not a repo" instead of stranding on a
@@ -212,6 +214,7 @@ export async function refreshReview(): Promise<boolean> {
   if (!$reviewOpen.get() || !ctx) {
     if (ownsList()) {
       $reviewFiles.set([])
+      $reviewPlain.set(null)
       $reviewIsRepo.set(Boolean(ctx))
 
       // Critical: clear loading on the no-cwd / not-a-repo path too. It's set
@@ -239,9 +242,11 @@ export async function refreshReview(): Promise<boolean> {
 
     // Hide dep/build/cache dirs and OS noise even when the repo tracks them —
     // .gitignored paths are already dropped upstream by `git status`.
-    const files = result.files.filter(file => !isExcludedPath(file.path))
+    // A folder without git has no such rules, and its undo covers these files too.
+    const files = result.files.filter(file => result.plain || !isExcludedPath(file.path))
 
     $reviewFiles.set(files)
+    $reviewPlain.set(result.plain ?? null)
 
     // Drop the selection if the file is gone (staged away, reverted) so the diff
     // pane doesn't strand on a ghost; otherwise lazily fetch its diff so a
@@ -261,6 +266,7 @@ export async function refreshReview(): Promise<boolean> {
   } catch {
     if (ownsList()) {
       $reviewFiles.set([])
+      $reviewPlain.set(null)
     }
 
     return ownsList()
@@ -527,7 +533,7 @@ export async function unstageReviewFile(path: null | string): Promise<void> {
 }
 
 export async function revertReviewFile(path: null | string, deletes?: string[]): Promise<void> {
-  if ($reviewScope.get() !== 'uncommitted') {
+  if ($reviewScope.get() !== 'uncommitted' && !$reviewPlain.get()) {
     return
   }
 
@@ -603,6 +609,20 @@ export async function commitChanges(message: string, opts: { push?: boolean } = 
     await refreshReview()
     void refreshRepoStatus(repoCwd())
     void refreshShipInfo()
+  })
+}
+
+/** Accept a folder without git as it is now: the next undo goes back to this. */
+export async function keepChanges(): Promise<void> {
+  const ctx = reviewCtx()
+
+  if (!ctx) {
+    return
+  }
+
+  await runShip(async () => {
+    await ctx.review.commit(ctx.cwd, '', false)
+    await afterMutation()
   })
 }
 
@@ -776,6 +796,7 @@ function onReviewRepoMoved(): void {
   if ($reviewOpen.get()) {
     clearReviewSelection()
     $reviewFiles.set([])
+    $reviewPlain.set(null)
     $reviewLoading.set(true)
     scheduleReviewRefresh()
     void refreshShipInfo()

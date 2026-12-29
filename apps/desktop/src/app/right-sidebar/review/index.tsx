@@ -19,6 +19,7 @@ import {
   $reviewFiles,
   $reviewIsRepo,
   $reviewLoading,
+  $reviewPlain,
   $reviewRevertTarget,
   $reviewScope,
   $reviewSelectedPath,
@@ -35,7 +36,7 @@ import {
 } from '@/store/review'
 
 import { SidebarPanelLabel } from '../../shell/sidebar-label'
-import { PaneEmptyState, RightSidebarSectionHeader } from '../index'
+import { EmptyState, PaneEmptyState, RightSidebarSectionHeader } from '../index'
 
 import { ReviewFileTree } from './file-tree'
 import { ReviewScopeRow } from './scope-row'
@@ -58,6 +59,7 @@ export function ReviewPane() {
   const revertTarget = useStore($reviewRevertTarget)
   const treeMode = useStore($reviewTreeMode)
   const scope = useStore($reviewScope)
+  const plain = useStore($reviewPlain)
   // Stage / unstage / revert and the ship bar act on the working tree, so they
   // only apply to the uncommitted scope; branch / last-turn are read-only.
   const isUncommitted = scope === 'uncommitted'
@@ -68,6 +70,15 @@ export function ReviewPane() {
   const showChrome = loading || isRepo
   // `{ path: null }` → revert all; `{ path: '…' }` → revert one file.
   const revertingAll = revertTarget?.path == null
+  const revertLabel = plain ? (revertingAll ? c.undoAll : c.undo) : revertingAll ? c.revertAll : c.revert
+  const since = new Date(plain?.keptAt ?? 0).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+
+  const confirmText = plain
+    ? (revertingAll ? c.undoAllConfirm : c.undoConfirm)(since)
+    : revertingAll
+      ? c.revertAllConfirm
+      : c.revertConfirm
+
   // Delay the skeletons so fast loads (most project switches) just blank → content
   // instead of flashing a jarring loading state.
   const showTreeSkeleton = useDelayedTrue(loading && !hasFiles)
@@ -102,30 +113,34 @@ export function ReviewPane() {
               <Codicon name={treeMode === 'tree' ? 'list-flat' : 'list-tree'} size="0.8125rem" />
             </Button>
           </Tip>
-          <Tip label={c.stageAll}>
-            <Button
-              aria-label={c.stageAll}
-              className={ACTION_BTN}
-              disabled={!hasFiles || !isUncommitted}
-              onClick={() => void stageReviewFile(null).catch(err => notifyError(err, c.stageAll))}
-              size="icon-xs"
-              variant="ghost"
-            >
-              <Codicon name="add" size="0.8125rem" />
-            </Button>
-          </Tip>
-          <Tip label={c.revertAll}>
-            <Button
-              aria-label={c.revertAll}
-              className={ACTION_BTN}
-              disabled={!hasFiles || !isUncommitted}
-              onClick={() => requestRevert(null)}
-              size="icon-xs"
-              variant="ghost"
-            >
-              <Codicon name="discard" size="0.8125rem" />
-            </Button>
-          </Tip>
+          {!plain && (
+            <>
+              <Tip label={c.stageAll}>
+                <Button
+                  aria-label={c.stageAll}
+                  className={ACTION_BTN}
+                  disabled={!hasFiles || !isUncommitted}
+                  onClick={() => void stageReviewFile(null).catch(err => notifyError(err, c.stageAll))}
+                  size="icon-xs"
+                  variant="ghost"
+                >
+                  <Codicon name="add" size="0.8125rem" />
+                </Button>
+              </Tip>
+              <Tip label={c.revertAll}>
+                <Button
+                  aria-label={c.revertAll}
+                  className={ACTION_BTN}
+                  disabled={!hasFiles || !isUncommitted}
+                  onClick={() => requestRevert(null)}
+                  size="icon-xs"
+                  variant="ghost"
+                >
+                  <Codicon name="discard" size="0.8125rem" />
+                </Button>
+              </Tip>
+            </>
+          )}
           <Tip label={t.rightSidebar.refreshTree}>
             <Button
               aria-label={t.rightSidebar.refreshTree}
@@ -143,7 +158,7 @@ export function ReviewPane() {
         </RightSidebarSectionHeader>
       )}
 
-      {showChrome && <ReviewScopeRow />}
+      {showChrome && !plain && <ReviewScopeRow />}
 
       {showChrome ? (
         hasFiles ? (
@@ -152,6 +167,8 @@ export function ReviewPane() {
           <TreeSkeleton />
         ) : loading ? (
           <div className="min-h-0 flex-1" />
+        ) : plain && !plain.ready ? (
+          <EmptyState body={plain.problem ? c.cannotUndo(plain.problem) : c.noSavedCopy} />
         ) : (
           <PaneEmptyState label={t.rightSidebar.noDiffs} />
         )
@@ -171,7 +188,7 @@ export function ReviewPane() {
               {displayPath(selectedFile.path)}
             </span>
             <DiffCount added={selectedFile.added} className="text-[0.64rem] leading-4" removed={selectedFile.removed} />
-            {isUncommitted && (
+            {isUncommitted && !plain && (
               <Tip label={selectedFile.staged ? c.unstage : c.stage}>
                 <Button
                   aria-label={selectedFile.staged ? c.unstage : c.stage}
@@ -212,13 +229,27 @@ export function ReviewPane() {
         </div>
       )}
 
+      {plain && plain.leftOut.length > 0 && (
+        <div
+          className="max-h-28 shrink-0 overflow-y-auto px-2.5 pt-1.5 pb-1.5 text-[0.66rem] text-(--ui-text-tertiary)"
+          data-suppress-pane-reveal-side=""
+        >
+          {c.notCovered}
+          {plain.leftOut.map(name => (
+            <span className="block font-mono break-all" key={name}>
+              {displayPath(name)}
+            </span>
+          ))}
+        </div>
+      )}
+
       <ReviewShipBar />
 
       <ConfirmDialog
-        confirmLabel={revertingAll ? c.revertAll : c.revert}
+        confirmLabel={revertLabel}
         description={
           <>
-            {revertingAll ? c.revertAllConfirm : c.revertConfirm}
+            {confirmText}
             {!revertingAll && revertTarget?.path && (
               <span
                 className="mt-2 block truncate font-mono text-[0.7rem] text-(--ui-text-secondary)"
@@ -247,9 +278,9 @@ export function ReviewPane() {
         // background — so the failure lands in a toast, not inline.
         dismissOnConfirm
         onClose={cancelRevert}
-        onConfirm={() => confirmRevert().catch(err => void notifyError(err, c.revert))}
+        onConfirm={() => confirmRevert().catch(err => void notifyError(err, revertLabel))}
         open={revertTarget !== undefined}
-        title={revertingAll ? c.revertAll : c.revert}
+        title={revertLabel}
       />
     </aside>
   )

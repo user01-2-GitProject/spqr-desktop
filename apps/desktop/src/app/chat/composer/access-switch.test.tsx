@@ -70,11 +70,53 @@ it('stays read only when the engine refuses, and is locked while an answer runs'
   const view = render(<AccessSwitch busy={false} gateway={gateway} sessionId="s1" />)
 
   fireEvent.click(await screen.findByRole('switch', { name: 'Read only' }))
-  await waitFor(() => expect(request).toHaveBeenCalledTimes(2))
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(3))
   expect(screen.getByRole('switch', { name: 'Read only' })).toBeTruthy()
 
   view.rerender(<AccessSwitch busy gateway={gateway} sessionId="s1" />)
   expect((screen.getByRole('switch') as HTMLButtonElement).disabled).toBe(true)
+})
+
+it('says before the switch that changes could not be undone, and lets the user choose', async () => {
+  const request = vi.fn(async (method: string, params?: Record<string, unknown>) =>
+    method === 'session.undo.prepare'
+      ? { problem: 'This folder is larger than 500 MB.' }
+      : { access: params?.access ?? 'read_only' }
+  )
+
+  const sets = () => request.mock.calls.filter(([method]) => method === 'session.access.set')
+
+  render(<AccessSwitch busy={false} cwd="/work" gateway={fakeGateway(request).gateway} sessionId="s1" />)
+  fireEvent.click(await screen.findByRole('switch', { name: 'Read only' }))
+  expect(await screen.findByText(/larger than 500 MB\..*can not show those changes or bring anything back/)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Stay read only' }))
+  expect(sets()).toEqual([])
+
+  fireEvent.click(await screen.findByRole('switch', { name: 'Read only' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Let it edit anyway' }))
+  await waitFor(() =>
+    expect(sets()).toEqual([
+      ['session.access.set', { access: 'can_edit', cwd: '/work', session_id: 's1', without_undo: true }]
+    ])
+  )
+})
+
+it('does not switch a chat the user has left while the copy was being saved', async () => {
+  let done: (value: unknown) => void = () => undefined
+
+  const request = vi.fn((method: string) =>
+    method === 'session.undo.prepare'
+      ? new Promise(resolve => (done = resolve))
+      : Promise.resolve({ access: 'read_only' })
+  )
+
+  const view = render(<AccessSwitch busy={false} cwd="/work" gateway={fakeGateway(request).gateway} sessionId="s1" />)
+
+  fireEvent.click(await screen.findByRole('switch', { name: 'Read only' }))
+  expect((await screen.findByRole('switch', { name: /Saving a copy/ }) as HTMLButtonElement).disabled).toBe(true)
+  view.unmount()
+  await act(async () => done({ problem: null }))
+  expect(request.mock.calls.filter(([method]) => method === 'session.access.set')).toEqual([])
 })
 
 it('is not shown on a Hermes backend', () => {

@@ -119,6 +119,27 @@ export const CodingStatusRow = memo(function CodingStatusRow({
     return null
   }
 
+  if (status.plain) {
+    return (
+      <StatusRow
+        className="coding-status-bar min-h-7 rounded-t-[inherit] rounded-b-none border-b border-(--ui-stroke-tertiary) px-3.5 py-1.5 hover:bg-transparent"
+        leading={<Codicon name="diff" size="0.8rem" />}
+      >
+        <button
+          className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-xs text-muted-foreground/92 hover:text-foreground"
+          onClick={onOpen}
+          type="button"
+        >
+          <span>{s.review}</span>
+          <span className={status.changed > 0 ? 'text-amber-500/90' : undefined}>
+            {status.changed > 0 ? s.changed(status.changed) : s.noChanges}
+          </span>
+          <DiffCount added={status.added} className="ml-auto text-[0.72rem] leading-4" removed={status.removed} />
+        </button>
+      </StatusRow>
+    )
+  }
+
   const branchLabel = status.detached ? s.detached : status.branch || s.noBranch
   // The kebab offers branching off the trunk and/or the current branch. The
   // worktree-add bases the new branch on `base` (a branch name; undefined =

@@ -27,6 +27,7 @@ import { triggerHaptic } from '@/lib/haptics'
 import { isMacPlatform } from '@/lib/platform'
 import { useStoreSelector, useStoresSelector } from '@/lib/use-session-slice'
 import { cn } from '@/lib/utils'
+import { repoStatusForCwd } from '@/store/coding-status'
 import { sessionCompacting } from '@/store/compaction'
 import { draftRetry } from '@/store/composer-draft-retry'
 import { browseBackward, browseForward, deriveUserHistory, isBrowsingHistory } from '@/store/composer-input-history'
@@ -209,7 +210,9 @@ export function ChatBar({
   // The git row (branch / worktree / PR / review) is the coding instrument the
   // guide already hides; Simple mode hides it for the same reason, everywhere.
   const showsAdvancedChrome = useStore($showsAdvancedChrome)
-  const codingRowShown = !guidedChat && showsAdvancedChrome
+  // The one visible way to Review in a folder without git, so Simple mode keeps it.
+  const plainFolder = Boolean(useStore(repoStatusForCwd(cwd))?.plain)
+  const codingRowShown = !guidedChat && (showsAdvancedChrome || plainFolder)
 
   const composerTourMarker = useTourMarker('composer')
 
@@ -1523,6 +1526,7 @@ export function ChatBar({
                           compact={foldVoice}
                           cwd={cwd}
                           gateway={gateway}
+                          key={`${sessionId ?? ''} ${cwd ?? ''}`}
                           sessionId={sessionId}
                         />
                       )}
