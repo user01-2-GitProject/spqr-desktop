@@ -1,22 +1,22 @@
 import './command.css'
 
-import { Button, host } from '@hermes/plugin-sdk'
+import { Button, host, raiseSpqrWindow } from '@hermes/plugin-sdk'
 import { useStore } from '@nanostores/react'
 import { useEffect } from 'react'
 
-import { raiseSpqrWindow } from '@/components/pane-shell/tree/spqr-floating-state'
-
+import { AgentSwitches } from './bridge/AgentSwitches'
 import { requestBridgeBotCreation } from './bridge/bots'
 import { useSpqrRoster } from './bridge/roster'
 import type { BridgeApi } from './bridge/types'
-import { $forumActiveEntityId, $forumEntities, forumRoomIdAt, selectForumEntity, syncForumAgentRoster } from './game/entities'
 import { $forumSealedRooms, canSealForumRoom, setForumRoomSealed } from './game/doors'
+import { $forumActiveEntityId, $forumEntities, forumRoomIdAt, selectForumEntity, syncForumAgentRoster } from './game/entities'
 import { FORUM_LOCATION_NAMES } from './game/model/forum'
 import { $forumWorld } from './game/model/forum-store'
 import { $forumCurrentRoom, navigateToForumRoom } from './game/navigation'
 
 export function PartyPane() {
   const api = window.spqrDesktop?.bridge as BridgeApi | undefined
+  const switches = window.spqrDesktop?.agentSwitches
   const roster = useSpqrRoster(api)
   const entities = useStore($forumEntities)
   const activeEntityId = useStore($forumActiveEntityId)
@@ -58,11 +58,12 @@ export function PartyPane() {
               </button>
             })}
           </div>
-          : <p className="spqr-hermes-empty">Enable an agent in Rubicon to add a unit.</p>}
+          : <p className="spqr-hermes-empty">Turn an agent on to add a unit.</p>}
         <div className="spqr-hermes-create">
           <Button className="w-full" onClick={createBot} size="sm" variant="outline">Create bot</Button>
         </div>
       </section>
+      {switches && <AgentSwitches api={switches} onSwitched={() => void roster.refetch(true)} />}
     </nav>
   )
 }
@@ -95,8 +96,8 @@ export function ForumMenu() {
             return (
               <div className="spqr-cmd-room-row" data-sealed={isSealed || undefined} key={room.id}>
                 <button
-                  aria-label={room.name}
                   aria-current={room.id === currentRoom ? 'location' : undefined}
+                  aria-label={room.name}
                   className="spqr-cmd-room"
                   data-current={room.id === currentRoom || undefined}
                   data-target={(activeEntity?.destination && forumRoomIdAt(activeEntity.destination) === room.id) || undefined}

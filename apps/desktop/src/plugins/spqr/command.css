@@ -118,6 +118,73 @@ p.wordmark {
   padding: 0 0.75rem 0.75rem;
 }
 
+.spqr-agent-switches {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: 0.5rem;
+  scrollbar-gutter: stable;
+}
+
+.spqr-agent-switches header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-right: 0.5rem;
+}
+
+.spqr-agent-switches > p {
+  margin: 0;
+  padding: 0 0.75rem 0.5rem;
+  color: var(--ui-text-secondary);
+  font-size: 0.6875rem;
+}
+
+.spqr-agent-switches > .spqr-agent-switches-error {
+  color: var(--ui-text-primary);
+  font-weight: 600;
+}
+
+.spqr-agent-switches ul {
+  margin: 0;
+  padding: 0 0.75rem 0.5rem;
+  list-style: none;
+}
+
+.spqr-agent-switches li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.4rem 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--dt-border) 50%, transparent);
+}
+
+.spqr-agent-switches li > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.5rem;
+  min-width: 0;
+}
+
+.spqr-agent-switches li small,
+.spqr-agent-switches li span[data-state] {
+  color: var(--ui-text-secondary);
+  font-size: 0.6875rem;
+}
+
+.spqr-agent-switches li span[data-state='on'] {
+  color: var(--ui-text-success);
+}
+
+.spqr-agent-switches li small {
+  flex-basis: 100%;
+}
+
 .spqr-cmd-destinations {
   display: flex;
   flex: 1 1 auto;
