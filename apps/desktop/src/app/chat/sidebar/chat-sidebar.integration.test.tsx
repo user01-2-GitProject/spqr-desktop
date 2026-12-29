@@ -276,6 +276,36 @@ describe('ChatSidebar project entry', () => {
 
     expect($currentCwd.get()).toBe(project.path)
   })
+
+  it('leaves the chats of a project inside this one out in SPQR', () => {
+    const desktop = window.hermesDesktop
+    window.hermesDesktop = { ...desktop, deepLinkSchemes: ['spqr'] } as Window['hermesDesktop']
+
+    const node = (path: string, sessionIds: string[]) => ({
+      id: path,
+      label: path,
+      path,
+      repos: [{ groups: [], id: path, label: path, path, sessionCount: 0 }],
+      sessionCount: sessionIds.length,
+      sessionIds
+    })
+
+    $projectTree.set([node('/work', ['outer']), node('/work/inner', ['inner'])])
+    $sessions.set([
+      makeSessionInfo({ cwd: '/work', id: 'outer', last_active: 2, profile: 'default', title: 'Outer chat' }),
+      makeSessionInfo({ cwd: '/work/inner', id: 'inner', last_active: 2, profile: 'default', title: 'Inner chat' })
+    ])
+    $projectScope.set('/work')
+
+    try {
+      renderSidebar('/', 'chat')
+
+      expect(screen.getByText('Outer chat')).toBeTruthy()
+      expect(screen.queryByText('Inner chat')).toBeNull()
+    } finally {
+      window.hermesDesktop = desktop
+    }
+  })
 })
 
 // Messaging platforms group rows by owner the same way recents does once every

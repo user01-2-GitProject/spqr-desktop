@@ -1099,10 +1099,17 @@ export function ChatSidebar({
     )
   }, [overviewEnteredProject, enteredProjectTree, orderRepos, isHiddenFromProjects])
 
-  const enteredProjectOverlaySessions = useMemo(
-    () => reconcileEnteredProjectSessions(agentSessions, overviewEnteredProject?.previewSessions),
-    [agentSessions, overviewEnteredProject?.previewSessions]
-  )
+  const enteredProjectOverlaySessions = useMemo(() => {
+    const live = reconcileEnteredProjectSessions(agentSessions, overviewEnteredProject?.previewSessions)
+
+    return isSpqrDesktop()
+      ? live.filter(session => {
+          const owner = sessionBucketId(session, projects, projectOwners)
+
+          return !owner || owner === overviewEnteredProject?.id
+        })
+      : live
+  }, [agentSessions, overviewEnteredProject, projects, projectOwners])
 
   // Overlay live `$sessions` onto the entered project so a just-created session
   // (which the backend snapshot hasn't folded in yet) counts as content and
