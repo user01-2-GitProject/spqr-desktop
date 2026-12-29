@@ -3154,6 +3154,8 @@ catalog: CatalogTranslations
       keepChanges: string
       keepRefusedChanged: string
       keepRefusedWorking: string
+      undoRefusedChanged: string
+      undoRefusedWorking: string
       notListed: (count: number) => string
       undo: string
       undoAll: string

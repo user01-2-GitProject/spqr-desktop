@@ -405,10 +405,10 @@ const historyGit = (history: History, gitBin) =>
 
 /** The changes in a folder without git, as review rows. */
 async function historyRows(history: History) {
-  const { changed, created, keptAt, leftOut, seen } = await changesIn(history)
+  const { changed, created, keptAt, leftOut, marks, seen } = await changesIn(history)
 
   const files = [...changed, ...created.map(name => ({ added: 0, path: name, removed: 0, status: '?' }))]
-    .map(file => ({ ...file, staged: false }))
+    .map(file => ({ ...file, seen: marks.get(file.path), staged: false }))
     .sort((a, b) => a.path.localeCompare(b.path))
 
   const shown = files.slice(0, REVIEW_FILE_CAP)
@@ -783,14 +783,14 @@ async function revertNamed(git, cwd, filePath, confirmed) {
 
 // Discard changes back to the committed state. Destructive — the renderer
 // confirms first. Restores tracked files and removes untracked ones.
-async function reviewRevert(repoPath, filePath, gitBin, confirmed = []) {
+async function reviewRevert(repoPath, filePath, gitBin, confirmed = [], seen?: string) {
   const cwd = resolveRequestedPathForIpc(repoPath, { purpose: 'Review revert' })
   const history = await historyFor(cwd)
 
   if (history) {
-    await undoChanges(history, filePath, confirmed)
+    const refused = await undoChanges(history, filePath, confirmed, seen)
 
-    return { ok: true }
+    return refused ? { ok: false, refused } : { ok: true }
   }
 
   const git = await projectGit(cwd, gitBin, { writes: true })

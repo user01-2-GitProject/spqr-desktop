@@ -16,8 +16,8 @@ import {
   $reviewCommitDefault,
   $reviewCommitMsgBusy,
   $reviewFiles,
-  $reviewKeepRefused,
   $reviewPlain,
+  $reviewRefused,
   $reviewScope,
   $reviewScopeTarget,
   $reviewShipBusy,
@@ -42,7 +42,7 @@ export function ReviewShipBar() {
   const c = t.statusStack.coding
   const files = useStore($reviewFiles)
   const plain = useStore($reviewPlain)
-  const refused = useStore($reviewKeepRefused)
+  const refused = useStore($reviewRefused)
   const scope = useStore($reviewScope)
   const ship = useStore($reviewShipInfo)
   const scopeTarget = useStore($reviewScopeTarget)
@@ -62,7 +62,7 @@ export function ReviewShipBar() {
         {plain.more > 0 && <p>{c.notListed(plain.more)}</p>}
         {refused && (
           <p className="text-foreground" role="alert">
-            {refused === 'working' ? c.keepRefusedWorking : c.keepRefusedChanged}
+            {c[refused]}
           </p>
         )}
         <div className="flex gap-1.5">

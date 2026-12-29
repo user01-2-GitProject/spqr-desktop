@@ -10,11 +10,11 @@ import {
   $reviewDiffLoading,
   $reviewFiles,
   $reviewIsRepo,
-  $reviewKeepRefused,
   $reviewLoading,
   $reviewMaxChurn,
   $reviewOpen,
   $reviewPlain,
+  $reviewRefused,
   $reviewRevertTarget,
   $reviewScope,
   $reviewScopeCwd,
@@ -787,7 +787,7 @@ describe('a folder without git', () => {
     expect(review.revert).toHaveBeenCalledWith('/plain', null, ['build/out.txt'])
     await keepChanges()
     expect(review.commit).toHaveBeenCalledWith('/plain', '', false, 'first')
-    expect($reviewKeepRefused.get()).toBeNull()
+    expect($reviewRefused.get()).toBeNull()
 
     $currentCwd.set('/elsewhere')
     expect($reviewPlain.get()).toBeNull()
@@ -809,7 +809,7 @@ describe('a folder without git', () => {
     seen = 'second'
     await keepChanges()
 
-    expect($reviewKeepRefused.get()).toBe('changed')
+    expect($reviewRefused.get()).toBe('keepRefusedChanged')
     expect($reviewPlain.get()?.seen).toBe('second')
     await vi.waitFor(() => expect($reviewDiff.get()).toBe('second'))
 
@@ -818,5 +818,40 @@ describe('a folder without git', () => {
     await vi.waitFor(() => expect($reviewDiff.get()).toBe('third'))
     await keepChanges()
     expect(review.commit).toHaveBeenLastCalledWith('/plain', '', false, 'third')
+  })
+  it('undoes what was on screen when the dialog opened, and shows the new list when that is refused', async () => {
+    let seen = 'first'
+
+    const review = stubReview({
+      list: vi.fn(async () => ({
+        base: null,
+        files: [{ ...file('a.txt'), seen: `${seen} a` }],
+        plain: { ...plain, seen }
+      })),
+      revert: vi.fn(async () => ({ ok: false, refused: 'changed' })),
+      untracked: vi.fn(async () => ({ files: [], more: 0 }))
+    })
+
+    Object.assign(window.hermesDesktop!, { deepLinkSchemes: ['spqr'] })
+    $currentCwd.set('/plain')
+    $reviewOpen.set(true)
+    await refreshReview()
+
+    requestRevert('a.txt')
+    await vi.waitFor(() => expect($reviewRevertTarget.get()).toBeTruthy())
+    seen = 'second'
+    await refreshReview()
+    await confirmRevert()
+    expect(review.revert).toHaveBeenLastCalledWith('/plain', 'a.txt', [], 'first a')
+    expect($reviewRefused.get()).toBe('undoRefusedChanged')
+
+    review.revert.mockResolvedValueOnce({ ok: false, refused: 'working' })
+    requestRevert(null)
+    await vi.waitFor(() => expect($reviewRevertTarget.get()).toBeTruthy())
+    seen = 'third'
+    await confirmRevert()
+    expect(review.revert).toHaveBeenLastCalledWith('/plain', null, [], 'second')
+    expect($reviewRefused.get()).toBe('undoRefusedWorking')
+    expect($reviewPlain.get()?.seen).toBe('third')
   })
 })

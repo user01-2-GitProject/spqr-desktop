@@ -84,8 +84,8 @@ export function registerGitIpc({ resolveGitBinary, resolveGhBinary }: GitIpcDeps
   ipcMain.handle('hermes:git:review:unstage', async (_event, repoPath, filePath) =>
     reviewUnstage(repoPath, filePath ?? null, resolveGitBinary())
   )
-  ipcMain.handle('hermes:git:review:revert', async (_event, repoPath, filePath, confirmed) =>
-    reviewRevert(repoPath, filePath ?? null, resolveGitBinary(), Array.isArray(confirmed) ? confirmed : [])
+  ipcMain.handle('hermes:git:review:revert', async (_event, repoPath, filePath, confirmed, seen) =>
+    reviewRevert(repoPath, filePath ?? null, resolveGitBinary(), Array.isArray(confirmed) ? confirmed : [], seen)
   )
   ipcMain.handle('hermes:git:review:untracked', async (_event, repoPath, filePath) =>
     reviewUntracked(repoPath, filePath ?? null, resolveGitBinary())

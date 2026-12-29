@@ -2238,6 +2238,8 @@
   "statusStack.coding.undoAll": ["ar","de","es","fr","ja","ru","zh","zh-hant"],
   "statusStack.coding.undoAllConfirm": ["ar","de","es","fr","ja","ru","zh","zh-hant"],
   "statusStack.coding.undoConfirm": ["ar","de","es","fr","ja","ru","zh","zh-hant"],
+  "statusStack.coding.undoRefusedChanged": ["ar","de","es","fr","ja","ru","zh","zh-hant"],
+  "statusStack.coding.undoRefusedWorking": ["ar","de","es","fr","ja","ru","zh","zh-hant"],
   "statusStack.control.dueWaitingForIdle": ["ar"],
   "tips.close": ["ru"],
   "tips.items.artifacts.text": ["ru"],

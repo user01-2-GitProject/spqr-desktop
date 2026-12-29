@@ -3687,6 +3687,10 @@ export const en: Translations = {
         'The folder changed after this list was made, so look at the new list and click Keep changes again.',
       keepRefusedWorking:
         'The agent is still working in this folder, so wait until it is done and click Keep changes again.',
+      undoRefusedChanged:
+        'Something changed after this list was made and was left as it is, so look at the new list and undo again.',
+      undoRefusedWorking:
+        'The agent is still working in this folder, so wait until it is done and undo again.',
       notListed: count => `Changes not listed here, which Keep changes and Undo all include: ${count}`,
       undo: 'Undo',
       undoAll: 'Undo all',

@@ -122,8 +122,10 @@ function recordTurnBase(cwd: string, sha: string): void {
 export const $reviewFiles = atom<HermesReviewFile[]>([])
 // Set for a folder without git that SPQR reviews against its own copy: no scopes, staging or commits.
 export const $reviewPlain = atom<HermesPlainFolder | null>(null)
-// Why the last Keep in such a folder did nothing, until the next Keep or undo.
-export const $reviewKeepRefused = atom<'changed' | 'working' | null>(null)
+// Why the last Keep or Undo in such a folder left something alone, until the next one.
+export const $reviewRefused = atom<
+  'keepRefusedChanged' | 'keepRefusedWorking' | 'undoRefusedChanged' | 'undoRefusedWorking' | null
+>(null)
 export const $reviewLoading = atom(false)
 // False when the active session isn't in a local git repo (detached/fresh chat,
 // remote backend). Lets the pane say "not a repo" instead of stranding on a
@@ -546,13 +548,23 @@ export async function unstageReviewFile(path: null | string): Promise<void> {
   await afterMutation()
 }
 
-export async function revertReviewFile(path: null | string, deletes?: string[]): Promise<void> {
+export async function revertReviewFile(path: null | string, deletes?: string[], seen?: string): Promise<void> {
   if ($reviewScope.get() !== 'uncommitted' && !$reviewPlain.get()) {
     return
   }
 
-  $reviewKeepRefused.set(null)
-  await desktopGit()?.review?.revert(repoCwd() ?? '', path, ...(deletes ? [deletes] : []))
+  const cwd = repoCwd()
+
+  $reviewRefused.set(null)
+
+  const result = await (seen === undefined
+    ? desktopGit()?.review?.revert(cwd ?? '', path, ...(deletes ? [deletes] : []))
+    : desktopGit()?.review?.revert(cwd ?? '', path, deletes ?? [], seen))
+
+  if (result?.refused && repoCwd() === cwd) {
+    $reviewRefused.set(result.refused === 'working' ? 'undoRefusedWorking' : 'undoRefusedChanged')
+  }
+
   await afterMutation()
 }
 
@@ -561,10 +573,12 @@ export async function revertReviewFile(path: null | string, deletes?: string[]):
 // means "revert all"; `undefined` means no confirm is open. We wrap the path in
 // an object so the `null` ("all") case is distinguishable from "closed".
 // `deletes` names the new files that go too, `more` how many beyond those stay; only SPQR fills them.
+// `seen` stands for the changes on screen when the dialog opened, in a folder without git.
 interface RevertTarget {
   deletes?: string[]
   more?: number
   path: null | string
+  seen?: string
 }
 
 export const $reviewRevertTarget = atom<RevertTarget | undefined>(undefined)
@@ -579,9 +593,14 @@ export function requestRevert(path: null | string): void {
     return
   }
 
+  const plain = $reviewPlain.get()
+  const seen = path === null ? plain?.seen : $reviewFiles.get().find(file => file.path === path)?.seen
+
   void untracked(repoCwd() ?? '', path)
     .catch(() => ({ files: null, more: 0 }))
-    .then(({ files, more }) => $reviewRevertTarget.set({ deletes: files ?? [], more, path }))
+    .then(({ files, more }) => 
+      $reviewRevertTarget.set({ deletes: files ?? [], more, path, ...(plain ? { seen: seen ?? '' } : {}) })
+    )
 }
 
 export function cancelRevert(): void {
@@ -595,7 +614,7 @@ export async function confirmRevert(): Promise<void> {
   $reviewRevertTarget.set(undefined)
 
   if (target) {
-    await revertReviewFile(target.path, target.deletes)
+    await revertReviewFile(target.path, target.deletes, target.seen)
   }
 }
 
@@ -639,7 +658,7 @@ export async function keepChanges(): Promise<void> {
     const { refused } = await ctx.review.commit(ctx.cwd, '', false, $reviewPlain.get()?.seen ?? undefined)
 
     if (repoCwd() === ctx.cwd) {
-      $reviewKeepRefused.set(refused ?? null)
+      $reviewRefused.set(refused ? (refused === 'working' ? 'keepRefusedWorking' : 'keepRefusedChanged') : null)
     }
 
     await afterMutation()
@@ -817,7 +836,7 @@ function onReviewRepoMoved(): void {
     clearReviewSelection()
     $reviewFiles.set([])
     $reviewPlain.set(null)
-    $reviewKeepRefused.set(null)
+    $reviewRefused.set(null)
     $reviewLoading.set(true)
     scheduleReviewRefresh()
     void refreshShipInfo()

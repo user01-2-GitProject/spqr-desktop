@@ -561,13 +561,19 @@ declare global {
           stage: (repoPath: string, filePath?: null | string) => Promise<{ ok: boolean }>
           unstage: (repoPath: string, filePath?: null | string) => Promise<{ ok: boolean }>
           // `confirmed`: the new files the user agreed to delete. Only SPQR looks at it.
-          revert: (repoPath: string, filePath?: null | string, confirmed?: string[]) => Promise<{ ok: boolean }>
+          revert: (
+            repoPath: string,
+            filePath?: null | string,
+            confirmed?: string[],
+            seen?: string
+          ) => Promise<{ ok: boolean; refused?: 'changed' | 'working' }>
           untracked?: (
             repoPath: string,
             filePath?: null | string
           ) => Promise<{ files: null | string[]; more: number }>
           revParse: (repoPath: string, ref?: null | string) => Promise<null | string>
-          // `seen` and `refused` are for a folder without git: Keep accepts only the list it was given.
+          // `seen` and `refused` here and in revert are for a folder without git: Keep and Undo act only
+          // on the changes that were on screen.
           commit: (
             repoPath: string,
             message: string,
@@ -1709,6 +1715,8 @@ export interface HermesReviewFile {
   // M(odified) A(dded) D(eleted) R(enamed) C(opied) U(nmerged) ?(untracked)
   status: string
   staged: boolean
+  // In a folder without git: stands for this change as it is now; Undo hands it back.
+  seen?: string
 }
 
 export interface HermesReviewList {
@@ -1730,7 +1738,7 @@ export interface HermesPlainFolder {
   // Why there is no copy, in words for the user.
   problem: null | string
   ready: boolean
-  // Stands for exactly the changes in this list; Keep hands it back.
+  // Stands for exactly the changes in this list; Keep and Undo all hand it back.
   seen: null | string
 }
 

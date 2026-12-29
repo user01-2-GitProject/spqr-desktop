@@ -9,9 +9,9 @@ import {
   $reviewDiffLoading,
   $reviewFiles,
   $reviewIsRepo,
-  $reviewKeepRefused,
   $reviewLoading,
   $reviewPlain,
+  $reviewRefused,
   $reviewRevertTarget,
   $reviewScope,
   $reviewSelectedPath
@@ -123,9 +123,9 @@ describe('ReviewPane in a folder without git', () => {
     expect(screen.queryByLabelText(/stage|branch|last turn|commit|push|revert|pull request/i)).toBeNull()
   })
 
-  it('says why Keep did nothing, and how many changes are not listed', () => {
+  it('says why Keep or Undo left something, and how many changes are not listed', () => {
     $reviewPlain.set({ ...plain, more: 7 })
-    $reviewKeepRefused.set('working')
+    $reviewRefused.set('keepRefusedWorking')
 
     try {
       const { unmount } = renderPane()
@@ -133,11 +133,11 @@ describe('ReviewPane in a folder without git', () => {
       expect(screen.getByRole('alert').textContent).toMatch(/still working in this folder/)
       expect(screen.getByText(/not listed here.*: 7/)).toBeTruthy()
       unmount()
-      $reviewKeepRefused.set('changed')
+      $reviewRefused.set('undoRefusedChanged')
       renderPane()
-      expect(screen.getByRole('alert').textContent).toMatch(/changed after this list was made/)
+      expect(screen.getByRole('alert').textContent).toMatch(/changed after this list was made.*undo again/)
     } finally {
-      $reviewKeepRefused.set(null)
+      $reviewRefused.set(null)
     }
   })
 

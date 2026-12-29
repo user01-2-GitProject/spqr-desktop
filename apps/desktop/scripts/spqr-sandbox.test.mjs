@@ -716,7 +716,12 @@ test.skipIf(skipSandbox)('the app never shows, commits or undoes a stand-in whil
 
 test.skipIf(skipSandbox)('in a folder without git the stand-ins are never shown, kept or undone either', async () => {
   const shown = async () => (await reviewList(project, 'uncommitted', null, 'git')).files.map(f => f.path)
-  const undo = async () => reviewRevert(project, null, 'git', (await reviewUntracked(project, null, 'git')).files)
+  const undo = async () => {
+    const { files } = await reviewUntracked(project, null, 'git')
+    const { seen } = (await reviewList(project, 'uncommitted', null, 'git')).plain
+
+    assert.deepEqual(await reviewRevert(project, null, 'git', files, seen), { ok: true })
+  }
 
   fs.rmSync(path.join(project, '.git'), { recursive: true })
   write(path.join(project, 'opencode.json'), '{"mine":true}')

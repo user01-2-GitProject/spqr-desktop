@@ -320,17 +320,24 @@ const requireCopy = history => {
   if (!history.ready) throw new Error(history.problem || 'SPQR has no saved copy of this folder, so there is nothing to go back to.')
 }
 
-// Changes when any listed file does, also when it is written again with the same size.
-async function fingerprint(folder, entries) {
-  const lines = await Promise.all(
-    entries.map(async entry => {
-      const stat = await fsp.lstat(path.join(folder, entry.path), { bigint: true }).catch(() => null)
+// Differs when the file does, also when it is written again with the same size.
+async function stateOf(folder, { path: name, status }) {
+  const stat = await fsp.lstat(path.join(folder, name), { bigint: true }).catch(() => null)
 
-      return [entry.path, entry.status, stat?.ino, stat?.mode, stat?.size, stat?.mtimeNs, stat?.ctimeNs].map(String)
-    })
-  )
+  return [name, status, stat?.ino, stat?.mode, stat?.size, stat?.mtimeNs, stat?.ctimeNs].map(String)
+}
 
-  return createHash('sha256').update(JSON.stringify(lines)).digest('hex')
+const digest = states => createHash('sha256').update(JSON.stringify(states)).digest('hex')
+
+// One mark per listed file, over that file and what is listed below it.
+function marks(states) {
+  const below = new Map(states.map(([name]) => [name, []]))
+
+  for (const state of states) {
+    for (let name = state[0]; name !== '.'; name = path.dirname(name)) below.get(name)?.push(state)
+  }
+
+  return new Map([...below].map(([name, list]) => [name, digest(list)]))
 }
 
 const parts = text => text.split('\0').filter(Boolean)
@@ -344,7 +351,7 @@ export async function changesIn(history, file) {
   const diff = ['diff', '--no-ext-diff', '--no-textconv', '--no-renames', '-z']
   const own = new Set(standIns())
   const theirs = name => !own.has(path.join(folder, name))
-  const [states, others, dependencies, notes] = await Promise.all([
+  const [statuses, others, dependencies, notes] = await Promise.all([
     git(store, folder, [...diff, '--name-status', ...only]).then(parts),
     git(store, folder, ['ls-files', '-o', '-z', ...EXCLUDES, ...only]).then(parts),
     git(store, folder, ['ls-files', '-o', '-i', '--directory', '-z', ...EXCLUDES, ...only]).then(parts),
@@ -352,8 +359,8 @@ export async function changesIn(history, file) {
   ])
   const names = []
 
-  for (let i = 0; i + 1 < states.length; i += 2) {
-    if (theirs(states[i + 1])) names.push({ path: states[i + 1], status: states[i] === 'D' ? 'D' : 'M' })
+  for (let i = 0; i + 1 < statuses.length; i += 2) {
+    if (theirs(statuses[i + 1])) names.push({ path: statuses[i + 1], status: statuses[i] === 'D' ? 'D' : 'M' })
   }
 
   const uncovered = new Set([
@@ -365,8 +372,9 @@ export async function changesIn(history, file) {
     name => !uncovered.has(name) && ![...uncovered].some(dir => dir.endsWith('/') && name.startsWith(dir)) && theirs(name)
   )
 
-  // Taken before the contents are read: what changes after this no longer matches at Keep.
-  const seen = await fingerprint(folder, [...names, ...created.map(name => ({ path: name, status: '?' }))])
+  // Taken before the contents are read: what changes after this no longer matches at Keep or Undo.
+  const listed = [...names, ...created.map(name => ({ path: name, status: '?' }))]
+  const states = await Promise.all(listed.map(entry => stateOf(folder, entry)))
   const counts = parts(await git(store, folder, [...diff, '--numstat', ...only]))
   const lines = new Map(
     counts.map(entry => {
@@ -380,9 +388,11 @@ export async function changesIn(history, file) {
     changed: names.map(entry => ({ ...entry, added: 0, removed: 0, ...lines.get(entry.path) })),
     created,
     keptAt: notes.keptAt,
+    marks: marks(states),
     leftOut: [...uncovered].sort(),
     modes: notes.modes,
-    seen
+    seen: digest(states),
+    states
   }
 }
 
@@ -395,6 +405,9 @@ export function startEditing(folder) {
   return () => editors.delete(editor)
 }
 
+const isEdited = folder =>
+  [...editors].some(editor => isWithin(editor.folder, folder) || isWithin(folder, editor.folder))
+
 /**
  * Keep: the folder as it is now becomes what an undo goes back to, if that is still what the list
  * with this `seen` showed. Returns why not, or null.
@@ -405,7 +418,7 @@ export function keepChanges(history, seen) {
   const { folder, store } = history
   const unchanged = async () => (await changesIn(history)).seen === seen
 
-  if ([...editors].some(editor => isWithin(editor.folder, folder) || isWithin(folder, editor.folder))) return Promise.resolve('working')
+  if (isEdited(folder)) return Promise.resolve('working')
 
   return queued(store, async () =>
     (await unchanged()) && (await save(store, folder, { nested: true, unchanged })) ? null : 'changed'
@@ -451,21 +464,80 @@ async function setMode(file, mode) {
   }
 }
 
-/** Undo one file, or all with `file` null. Of the new files only those in `confirmed` are deleted. */
-export function undoChanges(history, file, confirmed) {
+async function removeEmpty(dir) {
+  for (const name of await fsp.readdir(dir)) await removeEmpty(path.join(dir, name))
+  await fsp.rmdir(dir)
+}
+
+// Takes away what stands at `name`, unless it is no longer what the list showed.
+async function takeAway(folder, name, state) {
+  const file = path.join(folder, name)
+  const stat = await kindOf(file)
+
+  if (!stat) return true
+
+  if (stat.isDirectory()) {
+    return removeEmpty(file).then(
+      () => true,
+      error => {
+        if (['ENOTEMPTY', 'ENOTDIR'].includes(error.code)) return false
+        throw error
+      }
+    )
+  }
+
+  // Without the change time: removing another hard link to the same file moves it.
+  const now = await stateOf(folder, { path: name, status: state[1] })
+
+  if (now.slice(0, -1).join('\0') !== state.slice(0, -1).join('\0')) return false
+  await fsp.unlink(file)
+
+  return true
+}
+
+/**
+ * Undo one file, or all with `file` null, if that is still what the list with this `seen` showed.
+ * Of the new files only those in `confirmed` are deleted. Returns why something was left, or null.
+ */
+export function undoChanges(history, file, confirmed, seen) {
   requireCopy(history)
 
   return queued(history.store, async () => {
     const { folder, store } = history
-    const { changed, created, modes } = await changesIn(history, file)
+    const { changed, created, modes, seen: now, states } = await changesIn(history, file)
+
+    if (isEdited(folder)) return 'working'
+    if (now !== seen) return 'changed'
+
+    const listed = new Map(states.map(state => [state[0], state]))
     const missing = new Set()
-    const [restored, blocked] = [[], []]
+    const [restored, blocked, failed] = [[], [], []]
+    let refused = null
 
-    for (const name of created.filter(entry => confirmed.includes(entry))) await fsp.unlink(path.join(folder, name))
-    for (const { path: name } of changed) (await isBlocked(folder, name, missing) ? blocked : restored).push(name)
+    const clear = async name => {
+      try {
+        if (await takeAway(folder, name, listed.get(name))) return true
+        refused = 'changed'
+      } catch (error) {
+        failed.push(error)
+      }
 
+      return false
+    }
+
+    for (const name of created.filter(entry => confirmed.includes(entry))) await clear(name)
+
+    for (const { path: name } of changed) {
+      if (await isBlocked(folder, name, missing)) blocked.push(name)
+      else if (await clear(name)) restored.push(name)
+    }
+
+    // Without -f git leaves a file alone that was written after the old one was taken away.
     if (restored.length) {
-      await git(store, folder, ['checkout-index', '-f', '-z', '--stdin'], { input: restored.join('\0') })
+      await git(store, folder, ['checkout-index', '-z', '--stdin'], { input: restored.join('\0') }).catch(error => {
+        if (!String(error.stderr).trim().split('\n').every(line => line.endsWith('already exists, no checkout'))) throw error
+        refused = 'changed'
+      })
     }
 
     for (const name of [...restored, ...[...missing].sort().reverse()]) {
@@ -474,9 +546,13 @@ export function undoChanges(history, file, confirmed) {
       if (stat && !stat.isSymbolicLink()) await setMode(path.join(folder, name), modes[name])
     }
 
+    if (failed.length) throw failed[0]
+
     if (blocked.length) {
       throw new Error(`Not undone, because something else has taken the place: ${blocked.join(', ')}. Undo or move that first.`)
     }
+
+    return refused
   })
 }
 

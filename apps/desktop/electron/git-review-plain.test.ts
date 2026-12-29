@@ -40,8 +40,14 @@ const rows = async () => (await list()).files.map(file => `${file.status} ${file
 
 const keep = async () => reviewCommit(folder, '', false, 'git', (await list()).plain?.seen ?? undefined)
 
-const undoAll = async () =>
-  reviewRevert(folder, null, 'git', (await reviewUntracked(folder, null, 'git')).files as string[])
+const undo = async (file: null | string, confirmed: string[] = []) => {
+  const { files, plain } = await list()
+  const seen = file === null ? plain?.seen : files.find(row => row.path === file)?.seen
+
+  return reviewRevert(folder, file, 'git', confirmed, seen ?? undefined)
+}
+
+const undoAll = async () => undo(null, (await reviewUntracked(folder, null, 'git')).files as string[])
 
 function listing(dir = folder, below = ''): string[] {
   return fs.readdirSync(path.join(dir, below)).flatMap(name => {
@@ -128,7 +134,7 @@ test('a plain folder shows what changed, undoes it, keeps it, and is never writt
   await keep()
   assert.deepEqual(await rows(), [])
   write('notes.txt', 'later\n')
-  await reviewRevert(folder, 'notes.txt', 'git')
+  await undo('notes.txt')
   assert.equal(read('notes.txt'), 'kept\n')
   assert.ok(!fs.existsSync(at('.git')))
 })
@@ -140,7 +146,7 @@ test('undo names every new file it deletes, and never destroys one it did not na
 
   write('new.txt')
   write('surprise.txt')
-  await reviewRevert(folder, null, 'git', ['new.txt', 'file.txt', '../engine'])
+  await undo(null, ['new.txt', 'file.txt', '../engine'])
   assert.ok(!fs.existsSync(at('new.txt')) && fs.existsSync(at('surprise.txt')) && fs.existsSync(at('file.txt')))
   fs.rmSync(at('surprise.txt'))
 
@@ -148,7 +154,7 @@ test('undo names every new file it deletes, and never destroys one it did not na
   write('file.txt/unnamed.txt', 'work\n')
   fs.rmSync(at('dir'), { recursive: true })
   write('dir', 'work\n')
-  await assert.rejects(reviewRevert(folder, null, 'git'), /dir\/inner\.txt, file\.txt/)
+  await assert.rejects(undo(null), /dir\/inner\.txt, file\.txt/)
   assert.equal(read('file.txt/unnamed.txt'), 'work\n')
   assert.equal(read('dir'), 'work\n')
 
@@ -167,7 +173,7 @@ test('undo does not write through a link that took the place of a folder', async
   fs.rmSync(at('sub'), { recursive: true })
   fs.symlinkSync(outside, at('sub'))
 
-  await assert.rejects(reviewRevert(folder, 'sub/a.txt', 'git'), /sub\/a\.txt/)
+  await assert.rejects(undo('sub/a.txt'), /sub\/a\.txt/)
   await undoAll()
   assert.equal(fs.readFileSync(path.join(outside, 'a.txt'), 'utf8'), 'not yours\n')
   assert.equal(read('sub/a.txt'), 'inside\n')
@@ -189,7 +195,7 @@ test('names git treats specially, and files an ignore rule hides, are shown and 
   }
 
   write('plain.txt', 'mine\n')
-  await reviewRevert(folder, '*.txt', 'git')
+  await undo('*.txt')
   assert.equal(read('plain.txt'), 'mine\n')
   await undoAll()
   names.forEach(name => assert.equal(read(name), 'before\n'))
@@ -359,7 +365,7 @@ test('a folder without a copy says so instead of "No diffs", and staging is refu
     plain: { keptAt: null, leftOut: [], more: 0, problem: null, ready: false, seen: null }
   })
   assert.equal(await repoStatus(folder, 'git'), null)
-  await assert.rejects(reviewRevert(folder, null, 'git'), /no saved copy/)
+  await assert.rejects(undo(null), /no saved copy/)
   await assert.rejects(reviewStage(folder, null, 'git'), /Keep/)
 })
 
@@ -402,5 +408,80 @@ test('Keep accepts exactly the list that was seen, and nothing while an agent wo
   assert.equal(stores().length, 1)
 
   assert.deepEqual(await keepSeen(await seen()), { ok: true })
+  assert.deepEqual(await rows(), [])
+})
+
+test('Undo takes back exactly what was seen, and nothing while an agent works there', async () => {
+  write('a.txt', 'one\n')
+  write('b.txt', 'one\n')
+  write('sub/c.txt', 'one\n')
+  await prepareUndo(folder)
+  write('a.txt', 'two\n')
+  write('b.txt', 'two\n')
+  write('new.txt', 'made\n')
+
+  const { files, plain } = await list()
+  const mark = (name: string) => files.find(row => row.path === name)?.seen
+  const changed = { ok: false, refused: 'changed' }
+
+  write('a.txt', 'six\n')
+  write('new.txt', 'mine\n')
+  assert.deepEqual(await reviewRevert(folder, null, 'git', ['new.txt'], plain?.seen ?? undefined), changed)
+  assert.deepEqual(await reviewRevert(folder, 'a.txt', 'git', [], mark('a.txt')), changed)
+  assert.deepEqual(await reviewRevert(folder, 'new.txt', 'git', ['new.txt'], mark('new.txt')), changed)
+  assert.deepEqual(await reviewRevert(folder, 'a.txt', 'git'), changed)
+  assert.deepEqual([read('a.txt'), read('b.txt'), read('new.txt')], ['six\n', 'two\n', 'mine\n'])
+
+  assert.deepEqual(await reviewRevert(folder, 'b.txt', 'git', [], mark('b.txt')), { ok: true })
+  assert.equal(read('b.txt'), 'one\n')
+
+  for (const place of [folder, at('sub'), root]) {
+    const stop = startEditing(place)
+
+    assert.deepEqual(await undoAll(), { ok: false, refused: 'working' })
+    stop()
+  }
+
+  assert.equal(read('a.txt'), 'six\n')
+  assert.deepEqual(await undoAll(), { ok: true })
+  assert.deepEqual(await rows(), [])
+})
+
+test('a file written while Undo is at work stays, and the rest is undone', async () => {
+  const names = ['a.txt', 'b.txt', 'c.txt', 'dir/d.txt']
+
+  names.forEach(name => write(name, 'before\n'))
+  await prepareUndo(folder)
+  names.forEach(name => write(name, 'after\n'))
+  fs.rmSync(at('dir'), { recursive: true })
+  fs.mkdirSync(at('dir/d.txt/empty'), { recursive: true })
+  write('new.txt')
+
+  const unlink = fs.promises.unlink
+
+  const spy = vi.spyOn(fs.promises, 'unlink').mockImplementation(async file => {
+    await unlink(file)
+
+    if (file === at('new.txt')) {
+      write('b.txt', 'mine\n')
+    }
+
+    if (file === at('a.txt')) {
+      write('a.txt', 'mine too\n')
+    }
+  })
+
+  assert.deepEqual(await undoAll(), { ok: false, refused: 'changed' })
+  spy.mockRestore()
+  assert.deepEqual(names.map(read), ['mine too\n', 'mine\n', 'before\n', 'before\n'])
+  assert.deepEqual(await rows(), ['M a.txt', 'M b.txt'])
+})
+
+test('two names of one new file are both undone', async () => {
+  write('a.txt')
+  await prepareUndo(folder)
+  write('new.txt')
+  fs.linkSync(at('new.txt'), at('other.txt'))
+  assert.deepEqual(await undoAll(), { ok: true })
   assert.deepEqual(await rows(), [])
 })
