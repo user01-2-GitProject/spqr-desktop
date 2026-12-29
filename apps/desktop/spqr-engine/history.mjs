@@ -50,12 +50,16 @@ const refuse = text => Object.assign(new Error(text), { plain: true })
 export function setHistoryHome(engineHome) {
   home = path.join(engineHome, 'history')
 
-  for (const name of fs.existsSync(home) ? fs.readdirSync(home) : []) {
-    const file = path.join(home, name)
-    const current = file.replace(/\.old$/, '')
+  try {
+    for (const name of fs.existsSync(home) ? fs.readdirSync(home) : []) {
+      const file = path.join(home, name)
+      const current = file.replace(/\.old$/, '')
 
-    if (current !== file && !fs.existsSync(current)) fs.renameSync(file, current)
-    else if (/\.(old|tmp-\w+)$/.test(name)) fs.rmSync(file, { recursive: true, force: true })
+      if (current !== file && !fs.existsSync(current)) fs.renameSync(file, current)
+      else if (/\.(old|tmp-\w+)$/.test(name)) fs.rmSync(file, { recursive: true, force: true })
+    }
+  } catch (error) {
+    console.error(`[spqr-engine] could not clean up the undo copies: ${error?.message || error}`)
   }
 }
 

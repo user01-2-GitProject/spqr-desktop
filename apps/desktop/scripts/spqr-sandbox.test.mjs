@@ -59,6 +59,7 @@ const SECRET_FILES = [
   '.config/spqr/claude-code.token',
   '.config/spqr/opencode.token',
   '.config/spqr/registry.toml',
+  '.spqr/engine/history/0123abcd/objects/ab/cdef',
   '.config/opencode/service.json',
   '.config/opencode/opencode.json',
   '.local/state/opencode/service.json',

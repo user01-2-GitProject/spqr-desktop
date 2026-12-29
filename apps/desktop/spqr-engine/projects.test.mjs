@@ -7,6 +7,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { WebSocket } from 'ws'
 
+import { prepareUndo, setHistoryHome } from './history.mjs'
 import { startSpqrEngine } from './server.mjs'
 
 function gitIn(dir, args) {
@@ -960,6 +961,36 @@ test('a stored project in a folder that is refused now stays listed, but is not 
     assert.equal(allowed.projects[0].unusable, null)
     assert.equal(allowed.active_id, 'p_old')
     assert.equal((await rpcCall(engine, 'session.create')).info.cwd, folder)
+  } finally {
+    await engine.close()
+  }
+})
+
+test("removing a project removes SPQR's private copy of its folder, and never the folder", async () => {
+  const home = tmpHome()
+  const [folder, chatFolder, gone] = ['spqr-mine-', 'spqr-chat-', 'spqr-gone-'].map(name =>
+    fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), name)))
+  )
+  const kept = async count => {
+    const names = () => fs.readdirSync(path.join(home, 'history')).length
+    for (let i = 0; i < 100 && names() !== count; i++) await new Promise(resolve => setTimeout(resolve, 20))
+    assert.equal(names(), count)
+  }
+  fs.writeFileSync(path.join(folder, 'mine.txt'), 'mine')
+  setHistoryHome(home)
+  for (const dir of [folder, chatFolder, gone]) await prepareUndo(dir)
+  await kept(3)
+
+  const project = { id: 'p_1', name: 'Mine', primary_path: folder, folders: [{ path: folder, is_primary: true }] }
+  fs.writeFileSync(path.join(home, 'projects.json'), JSON.stringify({ version: 1, active_id: 'p_1', projects: [project] }))
+  fs.writeFileSync(path.join(home, 'sessions.json'), JSON.stringify({ version: 1, sessions: [sessionRow(1, { cwd: chatFolder })] }))
+
+  const engine = await startSpqrEngine({ home, port: 0, logUnknown: false })
+  try {
+    await kept(2)
+    await rpcCall(engine, 'projects.delete', { id: 'p_1' })
+    await kept(1)
+    assert.equal(fs.readFileSync(path.join(folder, 'mine.txt'), 'utf8'), 'mine')
   } finally {
     await engine.close()
   }
