@@ -3,6 +3,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { applySpqrWording, rewriteCatalog, spqrWordingAnyLocale, spqrWordingEnglish } from './wording'
 
+const render = (text: ((name: string) => string) | string, name: string) =>
+  typeof text === 'function' ? text(name) : text
+
 describe('spqrWordingEnglish', () => {
   it('renames the app', () => {
     expect(spqrWordingEnglish('About Hermes Desktop')).toBe('About SPQR')
@@ -115,6 +118,7 @@ describe('the agent the chat hands work to', () => {
     expect(catalogs.en.composer.placeholderStarting).toBe('Starting SPQR...')
     expect(catalogs.en.composer.commandDescs['/version']).toBe('Show Hermes Agent version')
     expect(catalogs.en.assistant.catalogInstall.requiresHermes('>=1')).toBe('Hermes >=1')
+    expect(render(catalogs.en.assistant.thread.errorCodes.agent_refused.title, 'Hermes')).toBe('Hermes was not started')
 
     for (const { assistant, preview, prompts, sidebar, statusStack } of Object.values(catalogs)) {
       const texts = JSON.stringify([assistant, preview, prompts, sidebar, statusStack]).replace(/"\w+":/g, '')

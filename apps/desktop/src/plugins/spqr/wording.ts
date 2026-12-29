@@ -75,6 +75,8 @@ export function applySpqrWording(): void {
     if (isSpqrProduct()) {
       const { catalogInstall } = catalog.assistant
       const { requiresHermes } = catalogInstall
+      const { agent_refused: refusal } = catalog.assistant.thread.errorCodes
+      const { title: refusedTitle } = refusal
 
       for (const section of [
         catalog.assistant,
@@ -93,6 +95,7 @@ export function applySpqrWording(): void {
       }
 
       catalogInstall.requiresHermes = requiresHermes
+      refusal.title = refusedTitle
 
       if (locale === 'en') {
         catalog.sidebar.projects.deleteConfirm =
