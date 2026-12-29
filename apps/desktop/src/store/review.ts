@@ -467,6 +467,7 @@ export function revealReview(scopeCwd: null | string = null, scopeTarget = 'main
 export function showReview(scopeCwd: null | string = null, scopeTarget = 'main'): void {
   revealReview(scopeCwd, scopeTarget)
   revealTreePane(REVIEW_PANE_ID)
+  void refreshReview()
   // A window that was closed listens only after it is drawn.
   requestAnimationFrame(() => setTimeout(() => openSpqrWindow(REVIEW_PANE_ID)))
 }

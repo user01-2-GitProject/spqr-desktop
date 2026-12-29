@@ -396,8 +396,10 @@ describe('view state', () => {
     expect($reviewScopeTarget.get()).toBe('tile:project-b')
   })
 
-  it('showReview never closes the pane, and unfolds and raises its window each time', async () => {
-    stubReview()
+  it('showReview never closes the pane, and reads, unfolds and raises it each time', async () => {
+    const review = stubReview()
+
+    $currentCwd.set('/plain')
 
     const opened: string[] = []
     const onOpen = (event: Event) => opened.push((event as CustomEvent<string>).detail)
@@ -406,7 +408,9 @@ describe('view state', () => {
 
     try {
       showReview()
+      review.list.mockClear()
       showReview()
+      expect(review.list).toHaveBeenCalledTimes(1)
       expect($reviewOpen.get()).toBe(true)
       await vi.waitFor(() => expect(opened).toEqual(['review', 'review']))
     } finally {
