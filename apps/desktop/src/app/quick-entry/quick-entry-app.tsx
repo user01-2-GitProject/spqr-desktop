@@ -1,6 +1,7 @@
 import { useEffect, useReducer, useRef } from 'react'
 
 import { isSubmitEnter } from '@/lib/ime'
+import { agentName } from '@/lib/spqr-desktop'
 import {
   initialQuickComposerState,
   QUICK_TARGET_CURRENT,
@@ -83,7 +84,7 @@ export function QuickEntryApp() {
 
     const offLateResult = api?.onLateResult(payload => {
       dispatch({
-        message: payload?.result?.message ?? 'Hermes could not deliver the prompt.',
+        message: payload?.result?.message ?? `${agentName()} could not deliver the prompt.`,
         ok: payload?.result?.ok === true,
         type: 'late-result'
       })
@@ -162,7 +163,7 @@ export function QuickEntryApp() {
                 dispatch({ type: 'dismiss' })
               }
             }}
-            placeholder={state.connected ? 'Ask Hermes…' : 'Not connected — open Hermes to reconnect'}
+            placeholder={state.connected ? `Ask ${agentName()}…` : `Not connected — open ${agentName()} to reconnect`}
             ref={inputRef}
             spellCheck={false}
             style={{

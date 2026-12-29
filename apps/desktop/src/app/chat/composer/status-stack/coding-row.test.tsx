@@ -46,6 +46,20 @@ describe('CodingStatusRow', () => {
     expect(onOpen).toHaveBeenCalledTimes(2)
   })
 
+  it('offers no new worktree in SPQR, but still the switch to an existing branch', async () => {
+    const desktop = window.hermesDesktop
+    window.hermesDesktop = { ...desktop, deepLinkSchemes: ['spqr'] } as Window['hermesDesktop']
+
+    try {
+      render(<CodingStatusRow onBranchOff={vi.fn()} onOpen={vi.fn()} onSwitchBranch={vi.fn()} repoPath="/repo" />)
+      fireEvent.pointerDown(screen.getByRole('button', { name: 'New branch' }), { button: 0, pointerType: 'mouse' })
+
+      expect((await screen.findAllByRole('menuitem')).map(item => item.textContent)).toEqual(['Switch to main'])
+    } finally {
+      window.hermesDesktop = desktop
+    }
+  })
+
   it('copies the absolute cwd inline — checkmark feedback, no toast', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })

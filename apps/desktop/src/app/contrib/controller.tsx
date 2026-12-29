@@ -41,7 +41,6 @@ import { registry } from '@/contrib/registry'
 import { discoverRuntimePlugins } from '@/contrib/runtime-loader'
 import { LocalizedTabTitle, translateNow } from '@/i18n'
 import { NEW_SESSION_TITLE, sessionTitle as storedSessionTitle } from '@/lib/chat-runtime'
-import { ForumMenu } from '@/plugins/spqr/CommandPane'
 import {
   Download,
   FileText,
@@ -201,7 +200,7 @@ registry.registerMany([
     area: 'panes',
     // String fallback only (menus, drag ghosts); the tab itself renders
     // `tabTitle` below so the strip follows `display.language` once it loads.
-    title: SPQR_DESKTOP ? 'ROOMS' : translateNow('sidebar.sessions'),
+    title: SPQR_DESKTOP ? 'PROJECTS' : translateNow('sidebar.sessions'),
     // Collapsible: leaves the grid on narrow viewports (edge overlay instead).
     // dock: where a RE-ADOPTED pane lands (healed from a stale dismissal) —
     // its default-ish spot beside main, not a random same-placement stack.
@@ -213,13 +212,13 @@ registry.registerMany([
       // Standing chrome: no close gestures at all — the tab is shown/hidden
       // (zone menu Show/Hide rows + the auto-registered ⌘K toggle below).
       hideOnly: true,
-      tabTitle: () => SPQR_DESKTOP ? 'ROOMS' : <LocalizedTabTitle select={t => t.sidebar.sessions} />,
-      tabTitleText: () => SPQR_DESKTOP ? 'ROOMS' : translateNow('sidebar.sessions'),
+      tabTitle: () => SPQR_DESKTOP ? 'PROJECTS' : <LocalizedTabTitle select={t => t.sidebar.sessions} />,
+      tabTitleText: () => SPQR_DESKTOP ? 'PROJECTS' : translateNow('sidebar.sessions'),
       width: `${SIDEBAR_DEFAULT_WIDTH}px`,
       minWidth: `${SIDEBAR_DEFAULT_WIDTH}px`,
       maxWidth: `${SIDEBAR_MAX_WIDTH}px`
     },
-    render: () => SPQR_DESKTOP ? <ForumMenu /> : <WiredPane part="sidebar" />
+    render: () => <WiredPane part="sidebar" />
   },
   {
     id: 'workspace',
@@ -287,6 +286,7 @@ registry.registerMany([
       placement: 'right',
       collapsible: true,
       revealAliases: [REVIEW_PANE_ID],
+      ...(SPQR_DESKTOP ? { height: '560px', minHeight: '420px' } : {}),
       width: FILE_BROWSER_DEFAULT_WIDTH,
       minWidth: FILE_BROWSER_MIN_WIDTH,
       maxWidth: FILE_BROWSER_MAX_WIDTH,

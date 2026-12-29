@@ -31,6 +31,7 @@ import { ArchiveOff } from '@/lib/icons'
 import { isSubmitEnter } from '@/lib/ime'
 import { PROFILE_SWATCHES } from '@/lib/profile-color'
 import { exportSession } from '@/lib/session-export'
+import { isSpqrDesktop } from '@/lib/spqr-desktop'
 import { activeGateway } from '@/store/gateway'
 import { notify, notifyError } from '@/store/notifications'
 import {
@@ -54,13 +55,9 @@ import {
 } from '@/store/session'
 import { $sessionColorOverrides, setSessionColorOverride } from '@/store/session-color'
 import { ambientRequestFor } from '@/store/session-gone-latch'
-import {
-  $sessionStates,
-  $sessionTiles,
-  closeAllOpenSessionTiles,
-  requestForOwnedSession
-} from '@/store/session-states'
+import { $sessionStates, $sessionTiles, closeAllOpenSessionTiles, requestForOwnedSession } from '@/store/session-states'
 import { ackStoredSessionId } from '@/store/session-unread'
+import { $hermesFeatures } from '@/store/spqr-engine'
 import { canOpenSessionInTerminal, canOpenSessionWindow, openSessionInTerminal } from '@/store/windows'
 
 import type { SessionTitleResponse } from '../../types'
@@ -291,6 +288,7 @@ function useSessionActions({
   const tiles = useStore($sessionTiles)
   const selectedStoredSessionId = useStore($selectedStoredSessionId)
   const isRemote = useStore($connection)?.mode === 'remote'
+  const hermesFeatures = useStore($hermesFeatures)
   // The row's finished-unread dot is cleared by opening the session (main or
   // tile) — this menu item is the explicit escape hatch for the rest.
   const isUnread = useStore($unreadFinishedSessionIds).includes(sessionId)
@@ -304,7 +302,7 @@ function useSessionActions({
   // OPEN — where else this session can go. A tab surface IS a tab already,
   // so it only offers the window hop (and its own Close, below).
   const openItems: ActionItemSpec[] = [
-    ...(surface === 'row' && !alreadyTabbed
+    ...(surface === 'row' && !alreadyTabbed && !isSpqrDesktop()
       ? [
           spec({
             disabled: !sessionId,
@@ -336,7 +334,7 @@ function useSessionActions({
     // The user's OWN terminal, not the in-app pane: resumes the session in the
     // TUI. Hidden on a remote connection — the emulator we'd open runs on this
     // machine while the session (and its runtime) lives on the remote host.
-    ...(canOpenSessionInTerminal() && !isRemote
+    ...(canOpenSessionInTerminal() && !isRemote && hermesFeatures
       ? [
           spec({
             disabled: !sessionId,
@@ -392,30 +390,34 @@ function useSessionActions({
     // finished-unread dot (isUnread) and the backend watermark (unread).
     // "Mark as read" clears whichever is lit; "Mark as unread" arms the
     // persisted watermark so the dot survives restarts.
-    spec({
-      disabled: !sessionId || (!onToggleUnread && !isUnread),
-      // Closed envelope = unread, open envelope = read (codicon has mail and
-      // mail-read, but no mail-unread glyph — verified against the font css).
-      icon: unread || isUnread ? 'mail-read' : 'mail',
-      label: unread || isUnread ? r.markRead : r.markUnread,
-      onSelect: () => {
-        triggerHaptic('selection')
+    ...(hermesFeatures || isUnread
+      ? [
+          spec({
+            disabled: !sessionId || (!onToggleUnread && !isUnread),
+            // Closed envelope = unread, open envelope = read (codicon has mail and
+            // mail-read, but no mail-unread glyph — verified against the font css).
+            icon: unread || isUnread ? 'mail-read' : 'mail',
+            label: unread || isUnread ? r.markRead : r.markUnread,
+            onSelect: () => {
+              triggerHaptic('selection')
 
-        if (unread || isUnread) {
-          // Clear the transient family dot immediately (and ack the persisted
-          // watermark/marker so a list refresh doesn't repaint it)…
-          markSessionRead(sessionId)
-          ackStoredSessionId(sessionId)
+              if (unread || isUnread) {
+                // Clear the transient family dot immediately (and ack the persisted
+                // watermark/marker so a list refresh doesn't repaint it)…
+                markSessionRead(sessionId)
+                ackStoredSessionId(sessionId)
 
-          // …and retire the persisted watermark when the row carries one.
-          if (unread) {
-            onToggleUnread?.()
-          }
-        } else {
-          onToggleUnread?.()
-        }
-      }
-    })
+                // …and retire the persisted watermark when the row carries one.
+                if (unread) {
+                  onToggleUnread?.()
+                }
+              } else {
+                onToggleUnread?.()
+              }
+            }
+          })
+        ]
+      : [])
   ]
 
   // WORK — derive/extract from the session.
@@ -514,21 +516,25 @@ function useSessionActions({
 
   // DANGER — put it away / destroy it (delete stays last, destructive-red).
   const dangerItems: ActionItemSpec[] = [
-    spec({
-      disabled: !onArchive,
-      // Already archived (the Archived view): the same verb restores the row
-      // instead of re-archiving it (#98813). The wiring dispatches the shared
-      // onArchive callback to the restore path based on the row's state. No
-      // unarchive codicon exists, so the restore item carries the ArchiveOff
-      // glyph the Settings → Archived Chats restore button already uses.
-      icon: archived ? undefined : 'archive',
-      iconNode: archived ? <ArchiveOff className="size-3.5" /> : undefined,
-      label: archived ? r.unarchive : r.archive,
-      onSelect: () => {
-        triggerHaptic('selection')
-        onArchive?.()
-      }
-    }),
+    ...(hermesFeatures
+      ? [
+          spec({
+            disabled: !onArchive,
+            // Already archived (the Archived view): the same verb restores the row
+            // instead of re-archiving it (#98813). The wiring dispatches the shared
+            // onArchive callback to the restore path based on the row's state. No
+            // unarchive codicon exists, so the restore item carries the ArchiveOff
+            // glyph the Settings → Archived Chats restore button already uses.
+            icon: archived ? undefined : 'archive',
+            iconNode: archived ? <ArchiveOff className="size-3.5" /> : undefined,
+            label: archived ? r.unarchive : r.archive,
+            onSelect: () => {
+              triggerHaptic('selection')
+              onArchive?.()
+            }
+          })
+        ]
+      : []),
     {
       className: 'text-destructive focus:text-destructive',
       disabled: !onDelete,

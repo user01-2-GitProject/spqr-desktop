@@ -39,6 +39,10 @@ export interface SidebarProjectsTranslations {
   removeFromSidebar: string
   createdInPreviousContext: string
   hiddenFromSidebar: string
+  noProject: string
+  folderMissing: string
+  folderUnusable: string
+  openFolderHint: string
   undoHide: string
   createFailed: string
   staleBackend: string

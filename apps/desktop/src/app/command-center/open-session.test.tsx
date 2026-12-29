@@ -67,3 +67,27 @@ describe('Command Center session open carries the row', () => {
     expect(onOpenSession).toHaveBeenCalledWith(SESSION.id, SESSION)
   })
 })
+
+describe('Command Center System section', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it.each([
+    { scheme: 'hermes', offered: true },
+    { scheme: 'spqr', offered: false }
+  ])('offers Update Hermes in $scheme: $offered', async ({ scheme, offered }) => {
+    vi.stubGlobal('hermesDesktop', { deepLinkSchemes: [scheme] })
+    render(
+      <MemoryRouter>
+        <CommandCenterView
+          initialSection="system"
+          onClose={() => {}}
+          onDeleteSession={() => Promise.resolve()}
+          onOpenSession={() => {}}
+        />
+      </MemoryRouter>
+    )
+
+    await screen.findByRole('button', { name: 'Restart gateway' })
+    expect(screen.queryByRole('button', { name: 'Update Hermes' }) !== null).toBe(offered)
+  })
+})

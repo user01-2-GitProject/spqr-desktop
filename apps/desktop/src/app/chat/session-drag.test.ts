@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { group } from '@/components/pane-shell/tree/model'
 import { $layoutTree, closeTreePane } from '@/components/pane-shell/tree/store'
 import { requestFreshSession } from '@/store/profile'
-import { moveSessionToProject, projectIdForCwd } from '@/store/projects'
+import { $projectTree, moveSessionToProject, projectIdForCwd } from '@/store/projects'
 import { $selectedStoredSessionId, $sessions } from '@/store/session'
 import { $sessionTiles, nextSessionTileForWorkspace, openSessionTile } from '@/store/session-states'
 
@@ -33,7 +33,8 @@ vi.mock('@/components/pane-shell/tree/store', async importOriginal => ({
   closeTreePane: vi.fn()
 }))
 vi.mock('./composer/focus', () => ({ requestComposerInsertRefs: vi.fn() }))
-vi.mock('@/store/projects', () => ({
+vi.mock('@/store/projects', async () => ({
+  $projectTree: (await import('nanostores')).atom<unknown[]>([]),
   moveSessionToProject: vi.fn().mockResolvedValue(undefined),
   projectIdForCwd: vi.fn(() => null)
 }))
@@ -217,6 +218,18 @@ describe('session drop targeting onto a sidebar project row', () => {
     dragTo(document.getElementById('row')!, 100, 20)
 
     expect(moveSessionToProject).not.toHaveBeenCalled()
+  })
+
+  it('is not a target for a project whose folder can not be used', () => {
+    mountStackedTabs()
+    $layoutTree.set(group(['sessions'], { id: 'g1' }))
+    mountProjectRow('proj-a')
+    $projectTree.set([{ id: 'proj-a', unusable: 'missing' } as never])
+
+    dragTo(document.getElementById('row')!, 100, 20)
+
+    expect(moveSessionToProject).not.toHaveBeenCalled()
+    $projectTree.set([])
   })
 
   it('is not a target for the session’s own current project', () => {

@@ -4,6 +4,7 @@ import { TRANSLATIONS } from '@/i18n/catalog'
 import { en } from '@/i18n/en'
 
 import {
+  allKeybindActions,
   defaultBindings,
   KEYBIND_ACTIONS,
   KEYBIND_READONLY,
@@ -107,6 +108,21 @@ describe('KEYBIND_ACTIONS', () => {
       if (dictate !== voice) {
         expect(hint.includes(dictate), locale).toBe(false)
       }
+    }
+  })
+})
+
+describe('SPQR', () => {
+  it('has no shortcut for a new worktree or a new window', () => {
+    const desktop = window.hermesDesktop
+    const left = () => allKeybindActions().filter(({ id }) => ['session.newWindow', 'workspace.newWorktree'].includes(id))
+    expect(left()).toHaveLength(2)
+    window.hermesDesktop = { ...desktop, deepLinkSchemes: ['spqr'] } as Window['hermesDesktop']
+
+    try {
+      expect(left()).toEqual([])
+    } finally {
+      window.hermesDesktop = desktop
     }
   })
 })

@@ -200,3 +200,18 @@ test('an unrelated invalid_params keeps the generic toast', () => {
   )
   expect(lastMessage()).toBe('invalid_params')
 })
+
+test('names SPQR, not Hermes, when the connection is gone in SPQR, and still names the Hermes agent', () => {
+  const desktop = window.hermesDesktop
+  window.hermesDesktop = { ...desktop, deepLinkSchemes: ['spqr'] } as Window['hermesDesktop']
+
+  try {
+    notifyError(new Error('Hermes gateway is not connected'), 'Send failed')
+    expect($notifications.get()[0]?.message).toBe('SPQR gateway is not connected')
+    notifyError(new Error('Hermes could not answer'), 'Send failed')
+    expect($notifications.get()[0]?.message).toBe('Hermes could not answer')
+  } finally {
+    window.hermesDesktop = desktop
+    clearNotifications()
+  }
+})

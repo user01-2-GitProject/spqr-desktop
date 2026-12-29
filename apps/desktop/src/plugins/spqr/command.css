@@ -218,6 +218,11 @@ p.wordmark {
   --ui-terminal-surface-background: var(--ui-bg-chrome);
 }
 
+/* Row buttons that show on hover also show when the keyboard reaches them. */
+:root[data-hermes-theme='spqr'] [data-tour='sessions-sidebar'] button:focus-visible {
+  opacity: 1;
+}
+
 :root[data-hermes-theme='spqr'][data-hermes-mode='light'] {
   --spqr-veil: color-mix(in srgb, #fbf8f1 86%, transparent);
 

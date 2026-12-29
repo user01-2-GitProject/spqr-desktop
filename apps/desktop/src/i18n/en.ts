@@ -3680,6 +3680,8 @@ export const en: Translations = {
       revertAll: 'Revert all',
       revertConfirm: 'Discard changes to this file and restore it to the committed state? This cannot be undone.',
       revertAllConfirm: 'Discard every change and restore files to the committed state? This cannot be undone.',
+      revertDeletes: 'These new files will be deleted for good:',
+      revertKeeps: count => `New files not listed here, which will be kept: ${count}`,
       staged: 'Staged',
       noChanges: 'No changes',
       notRepo: 'Not a git repository',
@@ -4592,6 +4594,10 @@ export const en: Translations = {
         loop_error: {
           title: 'Hermes got stuck in a loop',
           body: 'The reply kept repeating the same steps, so Hermes stopped it. Retry, or start a new chat if it happens again.'
+        },
+        agent_failed: {
+          title: agent => `${agent} couldn't finish this reply`,
+          body: 'Retry, or pick another agent if it keeps happening.'
         },
         SESSION_OWNER_BUSY: {
           title: 'Hermes is busy in this chat',

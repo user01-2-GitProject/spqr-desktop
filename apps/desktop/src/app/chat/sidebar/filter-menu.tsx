@@ -68,6 +68,7 @@ import type { PullRequestBucket } from '@/store/pull-requests'
 import { $unreadFinishedSessionIds, markAllSessionsRead } from '@/store/session'
 import type { SessionStatusBucket } from '@/store/session-dot-state'
 import { $sessionsHaveCost } from '@/store/sidebar-archive'
+import { $hermesFeatures } from '@/store/spqr-engine'
 
 interface Option<T extends string = string> {
   /** A status dot's full className, from the row's own vocabulary. */
@@ -188,6 +189,7 @@ export function SidebarFilterMenu({ className }: { className?: string }) {
   // Simple mode owns the row readouts and the rail, and PRs are a coding
   // signal — those rows wait for Advanced rather than appearing pre-decided.
   const showsAdvancedChrome = useStore($showsAdvancedChrome)
+  const hermesFeatures = useStore($hermesFeatures)
 
   // Fold the level in view: project rows, or the date/status buckets. Project
   // rows default open, so "all collapsed" means every one of them has been
@@ -201,7 +203,7 @@ export function SidebarFilterMenu({ className }: { className?: string }) {
 
   const foldCollapsed = foldIds.length > 0 && foldIds.every(id => nodeOpen[id] === false)
 
-  const groupings = GROUPINGS.map(option =>
+  const groupings = GROUPINGS.filter(option => hermesFeatures || option.id !== 'profile').map(option =>
     option.id === 'profile' ? { ...option, label: t.sidebar.gatewayGroups.grouping } : option
   )
 
@@ -226,6 +228,10 @@ export function SidebarFilterMenu({ className }: { className?: string }) {
     // Preview is a card line; the one-line row has nowhere to put it.
     if (option.id === 'preview') {
       return cardRows
+    }
+
+    if (option.id === 'profile') {
+      return hermesFeatures
     }
 
     return option.id !== 'pr' || prAvailable
@@ -323,7 +329,7 @@ export function SidebarFilterMenu({ className }: { className?: string }) {
           {/* The colored strip at the sidebar foot. Off, the statusbar grows a
               profile dropdown beside the gateway switcher, so nobody loses the
               door — this is for people whose profiles are bots, not workspaces. */}
-          {showsAdvancedChrome && (
+          {showsAdvancedChrome && hermesFeatures && (
             <OptionCheckbox
               checked={profileRailVisible}
               onCheck={toggleProfileRailVisible}
@@ -369,31 +375,33 @@ export function SidebarFilterMenu({ className }: { className?: string }) {
             </DropdownMenuSub>
           )}
 
-          <DropdownMenuSub>
-            <DropdownMenuSubTrigger>{f.profile}</DropdownMenuSubTrigger>
-            <DropdownMenuSubContent className="max-h-80 overflow-y-auto">
-              {/* Scoped to one profile the rail is already the filter, so the
+          {hermesFeatures && (
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger>{f.profile}</DropdownMenuSubTrigger>
+              <DropdownMenuSubContent className="max-h-80 overflow-y-auto">
+                {/* Scoped to one profile the rail is already the filter, so the
                   per-profile boxes only appear where they can narrow something.
                   The actions below stand on their own. */}
-              {narrowsByProfile && (
-                <>
-                  {profileNames.map(name => (
-                    <OptionCheckbox
-                      checked={profileFilter.includes(name)}
-                      key={name}
-                      onCheck={() => toggleSidebarProfileFilter(name)}
-                      option={{ icon: 'account', id: name, label: name }}
-                    />
-                  ))}
-                  <DropdownMenuSeparator />
-                </>
-              )}
-              <DropdownMenuItem onSelect={requestProfileCreate}>{t.profiles.newProfile}</DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => void runImportProfileFlow()}>
-                {t.profiles.importProfile}
-              </DropdownMenuItem>
-            </DropdownMenuSubContent>
-          </DropdownMenuSub>
+                {narrowsByProfile && (
+                  <>
+                    {profileNames.map(name => (
+                      <OptionCheckbox
+                        checked={profileFilter.includes(name)}
+                        key={name}
+                        onCheck={() => toggleSidebarProfileFilter(name)}
+                        option={{ icon: 'account', id: name, label: name }}
+                      />
+                    ))}
+                    <DropdownMenuSeparator />
+                  </>
+                )}
+                <DropdownMenuItem onSelect={requestProfileCreate}>{t.profiles.newProfile}</DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => void runImportProfileFlow()}>
+                  {t.profiles.importProfile}
+                </DropdownMenuItem>
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+          )}
 
           {projects.length > 1 && (
             <DropdownMenuSub>
@@ -429,11 +437,13 @@ export function SidebarFilterMenu({ className }: { className?: string }) {
             />
           )}
 
-          <OptionCheckbox
-            checked={showArchived}
-            onCheck={() => setSidebarShowArchived(!showArchived)}
-            option={{ id: 'archived', label: f.archived }}
-          />
+          {hermesFeatures && (
+            <OptionCheckbox
+              checked={showArchived}
+              onCheck={() => setSidebarShowArchived(!showArchived)}
+              option={{ id: 'archived', label: f.archived }}
+            />
+          )}
 
           {/* One way back rather than two near-identical ones: this drops the
               grouping and sort too, which "clear filters" left behind. */}

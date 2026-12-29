@@ -70,6 +70,15 @@ describe('Forum item signal readings', () => {
     expect(readForumItemSignals({ status, jobs: [] }).signaculum?.title).toContain('started from SPQR Desktop')
   })
 
+  it('leaves jobs started outside SPQR Desktop out of the desktop counts and the write seal', () => {
+    const outside = { ...job('running'), task_id: 'outside', access: 'unknown', created_at: 0 }
+    const readings = readForumItemSignals({ status, jobs: [outside, job('running')], oldestRunning: { task_id: 'running', agent_id: 'a', state: 'running', terminal: false, started_at: 0, timeout_seconds: 100 } }, undefined, undefined, 10_000)
+
+    expect(readings.album?.state).toBe('one')
+    expect(readings.clepsydra?.state).toBe('full')
+    expect(readForumItemSignals({ status, jobs: [outside] }).clepsydra?.state).toBe('dry')
+  })
+
   it('shows dry when no task is running and unknown when running duration is missing', () => {
     expect(readForumItemSignals({ status, jobs: [job('queued')] }).clepsydra?.state).toBe('dry')
     expect(readForumItemSignals({ status, jobs: [job('running')] }).clepsydra?.state).toBe('unknown')

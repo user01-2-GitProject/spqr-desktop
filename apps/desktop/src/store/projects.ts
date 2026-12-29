@@ -17,6 +17,7 @@ import { desktopGit } from '@/lib/desktop-git'
 import { isMissingRestEndpoint, isMissingRpcMethod } from '@/lib/gateway-rpc'
 import { isUnderPath } from '@/lib/path-compare'
 import { stampRowsWithOwningConnection } from '@/lib/session-owner-stamp'
+import { isSpqrDesktop } from '@/lib/spqr-desktop'
 import { revealFile } from '@/store/file-actions'
 import {
   $gateway,
@@ -37,6 +38,7 @@ import {
 } from '@/store/profile'
 import { $projectScope, ALL_PROJECTS } from '@/store/project-scope'
 import {
+  $connection,
   $currentCwd,
   $selectedStoredSessionId,
   $sessions,
@@ -118,11 +120,12 @@ export function enterProject(id: string): void {
 }
 
 // A project's working root: its primary folder, else the first repo that has
-// one. Empty for the path-less Home bucket. (The sidebar's `projectTreeCwd` is
+// one. Empty for the path-less Home bucket, and in SPQR for a project whose
+// folders can't be used. (The sidebar's `projectTreeCwd` is
 // the same rule over the same tree — this is the store-side copy so the store
 // doesn't reach into the sidebar's React module.)
 export const projectRootCwd = (project: SidebarProjectTree | undefined): string =>
-  (project?.path || project?.repos.find(repo => repo.path)?.path || '').trim()
+  project?.unusable ? '' : (project?.path || project?.repos.find(repo => repo.path)?.path || '').trim()
 
 // ⌘K "go to project": flip the sidebar into grouped mode and enter the project
 // — a pure scope switch, same as clicking the overview row (never spends main).
@@ -178,7 +181,16 @@ export function resolveNewSessionCwd(): string {
     }
   }
 
-  return workspaceCwdForNewSession()
+  return workspaceCwdForNewSession() || rememberedProjectCwd()
+}
+
+// SPQR's engine runs a chat without a folder in the active project, so say so up front.
+function rememberedProjectCwd(): string {
+  if (!$connection.get()?.localFiles) {
+    return ''
+  }
+
+  return $projects.get().find(project => project.id === $activeProjectId.get())?.primary_path ?? ''
 }
 
 // Entering a project moves the live workspace only when main holds a fresh
@@ -871,7 +883,7 @@ function syncReposScanning(): void {
 $gateway.subscribe(syncReposScanning)
 
 export async function scanAndRecordRepos(force = false): Promise<void> {
-  if (isDesktopFsRemoteMode()) {
+  if (isDesktopFsRemoteMode() || $connection.get()?.localFiles) {
     // On a remote backend the desktop can't crawl the host filesystem.
     // Ask the host to scan its own discovery roots (`projects.discover_repos`
     // with `scan: true` — added in #81723) so repos with zero Hermes
@@ -1676,26 +1688,52 @@ export async function addProjectFolders(id: string, paths: string[]): Promise<vo
   }
 }
 
+// The project that has exactly this folder. SPQR's engine compares real paths, so a
+// link or a closing slash finds it too; a Hermes gateway leaves out `folder`.
+async function projectWithFolder(path: string): Promise<{ folder: string; id: string } | null> {
+  const answer = await activeProjectsContext(writableProjectProfile())
+    .then(context =>
+      gatewayRequestOn<{ folder?: null | string; project: null | { id: string } }>(
+        context.gateway,
+        'projects.for_cwd',
+        projectParams({ cwd: path }, context.profile)
+      )
+    )
+    .catch(() => null)
+
+  if (answer?.folder !== undefined) {
+    return answer.folder && answer.project ? { folder: answer.folder, id: answer.project.id } : null
+  }
+
+  const node = $projectTree.get().find(tree => [tree, ...tree.repos].some(entry => entry.path === path))
+
+  return node ? { folder: path, id: node.id } : null
+}
+
 // ⌘O / palette "Open folder…": open a folder AS a project, upserting. A folder
 // already covered by a project (explicit or auto) just enters it; anything else
 // becomes a new project named after the folder. Either way the sidebar scopes
 // to the project and a fresh session draft lands anchored at the folder — the
 // one-keystroke version of new project → enter → new session. Like goToProject,
 // this is an open-from-nowhere: an occupied main gets a stacked tab, not stolen.
-export async function openFolderAsProject(dir?: string): Promise<void> {
-  const target = (dir ?? (await pickProjectFolder()) ?? '').trim()
+// Resolves to whether a folder was opened. SPQR opens exactly the picked folder,
+// also inside another project, and starts no chat in a folder its engine refuses.
+export async function openFolderAsProject(dir?: string): Promise<boolean> {
+  let target = (dir ?? (await pickProjectFolder()) ?? '').trim()
 
   if (!target) {
-    return
+    return false
   }
 
   // Refresh first so the membership check runs against live truth — a repo
   // cloned since the last scan should enter its auto project, not double-create.
   await refreshProjectTree()
 
-  const existing = projectIdForCwd(target)
+  const spqrProject = isSpqrDesktop() ? await projectWithFolder(target) : null
+  const existing = isSpqrDesktop() ? spqrProject?.id : projectIdForCwd(target)
 
   if (existing) {
+    target = spqrProject?.folder ?? target
     setSidebarAgentsGrouped(true)
     enterProject(existing)
   } else {
@@ -1710,13 +1748,23 @@ export async function openFolderAsProject(dir?: string): Promise<void> {
 
       if (created) {
         enterProject(created.id)
+
+        if (isSpqrDesktop()) {
+          target = created.primary_path ?? target
+        }
       }
     } catch (err) {
       // Stale backend (no projects.* RPC) or a failed write: still open the
       // folder as a plain workspace session below — the project row can wait.
       notify({ kind: 'warning', message: err instanceof Error ? err.message : String(err) })
+
+      if (isSpqrDesktop()) {
+        return false
+      }
     }
   }
 
   requestStartWorkSession(target, undefined, { openTab: true })
+
+  return true
 }

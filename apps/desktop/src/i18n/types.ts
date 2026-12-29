@@ -3149,6 +3149,8 @@ catalog: CatalogTranslations
       revertAll: string
       revertConfirm: string
       revertAllConfirm: string
+      revertDeletes: string
+      revertKeeps: (count: number) => string
       staged: string
       noChanges: string
       notRepo: string

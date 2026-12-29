@@ -5,6 +5,7 @@ export const $spqrFloatingWindowIds = atom<ReadonlySet<string>>(new Set())
 
 export const SPQR_STABLE_WINDOW_IDS = [
   'sessions',
+  'spqr:rooms',
   'workspace',
   'files',
   'spqr:command',

@@ -30,8 +30,9 @@ import { cn } from '@/lib/utils'
 import { modeLayout } from '@/store/interface-mode'
 
 import { hiddenPaneProps, PaneLifecycleContext, PaneVisibleContext } from '../../pane-visibility'
-import { $hiddenTreePanes, closeTreePane, setSpqrWindowHidden, setTreePaneHidden } from '../store'
 import { $spqrFloatingVisible, $spqrFloatingWindowIds, SPQR_OVERLAY_WINDOW_IDS, SPQR_STABLE_WINDOW_IDS } from '../spqr-floating-state'
+import { $hiddenTreePanes, closeTreePane, setSpqrWindowHidden, setTreePaneHidden } from '../store'
+
 import {
   anchoredRect,
   clampFloatingRect,
@@ -42,7 +43,6 @@ import {
   type FloatingRect,
   type FloatingViewport,
   moveFloatingRect,
-  reflowRect,
   type ResizeEdge,
   resizeFloatingRect
 } from './floating-rect'
@@ -61,7 +61,7 @@ interface StoredRect extends Partial<FloatingRect> {
 }
 
 interface FloatingState {
-  version: 3
+  version: 4
   rects: Record<string, StoredRect>
 }
 
@@ -69,6 +69,10 @@ interface FloatingState {
  *  `spqr:chats` is the OLD stacked column, which would land exactly on top of
  *  the new Feynman window; both are re-tiled once, together. */
 const SPLIT_WINDOWS: readonly string[] = ['spqr:chats', 'spqr:feynman']
+
+/** The left windows v4 re-tiled when the projects sidebar joined them: a v3 rect
+ *  for `sessions` is the old Rooms window, which left no place for its new one. */
+const LEFT_WINDOWS: readonly string[] = ['sessions', 'spqr:command']
 
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
 
@@ -178,27 +182,27 @@ const floatingCodec: Codec<FloatingState> = {
     // stacking rank and collapse state survive) and everything else keeps the
     // exact place the user left it. Bounded on the version, so a later drag is
     // never mistaken for legacy state.
-    if (!(finite(described.version) && described.version >= 3)) {
-      for (const id of SPLIT_WINDOWS) {
-        const rect = rects[id]
+    const version = finite(described.version) ? described.version : 0
 
-        if (rect) {
-          delete rect.x
-          delete rect.y
-          delete rect.width
-          delete rect.height
-        }
+    for (const id of [...(version < 3 ? SPLIT_WINDOWS : []), ...(version < 4 ? LEFT_WINDOWS : [])]) {
+      const rect = rects[id]
+
+      if (rect) {
+        delete rect.x
+        delete rect.y
+        delete rect.width
+        delete rect.height
       }
     }
 
-    return { version: 3, rects: normalizeRanks(rects) }
+    return { version: 4, rects: normalizeRanks(rects) }
   },
   encode: value => JSON.stringify(value)
 }
 
 const $floatingState = modeLayout.atom<FloatingState>(
   LAYOUT_KEYS.floating,
-  () => ({ version: 3, rects: {} }),
+  () => ({ version: 4, rects: {} }),
   floatingCodec,
   true
 )
@@ -294,7 +298,7 @@ function FloatingPane({ pane, rect, otherRects, spqr, viewport, windowIds, overl
   const update = useCallback((next: FloatingRect, extra?: StoredRect) => {
     const current = $floatingState.get()
     $floatingState.set({
-      version: 3,
+      version: 4,
       rects: {
         ...current.rects,
         [pane.id]: { ...current.rects[pane.id], ...next, ...extra }
@@ -310,7 +314,7 @@ function FloatingPane({ pane, rect, otherRects, spqr, viewport, windowIds, overl
       return
     }
 
-    const next = { version: 3 as const, rects }
+    const next = { version: 4 as const, rects }
     $floatingState.set(next)
     persistFloatingState(next)
   }, [overlays, pane.id, windowIds])
@@ -550,7 +554,8 @@ export function FloatingPanes({ treePaneIds }: { treePaneIds?: readonly string[]
           id,
           hasStoredGeometry(rect) ? { ...rect, ...clampWindowRect(rect, nextViewport) } : rect
         ]))
-        const next = { version: 3 as const, rects: nextRects }
+
+        const next = { version: 4 as const, rects: nextRects }
 
         $floatingState.set(next)
         persistFloatingState(next)
@@ -608,7 +613,7 @@ export function FloatingPanes({ treePaneIds }: { treePaneIds?: readonly string[]
     }
 
     const reset = () => {
-      const next = { version: 3 as const, rects: {} }
+      const next = { version: 4 as const, rects: {} }
       $floatingState.set(next)
       persistFloatingState(next)
     }
@@ -634,11 +639,11 @@ export function FloatingPanes({ treePaneIds }: { treePaneIds?: readonly string[]
         <FloatingPane
           key={pane.id}
           otherRects={windowIds.filter(id => id !== pane.id).map(id => rects[id]!)}
+          overlays={overlays}
           pane={pane}
           rect={rects[pane.id]!}
           spqr={spqr}
           viewport={viewport}
-          overlays={overlays}
           windowIds={windowIds}
           z={ranks[pane.id] ?? 0}
         />

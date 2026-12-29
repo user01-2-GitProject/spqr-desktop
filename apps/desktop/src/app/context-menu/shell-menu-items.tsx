@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router'
 import { toggleTargetZoneTabStrip } from '@/components/pane-shell/tree/store'
 import { type MenuKit, renderActionItem } from '@/components/ui/actions-menu'
 import { type Translations, useI18n } from '@/i18n'
+import { isSpqrDesktop } from '@/lib/spqr-desktop'
 import { openCommandPalette } from '@/store/command-palette'
 import { toggleProfileRailVisible } from '@/store/profile-rail-prefs'
 import { toggleStatusbarVisible } from '@/store/statusbar-prefs'
@@ -33,15 +34,19 @@ function shellSections(
     onSelect: () => navigateToWorkspacePage(navigate, SETTINGS_ROUTE)
   })
 
-  const update = renderActionItem(kit, {
-    icon: 'cloud-download',
-    key: 'shell-update',
-    label: t.commandCenter.updateHermes,
-    onSelect: requestActiveUpdate
-  })
+  const update = isSpqrDesktop()
+    ? []
+    : [
+        renderActionItem(kit, {
+          icon: 'cloud-download',
+          key: 'shell-update',
+          label: t.commandCenter.updateHermes,
+          onSelect: requestActiveUpdate
+        })
+      ]
 
   if (primaryOnly) {
-    return [[newChat, settings, update]]
+    return [[newChat, settings, ...update]]
   }
 
   return [
@@ -86,8 +91,8 @@ function shellSections(
       }),
       settings
     ],
-    [update]
-  ]
+    update
+  ].filter(section => section.length > 0)
 }
 
 /** Shared by bare app chrome and the pane body's fallback section. */

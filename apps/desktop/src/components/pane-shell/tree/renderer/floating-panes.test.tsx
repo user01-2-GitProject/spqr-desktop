@@ -446,12 +446,35 @@ describe('SPQR raise ordering', () => {
       const { registry: freshRegistry } = await import('@/contrib/registry')
       const { FloatingPanes: Fresh } = await import('./floating-panes')
 
-      for (const id of ['files', 'spqr:chats', 'spqr:feynman']) {
+      const ids = ['sessions', 'spqr:rooms', 'spqr:command', 'files', 'spqr:chats', 'spqr:feynman']
+
+      for (const id of ids) {
         disposers.push(freshRegistry.register({ area: 'panes', data: { placement: 'main' }, id, render: () => null, title: id }))
       }
 
-      mount.render(<Fresh treePaneIds={['files', 'spqr:chats', 'spqr:feynman']} />)
+      mount.render(<Fresh treePaneIds={ids} />)
     }
+
+    it('re-tiles the left column once, so the new Rooms window does not lie over a saved one', async () => {
+      const saved = {
+        files: { x: 1100, y: 34, width: 300, height: 400 },
+        sessions: { x: 0, y: 34, width: 240, height: 504 },
+        'spqr:command': { x: 0, y: 538, width: 240, height: 414 }
+      }
+
+      await mountSaved(saved, 3)
+
+      const [projects, rooms, party] = ['sessions', 'spqr:rooms', 'spqr:command'].map(rect)
+      expect(rooms!.top).toBe(projects!.top + projects!.height)
+      expect(party!.top).toBe(rooms!.top + rooms!.height)
+      expect(rect('files')).toEqual({ left: 1100, top: 34, width: 300, height: 400 })
+    })
+
+    it('honors a saved place in the left column once the state is v4', async () => {
+      await mountSaved({ sessions: { x: 400, y: 200, width: 280, height: 260 } }, 4)
+
+      expect(rect('sessions')).toEqual({ left: 400, top: 200, width: 280, height: 260 })
+    })
 
     it('re-tiles the two split windows instead of drawing the old stacked column over them', async () => {
       // A pre-split arrangement: `spqr:chats` was ONE tall window filling the

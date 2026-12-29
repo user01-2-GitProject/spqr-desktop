@@ -3,14 +3,18 @@
 
 import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 
-import { makeBrain, SPECS } from './brains/cli.mjs'
-import * as opencode from './brains/opencode.mjs'
+import { storeBase64, storeCopy } from './attachments.mjs'
+import { accessRefusal, makeBrain, SPECS } from './brains/cli.mjs'
+import { clearPlaceholders, isWithin, projectRefusal } from './brains/process.mjs'
 import { loadSessions, saveSessions } from './store.mjs'
 
 // Every agent that can be the Brain. The chat's model picker lists them; picking one
 // switches who answers that chat, and new chats start with the last one picked.
-const BRAINS = { opencode, ...Object.fromEntries(Object.keys(SPECS).map(id => [id, makeBrain(id)])) }
+const BRAINS = Object.fromEntries(Object.keys(SPECS).map(id => [id, makeBrain(id)]))
 
 let currentBrain = BRAINS[process.env.SPQR_BRAIN] ? process.env.SPQR_BRAIN : 'opencode'
 const brainOf = s => BRAINS[s?.brain] || BRAINS[currentBrain]
@@ -19,11 +23,24 @@ const sessions = new Map()
 let rowCounter = 0
 let storeFile = null
 
+const STOPPED = new Error('Stopped')
+
+// Saved in `resume` when the agent's own memory no longer matches the chat (after a rewind, a
+// branch or a stop). The next turn starts a new agent conversation and hands it the transcript.
+const REPLAY = 'spqr:replay'
+const REPLAY_BYTES = 60_000
+
+const engineHome = () => (storeFile ? path.dirname(storeFile) : path.join(os.tmpdir(), 'spqr-engine'))
+const accessOf = value => (value === 'can_edit' ? 'can_edit' : 'read_only')
+
 // Load saved chats from `file` and keep saving there. Without a call, chats live in memory only.
 export function initSessions(file) {
   storeFile = file
+  clearPlaceholders(engineHome())
 
-  for (const saved of loadSessions(file)) {
+  const loaded = loadSessions(file)
+
+  for (const saved of loaded) {
     const id = randomBytes(4).toString('hex')
 
     sessions.set(id, { ...saved, id, running: false, title: saved.title || '' })
@@ -31,6 +48,18 @@ export function initSessions(file) {
     for (const m of saved.messages) {
       rowCounter = Math.max(rowCounter, m.row)
     }
+  }
+
+  if (loaded.length) removeOrphans(new Set(loaded.map(s => s.stored)))
+}
+
+// Only the newest chats are saved, so the folders of chats that fell off the list go too.
+function removeOrphans(kept) {
+  for (const kind of ['attachments', 'agents']) {
+    const dir = path.join(engineHome(), kind)
+    const names = fs.existsSync(dir) ? fs.readdirSync(dir) : []
+
+    for (const name of names.filter(n => !kept.has(n))) fs.rmSync(path.join(dir, name), { recursive: true, force: true })
   }
 }
 
@@ -48,11 +77,59 @@ function persist() {
 
 const findSession = id => sessions.get(id) || [...sessions.values()].find(s => s.stored === id)
 
+function getSession(id) {
+  const s = findSession(id)
+
+  if (!s) throw new Error('unknown session: session not found')
+
+  return s
+}
+
+// Why an agent may not edit in this chat, or null when it may.
+const editRefusal = (brain, cwd) =>
+  brain.access.includes('can_edit') ? projectRefusal(cwd, engineHome()) : accessRefusal(brain, 'can_edit')
+
+function replayText(messages, text) {
+  const lines = []
+  let bytes = 0
+
+  for (const m of messages.toReversed()) {
+    const files = (m.files || []).filter(file => fs.existsSync(file))
+    const attached = files.length ? `\n\nFiles attached to this message:\n${files.join('\n')}` : ''
+    const line = `${m.role === 'user' ? 'User' : 'Assistant'}: ${m.content}${attached}`
+
+    bytes += Buffer.byteLength(line)
+    if (bytes > REPLAY_BYTES) break
+    lines.unshift(line)
+  }
+
+  return lines.length
+    ? `This is the conversation so far, for context only:\n\n${lines.join('\n\n')}\n\nThe user's new message:\n\n${text}`
+    : text
+}
+
+const quoteRef = file => (/^[\w./-]+$/.test(file) ? file : `\`${file}\``)
+
+const COMMANDS = [
+  ['/new', 'Start a new chat'],
+  ['/resume', 'Open a saved chat'],
+  ['/branch', 'Continue from here in a new chat'],
+  ['/title', 'Rename this chat'],
+  ['/stop', 'Stop the answer in progress'],
+  ['/queue', 'Send a message when the current answer is done'],
+  ['/status', 'Show the agent, folder and access of this chat'],
+  ['/skin', 'Switch the theme'],
+  ['/help', 'List these commands']
+]
+
 function gitBranch(dir) {
   try {
-    return execFileSync('git', ['-C', dir, 'rev-parse', '--abbrev-ref', 'HEAD'], {
+    const guard = ['--no-optional-locks', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null']
+
+    return execFileSync('git', [...guard, '-C', dir, 'rev-parse', '--abbrev-ref', 'HEAD'], {
       encoding: 'utf8',
       timeout: 2000,
+      env: { ...process.env, GIT_NO_LAZY_FETCH: '1', GIT_TERMINAL_PROMPT: '0' },
       stdio: ['ignore', 'pipe', 'ignore']
     }).trim()
   } catch {
@@ -79,10 +156,12 @@ function sessionInfo(s) {
     approval_mode: 'off',
     tools: {},
     skills: {},
+    access: accessOf(s.access),
     cwd: s.cwd,
     branch: gitBranch(s.cwd),
     project: null,
-    profile_name: 'default'
+    profile_name: 'default',
+    desktop_contract: 8
   }
 }
 
@@ -98,7 +177,7 @@ function summary(s) {
     preview: last ? last.content.slice(0, 120) : '',
     session_key: s.stored,
     started_at: s.started,
-    status: s.running ? 'running' : 'idle',
+    status: s.running ? 'working' : 'idle',
     title: s.title
   }
 }
@@ -107,7 +186,9 @@ export function modelOptions(session) {
   const active = brainOf(session)
 
   return {
-    providers: Object.values(BRAINS).map(b => ({
+    providers: Object.values(BRAINS)
+      .filter(b => b.access.length || b.id === active.id)
+      .map(b => ({
       slug: b.id,
       name: b.label,
       is_current: b.id === active.id,
@@ -137,19 +218,184 @@ export function modelInfo() {
   }
 }
 
-export function chatRpc({ broadcast, defaultCwd, childEnv = process.env, brains = BRAINS }) {
+export function chatRpc({ broadcast, defaultCwd, getDefaultCwd, childEnv = process.env, brains = BRAINS }) {
   let seq = 0
   const activeTurns = new Map()
   const activePromises = new Set()
   const scheduledTurns = new Map()
+  const newChatCwd = cwd => cwd || getDefaultCwd?.() || defaultCwd
+  const branches = new Map()
+  let nextAccess = 'read_only'
   let closing = false
   const brainFor = s => brains[s?.brain] || brains[currentBrain]
   const event = (type, sessionId, payload = {}) =>
     broadcast({ jsonrpc: '2.0', method: 'event', params: { type, session_id: sessionId, payload, seq: ++seq } })
 
-  async function runTurn(s, text, userRow) {
-    const controller = new AbortController()
-    activeTurns.set(s.id, controller)
+  const requireIdle = s => {
+    if (s.running) throw new Error(`session busy: ${brainFor(s).label} is still answering`)
+  }
+
+  const changed = s => {
+    persist()
+    event('session.info', s.id, sessionInfo(s))
+    event('sessions.changed', '')
+  }
+
+  function addSession(fields) {
+    const now = Date.now() / 1000
+    const s = {
+      id: randomBytes(4).toString('hex'),
+      stored: storedId(),
+      brain: currentBrain,
+      model: brains[currentBrain].models()[0],
+      access: 'read_only',
+      title: '',
+      messages: [],
+      resume: null,
+      running: false,
+      started: now,
+      lastActive: now,
+      ...fields
+    }
+
+    sessions.set(s.id, s)
+
+    return s
+  }
+
+  const opened = s => ({
+    session_id: s.id,
+    stored_session_id: s.stored,
+    session_key: s.stored,
+    message_count: s.messages.length,
+    messages: s.messages.map(x => restMessage(s, x)),
+    running: s.running,
+    info: sessionInfo(s)
+  })
+
+  function moveSession(s, folder) {
+    requireIdle(s)
+
+    const cwd = path.resolve(String(folder || ''))
+
+    if (!folder || !fs.statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) {
+      throw new Error(`${folder || 'That'} is not a folder`)
+    }
+
+    if (cwd !== s.cwd) {
+      s.cwd = cwd
+      s.access = 'read_only'
+      if (s.resume) s.resume = REPLAY
+      changed(s)
+    }
+
+    return sessionInfo(s)
+  }
+
+  const withoutRefs = text => text.replace(/^@(file|folder|image|url):.*$/gm, '').trim()
+
+  function rewindTo(s, index) {
+    s.messages.splice(index)
+    s.resume = REPLAY
+    s.attachments = []
+  }
+
+  // The row a truncating submit or a rewind names, as an index into the chat, or -1.
+  function userTurnIndex(s, { row, ordinal }) {
+    if (row !== undefined) return s.messages.findIndex(m => m.role === 'user' && m.row === row)
+
+    return s.messages.indexOf(s.messages.filter(m => m.role === 'user')[ordinal])
+  }
+
+  function branch(parent, { idempotency_key: key, count, through_message_id: through, title }) {
+    const existing = key && sessions.get(branches.get(key))
+
+    if (existing) return opened(existing)
+
+    const at = parent.messages.findIndex(m => m.row === through)
+    const end = at >= 0 ? at + 1 : (count ?? parent.messages.length)
+    const messages = parent.messages.slice(0, end)
+
+    if (!messages.length) throw new Error('nothing to branch: send a message first')
+
+    const s = addSession({
+      cwd: parent.cwd,
+      brain: parent.brain,
+      model: parent.model,
+      access: accessOf(parent.access),
+      title: title || (parent.title ? `${parent.title} (branch)` : ''),
+      messages: [],
+      resume: REPLAY
+    })
+    const [from, to] = [attachmentsDir(parent), attachmentsDir(s)]
+    const moved = text => text.replaceAll(`${from}${path.sep}`, `${to}${path.sep}`)
+
+    if (fs.existsSync(from)) {
+      fs.mkdirSync(to, { recursive: true, mode: 0o700 })
+      fs.cpSync(from, to, { recursive: true })
+    }
+
+    s.messages = messages.map(m => ({
+      ...m,
+      content: moved(m.content),
+      row: ++rowCounter,
+      ...(m.files && { files: m.files.map(moved) })
+    }))
+
+    if (key) branches.set(key, s.id)
+    changed(s)
+
+    return opened(s)
+  }
+
+  const attach = (s, file) => {
+    s.attachments = [...(s.attachments || []), file]
+
+    return file
+  }
+
+  const attachmentsDir = s => path.join(engineHome(), 'attachments', s.stored)
+  const agentsDir = s => path.join(engineHome(), 'agents', s.stored)
+
+  // The real path of a file the user picked. A link inside the project that leads out of it is
+  // refused: an agent could have put it there under a harmless name.
+  function pickedFile(s, picked) {
+    const project = fs.realpathSync(s.cwd)
+    const named = path.resolve(s.cwd, String(picked))
+
+    if (!fs.existsSync(named)) throw new Error(`${path.basename(named)} is not a file SPQR can read`)
+
+    const real = fs.realpathSync(named)
+    const inProject = isWithin(real, project)
+
+    if (!inProject && [project, path.resolve(s.cwd)].some(dir => isWithin(named, dir))) {
+      throw new Error(`${path.basename(named)} is a link to a file outside the project. Attach that file itself instead`)
+    }
+
+    return { real, inProject }
+  }
+
+  // Ends the turn that is running or about to start, and resolves once its processes are gone.
+  async function interrupt(s) {
+    for (const [timer, pending] of scheduledTurns) {
+      if (pending.s === s) {
+        clearTimeout(timer)
+        scheduledTurns.delete(timer)
+        s.running = false
+        s.resume = REPLAY
+        event('message.complete', s.id, { text: '', status: 'interrupted' })
+        changed(s)
+      }
+    }
+
+    const active = activeTurns.get(s.id)
+
+    active?.controller.abort(STOPPED)
+    await active?.done
+  }
+
+  async function runTurn(s, text, userRow, controller) {
+    let partial = ''
     s.running = true
     s.lastActive = Date.now() / 1000
     event('message.start', s.id)
@@ -157,14 +403,25 @@ export function chatRpc({ broadcast, defaultCwd, childEnv = process.env, brains 
     const brain = brainFor(s)
 
     try {
+      const forgotten = s.resume && brain.remembers?.(agentsDir(s)) === false
+      const replay = s.resume === REPLAY || forgotten
+      const earlier = s.messages.filter(m => m.row < userRow)
       const result = await brain.run({
-        text,
+        text: replay ? replayText(earlier, text) : text,
         cwd: s.cwd,
+        access: accessOf(s.access),
         model: s.model,
-        resume: s.resume,
+        resume: replay ? null : s.resume,
         signal: controller.signal,
         env: childEnv,
-        onText: piece => event('message.delta', s.id, { text: piece })
+        home: engineHome(),
+        attachments: attachmentsDir(s),
+        state: agentsDir(s),
+        onText: piece => {
+          if (controller.signal.aborted) return
+          partial += piece
+          event('message.delta', s.id, { text: piece })
+        }
       })
 
       s.resume = result.resume
@@ -195,18 +452,26 @@ export function chatRpc({ broadcast, defaultCwd, childEnv = process.env, brains 
         }
       })
     } catch (error) {
+      if (controller.signal.reason === STOPPED) {
+        if (partial) s.messages.push({ role: 'assistant', content: partial, row: ++rowCounter, at: Date.now() / 1000 })
+        s.resume = REPLAY
+        event('message.complete', s.id, { text: partial, status: 'interrupted' })
+
+        return
+      }
+
       const message = `${brainFor(s).label} could not answer: ${error?.message || error}`
 
       s.messages.push({ role: 'assistant', content: message, row: ++rowCounter, at: Date.now() / 1000 })
-      event('error', s.id, { message })
-      event('message.complete', s.id, { text: message, status: 'error' })
+      const error_surface = { layer: 'runtime', code: 'agent_failed', provider_label: brainFor(s).label }
+
+      event('error', s.id, { message, error_surface })
+      event('message.complete', s.id, { text: message, status: 'error', error_surface })
     } finally {
       activeTurns.delete(s.id)
       s.running = false
       s.lastActive = Date.now() / 1000
-      persist()
-      event('session.info', s.id, sessionInfo(s))
-      event('sessions.changed', '')
+      changed(s)
     }
   }
 
@@ -230,34 +495,174 @@ export function chatRpc({ broadcast, defaultCwd, childEnv = process.env, brains 
       }
       scheduledTurns.clear()
       persist()
-      for (const controller of activeTurns.values()) controller.abort(new Error('SPQR engine is shutting down'))
+      for (const { controller } of activeTurns.values()) controller.abort(new Error('SPQR engine is shutting down'))
       await Promise.allSettled([...activePromises])
     },
     'session.create': params => {
-      const id = randomBytes(4).toString('hex')
-      const s = {
-        id,
-        stored: storedId(),
-        cwd: params.cwd || defaultCwd,
-        brain: currentBrain,
-        model: brains[currentBrain].models()[0],
-        title: '',
-        messages: [],
-        resume: null,
-        running: false,
-        started: Date.now() / 1000,
-        lastActive: Date.now() / 1000
+      const cwd = newChatCwd(params.cwd)
+      const seeded = Array.isArray(params.messages) ? params.messages : []
+      const brain = Object.hasOwn(brains, params.provider ?? '') ? params.provider : currentBrain
+      const models = brains[brain].models()
+      const s = addSession({
+        cwd,
+        brain,
+        model: models.includes(params.model) ? params.model : models[0],
+        access: nextAccess === 'can_edit' && !editRefusal(brains[brain], cwd) ? 'can_edit' : 'read_only',
+        messages: seeded
+          .filter(m => (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
+          .map(m => ({ role: m.role, content: m.content, row: ++rowCounter, at: Date.now() / 1000 })),
+        resume: seeded.length ? REPLAY : null
+      })
+
+      nextAccess = 'read_only'
+
+      return { ...opened(s), info: { ...sessionInfo(s), lazy: true } }
+    },
+
+    // Without a session_id this sets the access of the next new chat, once.
+    'session.access.set': params => {
+      const access = accessOf(params.access)
+      const s = params.session_id ? getSession(params.session_id) : null
+
+      if (s) requireIdle(s)
+
+      const brain = s ? brainFor(s) : brains[currentBrain]
+      const refusal = access === 'can_edit' ? editRefusal(brain, s?.cwd || newChatCwd(params.cwd)) : null
+
+      if (refusal) throw new Error(refusal)
+
+      if (s) {
+        s.access = access
+        changed(s)
+      } else {
+        nextAccess = access
       }
 
-      sessions.set(id, s)
+      return { access }
+    },
+    'session.access.get': params => ({
+      access: params.session_id ? accessOf(getSession(params.session_id).access) : nextAccess
+    }),
+
+    'session.interrupt': async params => {
+      await interrupt(getSession(params.session_id))
+
+      return { status: 'interrupted' }
+    },
+
+    // SPQR's agents take no input mid-turn; the app queues the message for the next turn instead.
+    'session.steer': params => ({ status: 'rejected', text: params.text }),
+    'session.redirect': params => ({ status: 'rejected', text: params.text }),
+
+    'session.title': params => {
+      const s = getSession(params.session_id)
+
+      if (params.title !== undefined) {
+        s.title = String(params.title).trim().slice(0, 200)
+        persist()
+        event('session.title', s.id, { session_id: s.stored, title: s.title })
+        event('sessions.changed', '')
+      }
+
+      return { title: s.title, session_key: s.stored, pending: false }
+    },
+
+    // Deletes the saved chat, its attachment copies and its agents' memory, never the project's files.
+    'session.delete': async params => {
+      const s = getSession(params.session_id)
+      const folders = [attachmentsDir(s), agentsDir(s)]
+
+      await interrupt(s)
+      sessions.delete(s.id)
+      persist()
+      event('sessions.changed', '')
+
+      if (path.basename(s.stored) === s.stored && !/^\.*$/.test(s.stored)) {
+        for (const folder of folders) fs.rmSync(folder, { recursive: true, force: true })
+      }
+
+      return { deleted: true }
+    },
+
+    // Closing stops the agent. A chat with messages stays saved.
+    'session.close': async params => {
+      const s = getSession(params.session_id)
+
+      await interrupt(s)
+      if (!s.messages.length) sessions.delete(s.id)
+
+      return { closed: true }
+    },
+
+    'session.rewind': params => {
+      const s = getSession(params.session_id)
+
+      requireIdle(s)
+
+      const index = userTurnIndex(s, { row: params.target_message_id })
+
+      if (index < 0) return { session_id: s.id, status: 'nothing', rewound_count: 0 }
+
+      const target = s.messages[index]
+      const count = s.messages.slice(index).filter(m => m.role === 'user').length
+
+      rewindTo(s, index)
+      changed(s)
 
       return {
-        session_id: id,
-        stored_session_id: s.stored,
-        message_count: 0,
-        messages: [],
-        info: { ...sessionInfo(s), lazy: true, desktop_contract: 8 }
+        session_id: s.id,
+        status: 'rewound',
+        rewound_count: count,
+        target_message: { id: target.row, content: target.content }
       }
+    },
+
+    'session.branch': params => branch(getSession(params.session_id), params),
+    'session.branch_whole': params => branch(getSession(params.session_id), params),
+    'session.branch_stored': params => branch(getSession(params.parent_session_id), params),
+    'session.cwd.set': params => moveSession(getSession(params.session_id), params.cwd),
+    'session.workspace.move': params => moveSession(getSession(params.session_key), params.cwd),
+    'session.status': params => {
+      const s = getSession(params.session_id)
+      const access = accessOf(s.access) === 'can_edit' ? 'Can edit' : 'Read only'
+
+      return { output: `Agent: ${brainFor(s).label}\nFolder: ${s.cwd}\nAccess: ${access}` }
+    },
+    'session.history': params => {
+      const s = getSession(params.session_id)
+
+      return { messages: s.messages.map(m => ({ ...restMessage(s, m), text: m.content })) }
+    },
+
+    'image.attach': params => {
+      const s = getSession(params.session_id)
+
+      return { attached: true, path: attach(s, storeCopy(attachmentsDir(s), params.path, pickedFile(s, params.path).real)) }
+    },
+    'image.attach_bytes': params => {
+      const s = getSession(params.session_id)
+
+      return { attached: true, path: attach(s, storeBase64(attachmentsDir(s), params.filename, params.content_base64)) }
+    },
+    'image.detach': params => {
+      const s = getSession(params.session_id)
+
+      s.attachments = (s.attachments || []).filter(file => file !== params.path)
+
+      return { detached: true }
+    },
+    // A project file is referenced where it is; anything else is copied. The reference travels in
+    // the message text, so nothing is pending until the message is sent.
+    'file.attach': params => {
+      const s = getSession(params.session_id)
+      const { real, inProject } = params.data_url ? {} : pickedFile(s, params.path)
+      const file = inProject
+        ? real
+        : params.data_url
+          ? storeBase64(attachmentsDir(s), params.name, params.data_url)
+          : storeCopy(attachmentsDir(s), params.name || params.path, real)
+
+      return { attached: true, path: file, ref_text: `@file:${quoteRef(file)}`, uploaded: !inProject }
     },
 
     'prompt.submit': params => {
@@ -270,27 +675,48 @@ export function chatRpc({ broadcast, defaultCwd, childEnv = process.env, brains 
         throw error
       }
 
-      const s = sessions.get(params.session_id)
-
-      if (!s) {
-        throw new Error('unknown session')
-      }
+      const s = getSession(params.session_id)
 
       if (closing) throw new Error('SPQR engine is shutting down')
-      if (s.running) {
-        throw new Error(`${brainFor(s).label} is still answering the previous message`)
-      }
+      requireIdle(s)
 
-      const text = String(params.text || '').trim()
+      let text = String(params.text || '').trim()
 
       if (!text) throw new Error('message text is required')
+
+      // Edit, regenerate and restore: drop the named user turn and all after it, then send.
+      if (params.confirm_truncate) {
+        const index = userTurnIndex(s, {
+          row: params.truncate_before_row_id,
+          ordinal: params.truncate_before_user_ordinal
+        })
+
+        if (index < 0) throw new Error('That message is no longer in this chat')
+
+        const before = s.messages[index]
+
+        rewindTo(s, index)
+
+        // The app sends only the words again. The same words mean the same files.
+        if (text === withoutRefs(before.content)) {
+          text = before.content
+          s.attachments = (before.files || []).filter(file => fs.existsSync(file))
+        }
+      }
+
+      const attached = s.attachments || []
+      const prompt = attached.length
+        ? `${text}\n\nThe user attached these files. Open them to see their content:\n${attached.join('\n')}`
+        : text
+
+      s.attachments = []
 
       if (!s.title) {
         s.title = text.slice(0, 60)
       }
 
       const userRow = ++rowCounter
-      s.messages.push({ role: 'user', content: text, row: userRow, at: Date.now() / 1000 })
+      s.messages.push({ role: 'user', content: text, row: userRow, at: Date.now() / 1000, files: attached })
       s.running = true
       s.lastActive = Date.now() / 1000
       persist()
@@ -300,8 +726,10 @@ export function chatRpc({ broadcast, defaultCwd, childEnv = process.env, brains 
       const timer = setTimeout(() => {
         scheduledTurns.delete(timer)
         if (closing) return
-        const turn = runTurn(s, text, userRow)
+        const controller = new AbortController()
+        const turn = runTurn(s, prompt, userRow, controller)
         activePromises.add(turn)
+        if (s.running) activeTurns.set(s.id, { controller, done: turn })
         void turn.finally(() => activePromises.delete(turn))
       }, 20)
       scheduledTurns.set(timer, { s, text, userRow })
@@ -310,20 +738,11 @@ export function chatRpc({ broadcast, defaultCwd, childEnv = process.env, brains 
     },
 
     // Reopening a saved chat (sidebar click, /resume): the app names it by its stored id.
-    'session.resume': params => {
-      const s = findSession(params.session_id)
+    'session.resume': params => opened(getSession(params.session_id)),
+    'session.activate': params => {
+      const s = getSession(params.session_id)
 
-      if (!s) {
-        throw new Error('unknown session')
-      }
-
-      return {
-        session_id: s.id,
-        stored_session_id: s.stored,
-        message_count: s.messages.length,
-        messages: s.messages.map(x => restMessage(s, x)),
-        info: sessionInfo(s)
-      }
+      return { ...opened(s), resumed: s.stored, messages: [], messages_omitted: true }
     },
 
     'session.active_list': () => ({ sessions: [...sessions.values()].map(summary) }),
@@ -360,6 +779,7 @@ export function chatRpc({ broadcast, defaultCwd, childEnv = process.env, brains 
         }
 
         s.brain = id
+        if (accessOf(s.access) === 'can_edit' && editRefusal(brains[id], s.cwd)) s.access = 'read_only'
         s.model = brains[id].models().includes(model) ? model : brains[id].models()[0]
         persist()
         event('session.info', s.id, sessionInfo(s))
@@ -373,7 +793,14 @@ export function chatRpc({ broadcast, defaultCwd, childEnv = process.env, brains 
       control: { goal: null, loop: null, heartbeat: null, revision: '', updated_at: 0 }
     }),
     'approval.pending': () => ({ approvals: [] }),
-    'commands.catalog': () => ({ pairs: [] }),
+    'process.stop': () => ({ killed: 0 }),
+    'commands.catalog': () => ({ pairs: COMMANDS }),
+    'complete.slash': params => ({
+      items: COMMANDS.filter(([name]) => name.startsWith(String(params.text || '').toLowerCase())).map(
+        ([name, meta]) => ({ text: name, display: name, meta, kind: 'command' })
+      ),
+      replace_from: 1
+    }),
     'complete.path': () => ({ items: [] }),
     'projects.list': () => ({ projects: [], active_id: null }),
     'gateway.ping': () => ({ ok: true }),
@@ -413,6 +840,7 @@ export function sessionRest(pathname) {
 function restMessage(s, x) {
   return {
     id: x.row,
+    row_id: x.row,
     session_id: s.stored,
     role: x.role,
     content: x.content,

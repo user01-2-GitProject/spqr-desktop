@@ -42,6 +42,7 @@ it('publishes SPQR capabilities before inherited desktop setup can fail', async 
   await api.bridge.get({ slot: 'codex', task_id: 'task', wait_seconds: 1 })
   await api.bridge.cancel({ slot: 'codex', task_id: 'task' })
   await api.bridge.jobs()
+  await api.bridge.unreadJobSlots()
 
   expect(host.invoke.mock.calls).toEqual([
     ['spqr:memory:list'],
@@ -56,6 +57,7 @@ it('publishes SPQR capabilities before inherited desktop setup can fail', async 
     ['spqr:bridge:start-forum-task', { ...task, room_id: 'atrium' }],
     ['spqr:bridge:get', { slot: 'codex', task_id: 'task', wait_seconds: 1 }],
     ['spqr:bridge:cancel', { slot: 'codex', task_id: 'task' }],
-    ['spqr:bridge:jobs']
+    ['spqr:bridge:jobs'],
+    ['spqr:bridge:unread-job-slots']
   ])
 })

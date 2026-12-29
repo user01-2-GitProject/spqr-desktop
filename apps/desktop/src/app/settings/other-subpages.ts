@@ -1,3 +1,5 @@
+import { isSpqrDesktop } from '@/lib/spqr-desktop'
+
 // Pages with separate tasks expose content-only subpages. Billing keeps its
 // existing capability-gated bview=overview|plans flow rather than adding a
 // second route parameter that could disagree with a pending financial action.
@@ -5,7 +7,7 @@ export const OTHER_SUBPAGES: Record<string, { id: string; labelKey: string }[]> 
   gateway: [
     { id: 'connection', labelKey: 'gatewayConnection' },
     { id: 'devices', labelKey: 'gatewayDevices' },
-    { id: 'managed-updates', labelKey: 'gatewayManagedUpdates' }
+    ...(isSpqrDesktop() ? [] : [{ id: 'managed-updates', labelKey: 'gatewayManagedUpdates' }])
   ],
   keybinds: [
     { id: 'shortcuts', labelKey: 'keyboardShortcuts' },

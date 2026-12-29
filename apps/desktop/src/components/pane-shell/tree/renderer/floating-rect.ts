@@ -236,6 +236,9 @@ export function resizeFloatingRect(
   return { x: left, y: top, width: right - left, height: bottom - top }
 }
 
+/** Narrowest default column in which project and chat names stay readable. */
+const MIN_PROJECTS_WIDTH = 200
+
 /** Deliberate first-run SPQR tiling. Unknown panes receive a grid cascade.
  *  Every column, and the splits inside the left and centre columns, keep a
  *  fixed share of the screen whether or not their neighbours are open, so a
@@ -246,7 +249,7 @@ export function defaultSpqrRects(ids: readonly string[], viewport: FloatingViewp
   const width = viewport.width
   const height = bottom - top
   const columns = [
-    { ids: ['sessions', 'spqr:command'], weight: .15 },
+    { ids: ['sessions', 'spqr:rooms', 'spqr:command'], weight: .15 },
     { ids: ['workspace', 'spqr:everyone', 'hermes-bots:pane'], weight: .25 },
     { ids: ['spqr:forum'], weight: .45 },
     { ids: ['files', 'spqr:chats', 'spqr:feynman'], weight: .15 }
@@ -261,8 +264,14 @@ export function defaultSpqrRects(ids: readonly string[], viewport: FloatingViewp
   })
   cuts.push(width)
 
+  // A narrow app window takes the missing width from the Colosseum, not the chat.
+  const widen = Math.max(0, Math.min(MIN_PROJECTS_WIDTH, Math.round(width / 4)) - cuts[1]!)
+  cuts[1]! += widen
+  cuts[2]! += widen
+
   const bounds = new Map(columns.map((column, index) => [column.ids[0], [cuts[index]!, cuts[index + 1]!] as const]))
-  const halfLeft = top + Math.round(height * .55 / FLOATING_GRID) * FLOATING_GRID
+  const projectsBottom = top + Math.round(height * .5 / FLOATING_GRID) * FLOATING_GRID
+  const roomsBottom = top + Math.round(height * .7 / FLOATING_GRID) * FLOATING_GRID
   const workspaceBottom = top + Math.round(height * .7 / FLOATING_GRID) * FLOATING_GRID
   const rects: Record<string, FloatingRect> = {}
   const put = (id: string, x1: number, y1: number, x2: number, y2: number) => {
@@ -270,8 +279,9 @@ export function defaultSpqrRects(ids: readonly string[], viewport: FloatingViewp
   }
 
   const left = bounds.get('sessions')!
-  put('sessions', left[0], top, left[1], halfLeft)
-  put('spqr:command', left[0], halfLeft, left[1], bottom)
+  put('sessions', left[0], top, left[1], projectsBottom)
+  put('spqr:rooms', left[0], projectsBottom, left[1], roomsBottom)
+  put('spqr:command', left[0], roomsBottom, left[1], bottom)
 
   const center = bounds.get('workspace')!
   const centerMid = center[0] + Math.round((center[1] - center[0]) / 2 / FLOATING_GRID) * FLOATING_GRID
@@ -324,6 +334,13 @@ export function defaultSpqrRects(ids: readonly string[], viewport: FloatingViewp
       width: settingsWidth,
       height: settingsHeight
     }, viewport)
+  }
+
+  // An extra chat covers the chat window, as a tab would, not the projects beside it.
+  if (rects.workspace) {
+    for (const id of ids.filter(id => id.startsWith('session-tile:'))) {
+      rects[id] = rects.workspace
+    }
   }
 
   ids.filter(id => !rects[id]).forEach((id, index) => {

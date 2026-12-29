@@ -1,13 +1,16 @@
 // @vitest-environment jsdom
 
+import type * as PluginSdk from '@hermes/plugin-sdk'
+import { host } from '@hermes/plugin-sdk'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter, useLocation, useNavigate } from 'react-router'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { SettingsWindow } from './settings-windows'
+import { listenForSettingsWindowRequests, SettingsWindow } from './settings-windows'
 
-vi.mock('@hermes/plugin-sdk', () => ({ host: { revealPane: vi.fn() } }))
-vi.mock('@/app/settings', () => ({
+vi.mock('@hermes/plugin-sdk', async importOriginal => ({
+  ...(await importOriginal<typeof PluginSdk>()),
+  host: { revealPane: vi.fn() },
   SettingsView: ({ pinnedView }: { pinnedView: string }) => {
     const location = useLocation()
     const navigate = useNavigate()
@@ -58,5 +61,30 @@ describe('SettingsWindow private routers', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Chat' }))
     expect(screen.getByLabelText('outer-location').textContent).toBe('/chat')
     expect(screen.getByLabelText('keybinds').querySelector('output')?.textContent).toBe('/settings?tab=keybinds')
+  })
+
+  it('opens on the page it was asked for before it was mounted, once', () => {
+    listenForSettingsWindowRequests()
+    window.dispatchEvent(new CustomEvent('spqr:settings-window-navigate', {
+      detail: { id: 'spqr:settings-providers', query: 'tab=providers&pview=keys' }
+    }))
+    const location = () => screen.getByLabelText('providers').querySelector('output')?.textContent
+
+    render(<MemoryRouter><SettingsWindow view="providers" /></MemoryRouter>)
+    expect(location()).toBe('/settings?tab=providers&pview=keys')
+    cleanup()
+    render(<MemoryRouter><SettingsWindow view="providers" /></MemoryRouter>)
+    expect(location()).toBe('/settings?tab=providers')
+  })
+
+  it('has no About window, which offers to uninstall Hermes', () => {
+    listenForSettingsWindowRequests()
+    vi.mocked(host.revealPane).mockClear()
+
+    for (const id of ['spqr:settings-about', 'spqr:settings-keybinds']) {
+      window.dispatchEvent(new CustomEvent('spqr:settings-window-show', { detail: id }))
+    }
+
+    expect(vi.mocked(host.revealPane).mock.calls).toEqual([['spqr:settings-keybinds']])
   })
 })

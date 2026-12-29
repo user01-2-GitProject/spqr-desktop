@@ -1,24 +1,22 @@
 import { useStore } from '@nanostores/react'
 import { type KeyboardEvent, type PointerEvent, useEffect, useMemo, useRef, useState } from 'react'
 
-import { type ActivityReading, fixtureRoleForRoom, readActivity } from './activity'
-import { $forumActiveEntityId, $forumEntities, advanceForumEntity, forumEntityDestination, forumRoomIdAt, moveForumEntity, routeForumEntityTo, syncForumAgentRoster } from './entities'
-import { dutyKey, dutyPlan, isActiveTaskState } from './duty'
-import { $forumSealedRooms } from './doors'
-import { $forumStationHistory, $forumUnplacedFixtures, $forumWorld, editForumStation, redoForumStationEdit, resetForumStation, undoForumStationEdit } from './model/forum-store'
-import { createForumWorld } from './model/forum'
-import { ForumEntityOverlay } from './ForumEntityOverlay'
-import { buildForumIsoScene } from './render/forum-iso-scene'
-import { readForumItemSignals, type ForumItemSignalSnapshot } from './item-signals'
-import type { BridgeApi } from '../bridge/types'
-import { useSpqrRoster } from '../bridge/roster'
-import { spqrTaskKey, useSpqrTasks } from '../bridge/tasks'
 import { EMPEROR_EVENT, loadEmperor } from '../bridge/emperors'
-import { $workflowLayout } from '../workflow/store'
+import { useSpqrRoster } from '../bridge/roster'
+import { spqrTaskKey, startedOutsideDesktop, useSpqrTasks } from '../bridge/tasks'
+import type { BridgeApi } from '../bridge/types'
 import { $everyoneChatTimestamps } from '../chat/everyone-metrics'
 import type { MemoryApi } from '../memory/types'
-import { ForumIsoStage } from './render/ForumIsoStage'
-import { createIsoMetrics, isoPickTile } from './render/iso'
+import { $workflowLayout } from '../workflow/store'
+
+import { type ActivityReading, fixtureRoleForRoom, readActivity } from './activity'
+import { $forumSealedRooms } from './doors'
+import { dutyKey, dutyPlan, isActiveTaskState } from './duty'
+import { $forumActiveEntityId, $forumEntities, advanceForumEntity, forumEntityDestination, forumRoomIdAt, moveForumEntity, routeForumEntityTo, syncForumAgentRoster } from './entities'
+import { ForumEntityOverlay } from './ForumEntityOverlay'
+import { type ForumItemSignalSnapshot, readForumItemSignals } from './item-signals'
+import { createForumWorld } from './model/forum'
+import { $forumStationHistory, $forumUnplacedFixtures, $forumWorld, editForumStation, redoForumStationEdit, resetForumStation, undoForumStationEdit } from './model/forum-store'
 import type { StationRoom, TilePoint } from './model/station'
 import {
   $forumGameState,
@@ -31,6 +29,9 @@ import {
   navigateToForumPoint,
   routeForumTo
 } from './navigation'
+import { buildForumIsoScene } from './render/forum-iso-scene'
+import { ForumIsoStage } from './render/ForumIsoStage'
+import { createIsoMetrics, isoPickTile } from './render/iso'
 
 function pointKey(point: TilePoint) {
   return `${point.x},${point.y}`
@@ -72,7 +73,7 @@ export function ForumLevelView() {
     return () => {current = false}
   }, [api])
   const signalSnapshot = useMemo<ForumItemSignalSnapshot>(() => {
-    const oldestRunning = tasks.jobs.filter(job => job.state === 'running').sort((a, b) => a.created_at - b.created_at)[0]
+    const oldestRunning = tasks.jobs.filter(job => job.state === 'running' && !startedOutsideDesktop(job)).sort((a, b) => a.created_at - b.created_at)[0]
 
     return {
       status: roster.status,

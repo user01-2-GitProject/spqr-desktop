@@ -44,7 +44,9 @@ export function desktopFsCacheKey(connection: HermesConnection | null = $connect
 }
 
 export function isDesktopFsRemoteMode() {
-  return $connection.get()?.mode === 'remote'
+  const connection = $connection.get()
+
+  return connection?.mode === 'remote' && !connection.localFiles
 }
 
 // Active profile for FS/git REST calls. Without it the Electron api bridge

@@ -50,6 +50,16 @@ describe('desktop git facade', () => {
     expect(desktopGit()).toBeUndefined()
   })
 
+  it("uses Electron git for SPQR's own engine, but the backend for a real remote", async () => {
+    $connection.set({ localFiles: true, mode: 'remote' } as never)
+    await expect(desktopGit()?.repoStatus('/work')).resolves.toEqual({ branch: 'main' })
+    expect(api).not.toHaveBeenCalled()
+
+    $connection.set({ mode: 'remote' } as never)
+    await expect(desktopGit()?.repoStatus('/work')).resolves.toEqual({ branch: 'remote-main' })
+    expect(repoStatus).toHaveBeenCalledTimes(1)
+  })
+
   it('uses Electron git locally', async () => {
     $connection.set({ mode: 'local' } as never)
 

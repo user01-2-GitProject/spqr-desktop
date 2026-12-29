@@ -50,7 +50,7 @@ const projectSessions = (project: SidebarProjectTree): SessionInfo[] =>
   project.repos.flatMap(repo => repo.groups.flatMap(group => group.sessions))
 
 export const projectTreeCwd = (project: SidebarProjectTree): null | string =>
-  project.path || project.repos.find(repo => repo.path)?.path || null
+  project.unusable ? null : project.path || project.repos.find(repo => repo.path)?.path || null
 
 // Overview rows carry their activity stamp from the backend (lanes are empty in
 // overview mode), falling back to loaded session times when present.

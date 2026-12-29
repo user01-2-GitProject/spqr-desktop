@@ -29,7 +29,9 @@ vi.mock('@/i18n', () => ({
           reorder: (label: string) => `Reorder ${label}`,
           toggle: (label: string, open: boolean) => `${open ? 'Show' : 'Hide'} ${label} sessions`,
           showAllCount: (count: number) => `Show all ${count} sessions`,
-          autoDiscovered: 'Auto-discovered'
+          autoDiscovered: 'Auto-discovered',
+          folderMissing: 'Folder is missing',
+          folderUnusable: "Folder can't be used"
         },
         showMoreIn: (count: number, label: string) => `Show ${count} more in ${label}`
       }
@@ -74,6 +76,29 @@ describe('ProjectOverviewRow', () => {
     render(<ProjectOverviewRow project={project} />)
 
     expect(screen.queryByRole('button', { name: 'Show Test D sessions' })).toBeNull()
+  })
+
+  it.each([
+    ['missing', 'Folder is missing'],
+    ['Open a project folder first', "Folder can't be used"]
+  ])('says that a project folder can not be used (%s) and offers no new chat in it', (unusable, label) => {
+    render(<ProjectOverviewRow onNewSession={vi.fn()} project={{ ...project, unusable }} />)
+
+    expect(screen.getByText(label)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'New session in Test D' })).toBeNull()
+  })
+
+  it('offers no new chat in Home in SPQR, where every new chat belongs to a project', () => {
+    const desktop = window.hermesDesktop
+    window.hermesDesktop = { ...desktop, deepLinkSchemes: ['spqr'] } as Window['hermesDesktop']
+
+    try {
+      render(<ProjectOverviewRow onNewSession={vi.fn()} project={{ ...project, isNoProject: true }} />)
+
+      expect(screen.queryByRole('button', { name: 'New session in Test D' })).toBeNull()
+    } finally {
+      window.hermesDesktop = desktop
+    }
   })
 
   // Group by → Projects previews only the 3 most-recent sessions per project;

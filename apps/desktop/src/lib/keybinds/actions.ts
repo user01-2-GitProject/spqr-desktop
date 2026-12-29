@@ -8,6 +8,7 @@
 import { registry } from '@/contrib/registry'
 import type { Contribution } from '@/contrib/types'
 import { isMacPlatform } from '@/lib/platform'
+import { isSpqrDesktop } from '@/lib/spqr-desktop'
 
 export type KeybindCategory = 'composer' | 'profiles' | 'session' | 'navigation' | 'view'
 
@@ -292,10 +293,12 @@ export function contributedKeybinds(
     .filter(k => Boolean(k?.id && k.label) && typeof k?.run === 'function' && !ACTION_BY_ID.has(k.id))
 }
 
+const NOT_IN_SPQR: ReadonlySet<string> = new Set(['session.newWindow', 'workspace.newWorktree'])
+
 /** Built-ins + contributed, one metadata list (panel, bindings, conflicts). */
 export function allKeybindActions(contributions?: readonly Contribution[]): KeybindActionMeta[] {
   return [
-    ...KEYBIND_ACTIONS,
+    ...KEYBIND_ACTIONS.filter(action => !NOT_IN_SPQR.has(action.id) || !isSpqrDesktop()),
     ...contributedKeybinds(contributions).map(k => ({
       id: k.id,
       category: k.category ?? ('view' as const),

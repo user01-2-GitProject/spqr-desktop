@@ -102,7 +102,7 @@ function useProjectActions({
           onSelect: () => openProjectAddFolder(target)
         },
         {
-          disabled: isActive,
+          disabled: isActive || Boolean(project.unusable),
           icon: 'target',
           key: 'set-active',
           label: p.menuSetActive,
@@ -117,7 +117,7 @@ function useProjectActions({
       ? []
       : [
           {
-            disabled: !project.path,
+            disabled: !project.path || project.unusable === 'missing',
             icon: 'folder-opened',
             key: 'reveal',
             label: p.reveal,
