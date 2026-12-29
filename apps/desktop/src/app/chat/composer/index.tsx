@@ -37,7 +37,7 @@ import { $hudMode } from '@/store/hud'
 import { $showsAdvancedChrome } from '@/store/interface-mode'
 import { $chatOnboardingSolo } from '@/store/onboarding-intro'
 import { sessionBlockingPrompt } from '@/store/prompts'
-import { toggleReview } from '@/store/review'
+import { showReview, toggleReview } from '@/store/review'
 import { $gatewayState } from '@/store/session'
 import { $botChatSessionIds, $sessionStates, $sessionTiles, isBotChatSession } from '@/store/session-states'
 import { useForcedTextDirection } from '@/store/text-direction'
@@ -1468,7 +1468,12 @@ export function ChatBar({
                       // A tile's rail reviews ITS worktree: pin the pane's scope to
                       // this surface's cwd. Main keeps the classic follow-the-
                       // active-session scope (null).
-                      onOpen={() => toggleReview(scope.target === 'main' ? null : (cwd ?? null), scope.target)}
+                      onOpen={() =>
+                        (plainFolder ? showReview : toggleReview)(
+                          scope.target === 'main' ? null : (cwd ?? null),
+                          scope.target
+                        )
+                      }
                       onOpenWorktree={openInWorktree}
                       onSwitchBranch={handleSwitchBranch}
                       // Blank in a bot chat: the row hides itself without a repo,

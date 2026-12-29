@@ -30,3 +30,6 @@ export const raiseSpqrWindow = (paneId: string) => window.dispatchEvent(new Cust
  *  the windows the user has already ordered, but never over an overlay window
  *  they have not touched yet — startup must not bury a window before it is seen. */
 export const activateSpqrWindow = (paneId: string) => window.dispatchEvent(new CustomEvent('spqr:floating-activate', { detail: paneId }))
+
+/** Unfold a window and raise it, for a control that must always end with the window in view. */
+export const openSpqrWindow = (paneId: string) => window.dispatchEvent(new CustomEvent('spqr:floating-open', { detail: paneId }))

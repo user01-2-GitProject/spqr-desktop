@@ -2,6 +2,7 @@ import { atom, computed } from 'nanostores'
 
 import { SIDEBAR_COLLAPSE_MEDIA_QUERY } from '@/app/layout-constants'
 import { PANE_TOGGLE_REVEAL_EVENT } from '@/components/pane-shell'
+import { openSpqrWindow } from '@/components/pane-shell/tree/spqr-floating-state'
 import { isPaneVisible, revealTreePane } from '@/components/pane-shell/tree/store'
 import type { HermesPlainFolder, HermesReviewFile, HermesReviewScope, HermesReviewShipInfo } from '@/global'
 import { matchesQuery } from '@/hooks/use-media-query'
@@ -456,6 +457,14 @@ export function revealReview(scopeCwd: null | string = null, scopeTarget = 'main
   }
 
   revealTreePane(REVIEW_PANE_ID)
+}
+
+/** Open the review pane in front of everything, however it was hidden or covered. Never closes it. */
+export function showReview(scopeCwd: null | string = null, scopeTarget = 'main'): void {
+  revealReview(scopeCwd, scopeTarget)
+  revealTreePane(REVIEW_PANE_ID)
+  // A window that was closed listens only after it is drawn.
+  requestAnimationFrame(() => setTimeout(() => openSpqrWindow(REVIEW_PANE_ID)))
 }
 
 /** The changed file matching a tool-reported path (absolute or repo-relative). */

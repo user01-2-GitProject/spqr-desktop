@@ -37,6 +37,7 @@ import {
   revealReview,
   revertReviewFile,
   selectReviewFile,
+  showReview,
   stageReviewFile,
   toggleReview,
   unstageReviewFile
@@ -392,6 +393,24 @@ describe('view state', () => {
     revealReview('/tile-worktree', 'tile:project-b')
 
     expect($reviewScopeTarget.get()).toBe('tile:project-b')
+  })
+
+  it('showReview never closes the pane, and unfolds and raises its window each time', async () => {
+    stubReview()
+
+    const opened: string[] = []
+    const onOpen = (event: Event) => opened.push((event as CustomEvent<string>).detail)
+
+    window.addEventListener('spqr:floating-open', onOpen)
+
+    try {
+      showReview()
+      showReview()
+      expect($reviewOpen.get()).toBe(true)
+      await vi.waitFor(() => expect(opened).toEqual(['review', 'review']))
+    } finally {
+      window.removeEventListener('spqr:floating-open', onOpen)
+    }
   })
 
   it('narrow toggle re-homes the origin before showing the overlay', () => {
