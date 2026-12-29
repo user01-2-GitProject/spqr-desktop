@@ -2,7 +2,7 @@
 
 import { beforeEach, describe, expect, it, test, vi } from 'vitest'
 
-import { $spqrRoster, agentLabel, loadSpqrRoster, resolveSpqrSlot, SPQR_SLOT_KEY } from './roster'
+import { $spqrRoster, agentChoiceLabel, agentLabel, agentProblem, jobRefusalText, loadSpqrRoster, resolveSpqrSlot, SPQR_SLOT_KEY } from './roster'
 import type { BridgeApi } from './types'
 
 beforeEach(() => localStorage.clear())
@@ -90,4 +90,34 @@ describe('agentLabel', () => {
     // A user-named agent with regex characters must not break every picker.
     expect(agentLabel({ id: 'c++', description: 'C++ on local tools' })).toBe('c++ · local tools')
   })
+})
+
+test('an agent without usage takes no jobs, and each state says what to do', async () => {
+  localStorage.setItem(SPQR_SLOT_KEY, 'caesar')
+  const bridge = api(['caesar'])
+  const states = { codex: 'on', claude: 'out_of_usage', omp: 'off', agy: 'not_set_up', old: undefined }
+  vi.mocked(bridge.agents).mockResolvedValue({
+    agents: Object.entries(states).map(([id, status]) => ({ id, status, enabled: status === 'on' || status === 'out_of_usage' })),
+    max_timeout_seconds: 60
+  } as unknown as Awaited<ReturnType<BridgeApi['agents']>>)
+
+  const { agents } = await loadSpqrRoster(bridge)
+
+  expect(agents.map(agent => [agentChoiceLabel(agent), agentProblem(agent)])).toEqual([
+    ['codex', ''],
+    ['claude (out of usage)', 'claude is out of usage. Turn it on again in Party.'],
+    ['omp (off)', 'omp is off. Turn it on in Party.'],
+    ['agy (not set up)', 'agy is not set up. Party shows what is missing.'],
+    ['old (unavailable)', 'old is not available in Rubicon right now.']
+  ])
+})
+
+test.each([
+  ["agent_disabled: agent 'codex' is switched off", 'codex is off. Turn it on in Party.'],
+  ["agent_disabled: agent 'omp' is disabled by server policy", 'omp is off. Turn it on in Party.'],
+  ["usage_stopped: 'claude' stopped on usage; waiting for Jimmy to clear it", 'claude is out of usage. Turn it on again in Party.'],
+  ['scope_revoked: agent_disabled at launch; not started', 'The agent was turned off before this job started. Turn it on in Party.'],
+  ['exit 1: token expired', 'exit 1: token expired']
+])('a refused job says where the switch is: %s', (reason, text) => {
+  expect(jobRefusalText(reason)).toBe(text)
 })

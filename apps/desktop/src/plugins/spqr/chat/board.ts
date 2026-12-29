@@ -7,6 +7,7 @@
 import { atom } from 'nanostores'
 
 import { clipContext } from '../workflow/runtime'
+
 import { IMPERATOR, loadForumTranscript, mentionedRecipients } from './forum'
 
 export const FORUM_BOARD_KEY = 'spqr:forum:board:v1'
@@ -29,7 +30,7 @@ export const DIGEST_TOPICS = 5
 export const TOPIC_FILE_CHARS = 1_900_000
 /** Jimmy's reader id for read markers. */
 export const JIMMY = 'jimmy'
-const EVERYONE = ['everyone', 'all']
+export const EVERYONE = ['everyone', 'all']
 const SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/
 
 export interface ForumPost {

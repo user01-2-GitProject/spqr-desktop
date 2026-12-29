@@ -6,16 +6,17 @@ import { useEffect, useRef, useState } from 'react'
 
 import { loadBridgeBots } from '../bridge/bots'
 import { EMPEROR_EVENT, loadEmperor } from '../bridge/emperors'
-import { useSpqrRoster } from '../bridge/roster'
+import { agentChoiceLabel, agentProblem, useSpqrRoster } from '../bridge/roster'
 import type { BridgeApi } from '../bridge/types'
 import { DELEGATOR_ID } from '../workflow/delegation'
 import { delegateThroughBridge } from '../workflow/runtime'
 import { $workflowLayout } from '../workflow/store'
-import { $forumBoard, $forumSaveError, type ForumPost, type ForumTopic, JIMMY, markRead, newTopic, topicUnread, updateForumBoard, wakeList } from './board'
+
+import { $forumBoard, $forumSaveError, EVERYONE, type ForumPost, type ForumTopic, JIMMY, markRead, newTopic, topicUnread, updateForumBoard, wakeList } from './board'
 import { $runningTopics, postToTopic, resumePendingPosts, type RunnerDeps, stopTopic } from './board-runner'
 import { $everyoneChatDraft } from './everyone-draft'
 import { recordEveryoneMessage } from './everyone-metrics'
-import { IMPERATOR, loadForumRecipients, saveForumRecipients } from './forum'
+import { IMPERATOR, loadForumRecipients, mentionedRecipients, saveForumRecipients } from './forum'
 
 let resumed = false
 
@@ -85,7 +86,11 @@ export function ForumBoard({ api = window.spqrDesktop?.bridge, visible = true }:
   const workspace = roster.status?.forumWorkspace ?? ''
   const legatus = layout.positions[DELEGATOR_ID]?.occupant
   const imperatorReady = Boolean(legatus && available.includes(legatus.agentId))
+  const legatusAgent = roster.agents.find(agent => agent.id === legatus?.agentId)
   const plan = wakeList(draft, selected, available, imperatorReady)
+  const everyone = mentionedRecipients(draft, EVERYONE).length > 0
+  const named = everyone ? [] : wakeList(draft, selected, roster.agents.map(agent => agent.id), false).agents
+  const asleep = roster.agents.filter(agent => !agent.enabled && named.includes(agent.id))
   const wakes = [plan.imperator ? 'the Imperator' : '', ...plan.agents].filter(Boolean)
   const replying = topic ? running[topic.id] : undefined
 
@@ -172,7 +177,7 @@ export function ForumBoard({ api = window.spqrDesktop?.bridge, visible = true }:
             {replying && <button onClick={() => stopTopic(topic.id)} type="button">Stop</button>}
           </header>
           <div aria-label="Recipients" className="spqr-forum-recipients" role="group">
-            <Tip label={imperatorReady ? 'The Imperator answers through the Workflow (its grapevines work first).' : 'Put an available agent in the Workflow Legatus position first.'}>
+            <Tip label={imperatorReady ? 'The Imperator answers through the Workflow (its grapevines work first).' : legatusAgent ? agentProblem(legatusAgent) : 'Put an available agent in the Workflow Legatus position first.'}>
               <button
                 aria-pressed={selected.includes(IMPERATOR)}
                 disabled={!imperatorReady}
@@ -183,7 +188,11 @@ export function ForumBoard({ api = window.spqrDesktop?.bridge, visible = true }:
             {available.map(id => (
               <button aria-pressed={selected.includes(id)} key={id} onClick={() => toggle(id)} type="button">{id}</button>
             ))}
+            {roster.agents.filter(agent => !agent.enabled && selected.includes(agent.id)).map(agent => (
+              <button aria-pressed key={agent.id} onClick={() => toggle(agent.id)} type="button">{agentChoiceLabel(agent)}</button>
+            ))}
           </div>
+          {asleep.length > 0 && <p aria-label="Agents that will not answer" className="spqr-forum-notice" role="note">{asleep.map(agentProblem).join(' ')}</p>}
           {saveError && <p className="spqr-forum-notice" role="alert">{saveError}</p>}
           <div aria-label={`Posts in ${topic.title}`} className="spqr-forum-log" role="log">
             {!topic.posts.length && <p>No posts yet. @mention agents to wake them; they read the whole topic.</p>}

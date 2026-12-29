@@ -7,6 +7,7 @@
 import type { BridgeBot } from '../bridge/bots'
 import { buildEmperorTaskContext } from '../bridge/emperor-prompt'
 import type { Emperor } from '../bridge/emperors'
+import { jobRefusalText } from '../bridge/roster'
 import { loadSpqrTask, type StartedSpqrTask, startSpqrTask } from '../bridge/tasks'
 import type { BridgeApi, BridgeTask, StoredJob } from '../bridge/types'
 import { JUDGMENT_ROOM, WORK_ROOM } from '../game/duty'
@@ -65,7 +66,7 @@ export function taskOutcome(view: BridgeTask): { ok: boolean; text: string } {
 
   const cause = stderrCause(view.stderr_tail)
 
-  if (view.error) {return { ok: false, text: cause && !view.error.includes(cause) ? `${view.error} (${cause})` : view.error }}
+  if (view.error) {return { ok: false, text: cause && !view.error.includes(cause) ? `${view.error} (${cause})` : jobRefusalText(view.error) }}
 
   return { ok: false, text: view.stderr_tail?.trim() || `Task ${view.state}.` }
 }
