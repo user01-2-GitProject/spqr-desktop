@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
+import dgram from 'node:dgram'
 import fs from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
@@ -15,7 +16,7 @@ import { prepareUndo, setHistoryHome } from '../spqr-engine/history.mjs'
 import { clearPlaceholders, findProgram, launch, projectRefusal } from '../spqr-engine/brains/process.mjs'
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const TOOLS = ['bwrap', 'pasta', 'ip', 'setpriv', 'xdg-dbus-proxy', 'dbus-daemon', 'busctl', 'ipcmk', 'codex']
+const TOOLS = ['bwrap', 'pasta', 'ip', 'nft', 'setpriv', 'xdg-dbus-proxy', 'dbus-daemon', 'busctl', 'ipcmk', 'codex']
 const ENABLED = ['opencode', 'claude', 'codex', 'agy']
 const skipSandbox = process.env.SPQR_SKIP_SANDBOX_TESTS === '1'
 const savedEnv = { ...process.env }
@@ -443,6 +444,69 @@ print(json.dumps({"type": "item.completed", "item": {"type": "agent_message", "t
   for (const route of ['stream', 'datagram', 'high bits', 'datagram pair', 'raw pair', 'io_uring']) {
     assert.ok(outside.includes(route), `${route} is no route at all, so this test proves nothing about it`)
   }
+})
+
+test.skipIf(skipSandbox)('an agent that picks its own network device still reaches nothing nearby', async () => {
+  const addresses = Object.values(os.networkInterfaces())
+    .flat()
+    .filter(({ family, internal }) => family === 'IPv4' && !internal)
+    .map(({ address }) => address)
+  const heard = new Set()
+  const targets = []
+
+  assert.ok(addresses.length, 'this test needs a network')
+  for (const address of addresses) {
+    const tcp = net.createServer(socket => heard.add(`tcp ${address}`) && socket.destroy())
+    const udp = dgram.createSocket('udp4')
+
+    servers.push(tcp, udp)
+    udp.on('message', () => heard.add(`udp ${address}`))
+    await new Promise(done => tcp.listen(0, address, done))
+    await new Promise(done => udp.bind(0, address, done))
+    targets.push([address, tcp.address().port, udp.address().port])
+  }
+
+  const attempts = id => program(
+    `devices-${id}`,
+    `#!/usr/bin/python3
+import ctypes, json, socket
+def attempt(kind, device, action):
+    s = socket.socket(socket.AF_INET, kind)
+    s.settimeout(1)
+    try:
+        if device: s.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, device.encode())
+        action(s)
+    except OSError: pass
+devices = [None] + [name for _, name in socket.if_nameindex() if name != "lo"]
+for address, tcp, udp in ${JSON.stringify(targets)}:
+    for device in devices:
+        attempt(socket.SOCK_STREAM, device, lambda s: s.connect((address, tcp)))
+        attempt(socket.SOCK_DGRAM, device, lambda s: s.sendto(b"x", (address, udp)))
+ring = ctypes.CDLL(None).syscall(425, 4, ctypes.create_string_buffer(120)) >= 0
+families = []
+for family in range(64):
+    for kind in (socket.SOCK_STREAM, socket.SOCK_DGRAM, socket.SOCK_RAW, socket.SOCK_SEQPACKET):
+        try: families.append(socket.socket(family, kind).family); break
+        except PermissionError as error:
+            if error.errno != 1: families.append(family); break
+        except OSError: pass
+print(json.dumps((${EVENTS[id]})(json.dumps([len(devices), families, ring]))))
+`
+  )
+
+  for (const id of ['claude', 'codex']) {
+    process.env[`SPQR_${id.toUpperCase()}_BIN`] = attempts(id)
+    const [devices, families, ring] = JSON.parse((await run(id)).text)
+
+    assert.ok(devices > 1, 'the agent saw no network device, so this test proves nothing')
+    assert.deepEqual(families.filter(family => ![1, 2, 10, 16].includes(family)), [])
+    assert.equal(ring, false)
+  }
+  await new Promise(done => setTimeout(done, 300))
+  assert.deepEqual([...heard], [])
+
+  execFileSync(attempts('codex'))
+  assert.ok(await until(() => heard.size === 2 * addresses.length), 'the listeners hear nothing at all')
 })
 
 test.skipIf(skipSandbox)(

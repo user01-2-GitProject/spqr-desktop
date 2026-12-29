@@ -71,6 +71,24 @@ describe('TitlebarControls fixed clusters', () => {
     expect(appControls()).not.toBeNull()
   })
 
+  it("shows in SPQR that the header row scrolls, and leaves Hermes' row alone", () => {
+    const desktop = window.hermesDesktop
+
+    try {
+      window.hermesDesktop = { ...desktop, deepLinkSchemes: ['spqr'] } as Window['hermesDesktop']
+      renderControls('/plain')
+      expect(windowControls()?.className).toContain('overflow-x-auto')
+      expect(windowControls()?.className).toContain('[&::-webkit-scrollbar-thumb]:bg-')
+      expect(windowControls()?.className).not.toContain('[scrollbar-width:none]')
+      cleanup()
+    } finally {
+      window.hermesDesktop = desktop
+    }
+
+    renderControls('/plain')
+    expect(windowControls()?.className).not.toContain('scrollbar')
+  })
+
   it('hides the app clusters on an overlay', () => {
     renderControls('/settings')
 
