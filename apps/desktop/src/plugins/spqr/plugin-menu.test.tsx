@@ -35,6 +35,7 @@ function registerPlugin() {
       register: vi.fn(),
       t: (key: string) => key === 'title' ? 'Library of Alexandria' : key
     },
+    onDispose: vi.fn(),
     register: (contribution: (typeof contributions)[number]) => {
       contributions.push(contribution)
       return () => undefined

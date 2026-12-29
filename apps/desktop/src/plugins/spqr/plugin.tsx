@@ -43,6 +43,8 @@ import { LibrarySettings } from './memory/LibrarySettings'
 import { MemoryView } from './memory/MemoryView'
 import { startRomanNumerals } from './numerals'
 import { SpqrSetupSettings } from './onboarding/SpqrSetupSettings'
+import { registerPreviewLocales } from './preview/i18n'
+import { $unseenResults, followOpenChat } from './preview/state'
 import { PreviewPane } from './PreviewPane'
 import {
   listenForSettingsWindowRequests,
@@ -73,6 +75,11 @@ function ForumMenu() {
   const unread = forumUnreadCount(useStore($forumBoard))
 
   return <WindowMenu badge={unread} label="Forum" paneId="spqr:everyone" />
+}
+
+/** Preview's door says when the open chat has a result the user has not looked at. */
+function PreviewMenu() {
+  return <WindowMenu badge={useStore($unseenResults)} label="Preview" paneId="spqr:preview" />
 }
 
 /** A titlebar door onto one SPQR window: one click shows it, the next hides it. */
@@ -156,6 +163,7 @@ const plugin: HermesPlugin = {
   defaultEnabled: true,
   register(ctx) {
     registerMemoryLocales(ctx.i18n)
+    registerPreviewLocales(ctx.i18n)
     ctx.registerSettingsPage({ id: 'library', title: 'Library of Alexandria', icon: 'library', render: () => <LibrarySettings /> })
     ctx.registerSettingsPage({ id: 'setup', title: 'SPQR setup', icon: 'settings-gear', render: () => <SpqrSetupSettings /> })
     // Every number in the interface is a Roman numeral while the SPQR skin is on.
@@ -260,12 +268,6 @@ const plugin: HermesPlugin = {
       render: () => <WindowMenu label="Varro" paneId="spqr:feynman" />
     })
     ctx.register({
-      id: 'preview-button',
-      area: TITLEBAR_AREAS.left,
-      order: 20.75,
-      render: () => <WindowMenu label="Preview" paneId="spqr:preview" />
-    })
-    ctx.register({
       id: 'settings-button',
       area: TITLEBAR_AREAS.left,
       order: 20.8,
@@ -334,25 +336,31 @@ const plugin: HermesPlugin = {
           render: () => <SettingsWindow plugin={window.plugin} view={window.view} />
         })
       })
+      ctx.onDispose(followOpenChat())
+      ctx.register({
+        id: 'preview',
+        area: 'panes',
+        title: 'Preview',
+        data: {
+          placement: 'main',
+          width: '480px',
+          minWidth: '280px',
+          minHeight: '240px',
+          hideOnly: true,
+          lifecycleKeepAlive: true,
+          dock: { pane: 'workspace', pos: 'right', enforce: true }
+        },
+        render: () => <PreviewPane />
+      })
+      ctx.register({
+        id: 'preview-button',
+        area: TITLEBAR_AREAS.left,
+        order: 20.75,
+        render: () => <PreviewMenu />
+      })
       restoreSettingsWindowVisibility()
       listenForSettingsWindowRequests()
     }
-
-    ctx.register({
-      id: 'preview',
-      area: 'panes',
-      title: 'Preview',
-      data: {
-        placement: 'main',
-        width: '360px',
-        minWidth: '280px',
-        minHeight: '240px',
-        hideOnly: true,
-        lifecycleKeepAlive: true,
-        dock: { pane: 'workspace', pos: 'right', enforce: true }
-      },
-      render: () => <PreviewPane />
-    })
 
     ctx.register({
       id: 'everyone',
