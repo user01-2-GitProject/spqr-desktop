@@ -52,6 +52,8 @@ const LOGIN_PATHS = [
   '.ssh'
 ]
 const LOCAL_NETWORKS = ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '100.64.0.0/10', '169.254.0.0/16']
+// The rest of what never leaves this computer or its network: itself, multicast and reserved ranges.
+const NOT_INTERNET = ['0.0.0.0/8', '127.0.0.0/8', '192.0.0.0/24', '198.18.0.0/15', '224.0.0.0/3']
 const ENV_KEPT = ['LANG', 'LC_ALL', 'TERM', 'TZ', 'USER']
 
 // Project files other programs load settings, plugins or hooks from. An editing agent may read
@@ -370,8 +372,23 @@ exec pasta --quiet --log-file "$SPQR_RUN/pasta.log" --netns-only -4 --config-net
   -t none -u none -T none -U none -- /bin/sh -c "$SPQR_NETWORK" sh "$@"
 `
 
+// The routes give a quick, clear error. A program can step around a route by naming the network
+// device itself, so the packet filter is what stops it. Its rules belong to the outer namespace,
+// where nothing in the sandbox holds a privilege.
+const packetFilter = networks => `table inet spqr {
+  chain output {
+    type filter hook output priority 0; policy drop;
+    oifname "lo" accept
+    ip daddr 169.254.1.1 meta l4proto { tcp, udp } th dport 53 accept
+${networks.map(network => `    ip daddr ${network} drop`).join('\n')}
+    meta nfproto ipv4 accept
+  }
+}
+`
+
 const NETWORK = `
 set -e
+printf %s "$SPQR_FILTER" | nft -f -
 for network in $SPQR_BLOCKED; do ip route add unreachable "$network"; done
 ip route add 169.254.1.1 via 192.0.2.1
 plain='/usr/bin/setpriv --ambient-caps=-all --inh-caps=-all'
@@ -386,6 +403,8 @@ exec $plain "$@"
 // abstract socket and signal scopes, and the system call filter refuses Unix sockets altogether: new
 // ones, pairs that could still connect elsewhere (datagram and raw), and io_uring, which would make
 // them past the filter. The kernel reads the family as 32 bits and the type as 4, and so do the rules.
+// Of the other families only the internet and netlink ones are left: some, like VSOCK, lead out of
+// the network namespace.
 const BOOTSTRAP = `
 import ctypes, errno, os, platform, resource, sys
 os.closerange(3, 65536)
@@ -419,11 +438,15 @@ def refuse(name, *matches):
         raise SystemExit("SPQR sandbox: could not refuse the system call " + name.decode())
 for name in (b"keyctl", b"add_key", b"request_key"):
     refuse(name)
+for family in set(range(32)) - {1, 2, 10, 16}:
+    refuse(b"socket", Match(0, 7, 0xFFFFFFFF, family))
+for bit in range(5, 32):
+    refuse(b"socket", Match(0, 7, 1 << bit, 1 << bit))
+refuse(b"io_uring_setup")
 if not resolve_unix:
     refuse(b"socket", Match(0, 7, 0xFFFFFFFF, 1))
     refuse(b"socketpair", Match(1, 7, 15, 2))
     refuse(b"socketpair", Match(1, 7, 15, 3))
-    refuse(b"io_uring_setup")
 if seccomp.seccomp_load(context):
     raise SystemExit("SPQR sandbox: could not load the system call filter")
 resource.setrlimit(resource.RLIMIT_CORE, (1, 1))
@@ -479,7 +502,7 @@ export function launch(options) {
   const { cwd, access, state, login, home, bridge, keyring, signal, stdin, env: hostEnv = process.env } = options
   const run = path.join(home, 'run')
 
-  for (const name of ['pasta', 'ip', 'setpriv']) required(name)
+  for (const name of ['pasta', 'ip', 'nft', 'setpriv']) required(name)
   if (keyring) required('xdg-dbus-proxy')
   for (const dir of [run, state.from]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
 
@@ -491,6 +514,7 @@ export function launch(options) {
       .flat()
       .filter(address => address.family === 'IPv4' && !address.internal)
       .map(address => `${address.address}/32`)
+    const blocked = [...new Set([...LOCAL_NETWORKS, ...own])]
 
     child = spawn(
       required('bwrap'),
@@ -514,7 +538,8 @@ export function launch(options) {
           SPQR_RELAY: BRIDGE_RELAY,
           SPQR_CLIENT: BRIDGE_CLIENT,
           SPQR_NETWORK: NETWORK,
-          SPQR_BLOCKED: [...new Set([...LOCAL_NETWORKS, ...own])].join(' ')
+          SPQR_BLOCKED: blocked.join(' '),
+          SPQR_FILTER: packetFilter([...blocked, ...NOT_INTERNET])
         }
       }
     )
