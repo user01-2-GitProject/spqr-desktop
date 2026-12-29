@@ -560,7 +560,12 @@ declare global {
           ) => Promise<string>
           stage: (repoPath: string, filePath?: null | string) => Promise<{ ok: boolean }>
           unstage: (repoPath: string, filePath?: null | string) => Promise<{ ok: boolean }>
-          revert: (repoPath: string, filePath?: null | string) => Promise<{ ok: boolean }>
+          // `confirmed`: the new files the user agreed to delete. Only SPQR looks at it.
+          revert: (repoPath: string, filePath?: null | string, confirmed?: string[]) => Promise<{ ok: boolean }>
+          untracked?: (
+            repoPath: string,
+            filePath?: null | string
+          ) => Promise<{ files: null | string[]; more: number }>
           revParse: (repoPath: string, ref?: null | string) => Promise<null | string>
           commit: (repoPath: string, message: string, push: boolean) => Promise<{ ok: boolean }>
           // Diff (staged-or-all) + recent commit subjects for drafting a
@@ -1013,6 +1018,8 @@ export interface HermesConnection {
   // 'cloud' saved-config entry resolves to a 'remote' connection under the hood
   // (cloud-auto-discovery Q3/Q6), so this never carries 'cloud'.
   mode?: 'local' | 'remote'
+  // The backend runs on this machine (SPQR's own engine), so the app reads files and git here.
+  localFiles?: boolean
   // 'native': this machine's gateway; no static token, per-call private grants.
   authMode?: 'native' | 'oauth' | 'token'
   remoteHost?: string

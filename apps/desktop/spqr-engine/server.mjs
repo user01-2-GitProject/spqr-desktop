@@ -384,6 +384,17 @@ function projectSessionsPayload(projects, projectId, sessions) {
   return { project }
 }
 
+// One form field per default setting, as Hermes builds its own.
+function configFields(config, parents = []) {
+  return Object.assign({}, ...Object.entries(config).map(([key, value]) => {
+    const route = [...parents, key]
+    if (key === '_config_version') return {}
+    if (isPlainObject(value)) return configFields(value, route)
+    const type = Array.isArray(value) ? 'list' : ['boolean', 'number'].includes(typeof value) ? typeof value : 'string'
+    return { [route.join('.')]: { type, category: parents[0] ?? 'general' } }
+  }))
+}
+
 // GET routes the app calls at startup. Values follow upstream app defaults, with
 // provider updates, logins, and external gateway state turned off in this local fixture.
 const GET = (SPQR_HOME, CWD, configState, projectsState, sessionsProvider) => ({
@@ -392,6 +403,7 @@ const GET = (SPQR_HOME, CWD, configState, projectsState, sessionsProvider) => ({
   '/api/config': url =>
     url.searchParams.get('include_defaults') === 'false' ? configState.saved() : configState.current(),
   '/api/config/defaults': () => structuredClone(configState.defaults),
+  '/api/config/schema': () => ({ fields: configFields(configState.defaults) }),
   '/api/cron/jobs': () => fixture('cron_jobs', SPQR_HOME, CWD),
   '/api/fs/default-cwd': () => ({ cwd: CWD, branch: gitBranch(CWD) }),
   '/api/model/info': () => modelInfo(),
@@ -399,7 +411,8 @@ const GET = (SPQR_HOME, CWD, configState, projectsState, sessionsProvider) => ({
   '/api/profiles': () => fixture('profiles', SPQR_HOME, CWD),
   '/api/profiles/active': () => fixture('profiles_active', SPQR_HOME, CWD),
   '/api/profiles/sessions': url => {
-    const sessions = sessionsProvider(Number(url.searchParams.get('limit')) || 50)
+    const archivedOnly = url.searchParams.get('archived') === 'only'
+    const sessions = archivedOnly ? [] : sessionsProvider(Number(url.searchParams.get('limit')) || 50)
 
     return {
       ...fixture('profiles_sessions', SPQR_HOME, CWD),
@@ -502,6 +515,38 @@ export async function startSpqrEngine({
     }
   }
 
+  // Rename and delete from the sidebar. The app asks for a snapshot first; the wording of that 404
+  // is how it learns that this backend does not use them.
+  async function changeSavedChat(req, res, [, encoded, snapshot]) {
+    if (snapshot) {
+      req.resume()
+      return send(res, 404, { detail: 'No such API endpoint' })
+    }
+
+    try {
+      const session_id = decodeURIComponent(encoded)
+      const raw = await readBody(req, 16 * 1024)
+
+      if (req.method === 'DELETE') {
+        await chat['session.delete']({ session_id })
+        return send(res, 200, { ok: true })
+      }
+
+      const body = JSON.parse(raw)
+
+      if (!isPlainObject(body) || typeof body.title !== 'string') {
+        return send(res, 400, { detail: 'SPQR can rename a chat, but not archive, pin or mark it' })
+      }
+
+      return send(res, 200, { ok: true, title: chat['session.title']({ session_id, title: body.title }).title })
+    } catch (error) {
+      if (error?.status === 413) return send(res, 413, { detail: 'Request is too large' })
+      if (error instanceof SyntaxError || error instanceof URIError) return send(res, 400, { detail: 'Invalid request' })
+      if (/unknown session/.test(error?.message)) return send(res, 404, { detail: 'Session not found' })
+      return send(res, 500, { detail: String(error?.message || error) })
+    }
+  }
+
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost')
 
@@ -542,6 +587,12 @@ export async function startSpqrEngine({
         if (error instanceof SyntaxError) return send(res, 400, { detail: 'Invalid JSON' })
         return send(res, 500, { detail: String(error?.message || error) })
       }
+    }
+
+    const savedChat = url.pathname.match(/^\/api\/sessions\/([^/]+)(\/mutation-snapshot)?$/)
+
+    if (savedChat && (req.method === 'PATCH' || req.method === 'DELETE' || savedChat[2])) {
+      return changeSavedChat(req, res, savedChat)
     }
 
     if (req.method === 'GET') {

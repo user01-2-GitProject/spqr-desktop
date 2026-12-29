@@ -100,6 +100,13 @@ test('primary remote descriptor preserves the effective SSH dialing identity', (
   assert.equal(connection.ssh?.effectiveConfigFingerprint, 'effective-config')
 })
 
+test('only a backend on this machine is marked as sharing local files', () => {
+  const remote = { baseUrl: 'http://127.0.0.1:1', token: 't', wsUrl: 'ws://127.0.0.1:1' }
+
+  assert.equal(createPrimaryRemoteConnection({ ...remote, localFiles: true }, [], {}).localFiles, true)
+  assert.ok(!('localFiles' in createPrimaryRemoteConnection(remote, [], {})))
+})
+
 test('primary remote descriptor keeps legacy unregistered routes unqualified', () => {
   const connection = createPrimaryRemoteConnection(
     {

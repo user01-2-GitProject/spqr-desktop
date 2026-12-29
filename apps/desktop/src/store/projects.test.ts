@@ -5,7 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NO_PROJECT_ID, type SidebarProjectTree } from '@/app/chat/sidebar/projects/workspace-groups'
 import { $sidebarAgentsGrouped, setSidebarAgentsGrouped } from '@/store/layout'
 import { $activeGatewayProfile, $profiles, $profileScope, ALL_PROFILES, setShowAllProfiles } from '@/store/profile'
-import { $currentCwd, $selectedStoredSessionId, $sessions, applyConfiguredDefaultProjectDir } from '@/store/session'
+import {
+  $connection,
+  $currentCwd,
+  $selectedStoredSessionId,
+  $sessions,
+  applyConfiguredDefaultProjectDir
+} from '@/store/session'
 import { deferred } from '@/test/deferred'
 import type { ProjectInfo } from '@/types/hermes'
 
@@ -241,6 +247,21 @@ describe('projects RPC profile forwarding', () => {
 })
 
 describe('resolveNewSessionCwd', () => {
+  it("opens the remembered project in SPQR, where the engine runs a bare chat there anyway", () => {
+    applyConfiguredDefaultProjectDir(null)
+    $projects.set([{ id: 'p1', primary_path: '/work/demo' } as never])
+    $activeProjectId.set('p1')
+    $connection.set({ localFiles: true, mode: 'remote' } as never)
+    expect(resolveNewSessionCwd()).toBe('/work/demo')
+
+    $connection.set({ mode: 'remote' } as never)
+    expect(resolveNewSessionCwd()).toBe('')
+
+    $connection.set(null)
+    $projects.set([])
+    $activeProjectId.set(null)
+  })
+
   beforeEach(() => {
     $projectScope.set(ALL_PROJECTS)
     applyConfiguredDefaultProjectDir('/home/user/configured')

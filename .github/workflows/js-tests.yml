@@ -94,6 +94,10 @@ jobs:
       # not an empty run, because an empty run reports green after it checks
       # nothing.
       - name: Run all workspace checks
+        env:
+          # This runner has no bubblewrap, pasta, agent programs or Landlock 9, so the tests that
+          # prove SPQR's agent sandbox can not run here. Run them on a computer that has them.
+          SPQR_SKIP_SANDBOX_TESTS: '1'
         run: node .github/scripts/run-workspace-checks.mjs
       - name: Check the checkout is clean
         # Last step of every job (tests/ci/test_clean_worktree_check.py): a test or CI step that

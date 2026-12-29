@@ -27,6 +27,7 @@ function cleanMessage(m) {
     at: Number.isFinite(m.at) ? m.at : 0
   }
   if (typeof m.access === 'string') out.access = m.access
+  if (Array.isArray(m.files)) out.files = m.files.filter(f => typeof f === 'string')
   return out
 }
 

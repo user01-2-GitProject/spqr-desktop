@@ -33,6 +33,7 @@ interface ResolvedPrimaryRemote {
   baseUrl: string
   connectionId?: string
   headers?: Record<string, string>
+  localFiles?: boolean
   remoteHermesVersion?: string
   remoteHost?: string
   remoteKind?: 'cloud' | 'ssh' | 'url'
@@ -68,6 +69,7 @@ export function createPrimaryRemoteConnection<State extends object>(
     remoteHost: remote.remoteHost,
     remoteKind: remote.remoteKind,
     remoteHermesVersion: remote.remoteHermesVersion,
+    ...(remote.localFiles ? { localFiles: true } : {}),
     ...(remote.connectionId ? { connectionId: remote.connectionId } : {}),
     ...(remote.ssh ? { ssh: remote.ssh } : {}),
     // fetchJsonForBackend reads descriptor.headers for every REST call; the

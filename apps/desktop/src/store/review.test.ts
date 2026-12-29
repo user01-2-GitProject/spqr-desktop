@@ -497,6 +497,20 @@ describe('revert confirm dialog', () => {
     expect(review.revert).toHaveBeenCalledWith('/repo', 'a.ts')
   })
 
+  it('in SPQR the dialog names the new files, and only those are deleted', async () => {
+    const review = stubReview({ untracked: vi.fn(async () => ({ files: ['mine.txt'], more: 2 })) })
+
+    Object.assign(window.hermesDesktop!, { deepLinkSchemes: ['spqr'] })
+    requestRevert(null)
+    await vi.waitFor(() => expect($reviewRevertTarget.get()).toEqual({ deletes: ['mine.txt'], more: 2, path: null }))
+    await confirmRevert()
+    expect(review.revert).toHaveBeenCalledWith('/repo', null, ['mine.txt'])
+
+    review.untracked.mockRejectedValueOnce(new Error('no'))
+    requestRevert(null)
+    await vi.waitFor(() => expect($reviewRevertTarget.get()?.deletes).toEqual([]))
+  })
+
   it('confirmRevert is a no-op when nothing is pending', async () => {
     const review = stubReview()
     $reviewRevertTarget.set(undefined)

@@ -28,6 +28,7 @@ import { refreshProjects, refreshProjectTree } from '@/store/projects'
 import {
   $activeSessionId,
   $busy,
+  $connection,
   $currentCwd,
   $messagingSessions,
   $selectedStoredSessionId,
@@ -1469,6 +1470,11 @@ export function useBackgroundSync({
   useEffect(() => {
     if (gatewayState !== 'open') {
       return
+    }
+
+    // SPQR does not mount the sidebar that loads these.
+    if ($connection.get()?.localFiles) {
+      void refreshProjects()
     }
 
     return $projectsChangeTick.listen(tick => {
