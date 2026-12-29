@@ -853,5 +853,10 @@ describe('a folder without git', () => {
     expect(review.revert).toHaveBeenLastCalledWith('/plain', null, [], 'second')
     expect($reviewRefused.get()).toBe('undoRefusedWorking')
     expect($reviewPlain.get()?.seen).toBe('third')
+
+    review.revert.mockRejectedValueOnce(new Error('Not undone: a.txt'))
+    seen = 'fourth'
+    await expect(revertReviewFile(null, [], 'third')).rejects.toThrow('Not undone: a.txt')
+    expect($reviewPlain.get()?.seen).toBe('fourth')
   })
 })

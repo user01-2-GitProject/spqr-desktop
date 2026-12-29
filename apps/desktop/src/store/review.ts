@@ -559,7 +559,12 @@ export async function revertReviewFile(path: null | string, deletes?: string[], 
 
   const result = await (seen === undefined
     ? desktopGit()?.review?.revert(cwd ?? '', path, ...(deletes ? [deletes] : []))
-    : desktopGit()?.review?.revert(cwd ?? '', path, deletes ?? [], seen))
+    : desktopGit()
+        ?.review?.revert(cwd ?? '', path, deletes ?? [], seen)
+        .catch(async error => {
+          await afterMutation()
+          throw error
+        }))
 
   if (result?.refused && repoCwd() === cwd) {
     $reviewRefused.set(result.refused === 'working' ? 'undoRefusedWorking' : 'undoRefusedChanged')

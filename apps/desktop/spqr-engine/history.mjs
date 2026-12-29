@@ -6,7 +6,7 @@
 // is only the work tree: nothing is written there but what an undo restores.
 
 import { execFile } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
@@ -20,6 +20,7 @@ const DEPENDENCIES = ['node_modules', 'bower_components', '.venv', 'venv', '__py
 const EXCLUDES = DEPENDENCIES.flatMap(name => ['-x', `${name}/`])
 const MAX_OUTPUT = 64 * 1024 * 1024
 const NOTES = 'spqr.json'
+const UNDOING = 'undoing'
 
 // The user's and the project's settings are never read, and these attributes outrank the project's:
 // every file is stored and restored byte for byte.
@@ -57,10 +58,46 @@ export function setHistoryHome(engineHome) {
 
       if (current !== file && !fs.existsSync(current)) fs.renameSync(file, current)
       else if (/\.(old|tmp-\w+)$/.test(name)) fs.rmSync(file, { recursive: true, force: true })
+      else if (fs.existsSync(path.join(file, UNDOING))) settle(file, JSON.parse(fs.readFileSync(path.join(file, NOTES), 'utf8')).folder)
     }
   } catch (error) {
     console.error(`[spqr-engine] could not clean up the undo copies: ${error?.message || error}`)
   }
+}
+
+// An undo works in a folder of its own inside the project, because only there a file can be put in
+// place in one step. This ends it, also one that a crash cut off: what was set aside goes back to
+// where it was, unless something has come there, and the working folder goes.
+function settle(store, folder) {
+  const record = path.join(store, UNDOING)
+
+  if (!fs.existsSync(record) || !fs.existsSync(folder)) return
+
+  const name = fs.readFileSync(record, 'utf8')
+
+  // A record that was cut off names nothing, and nothing was written yet.
+  if (/^\.spqr-undo-[0-9a-f]{16}$/.test(name)) {
+    const aside = path.join(folder, name, 'aside')
+
+    for (const entry of fs.existsSync(aside) ? fs.readdirSync(aside, { recursive: true, withFileTypes: true }) : []) {
+      const from = path.join(entry.parentPath, entry.name)
+      const back = path.join(folder, path.relative(aside, from))
+
+      if (entry.isDirectory()) continue
+
+      try {
+        if (fs.lstatSync(back, { throwIfNoEntry: false })) continue
+        fs.mkdirSync(path.dirname(back), { recursive: true })
+        fs.renameSync(from, back)
+      } catch (error) {
+        if (!['EEXIST', 'ENOTDIR'].includes(error.code)) throw error
+      }
+    }
+
+    fs.rmSync(path.join(folder, name), { recursive: true, force: true })
+  }
+
+  fs.rmSync(record, { force: true })
 }
 
 function environment(store, folder) {
@@ -403,7 +440,8 @@ export async function changesIn(history, file) {
   const only = ['--', ...(file ? [file] : [])]
   const diff = ['diff', '--no-ext-diff', '--no-textconv', '--no-renames', '-z']
   const own = new Set(standIns())
-  const theirs = name => !own.has(path.join(folder, name))
+  const working = await fsp.readFile(path.join(store, UNDOING), 'utf8').catch(() => null)
+  const theirs = name => !own.has(path.join(folder, name)) && !(working && name.startsWith(`${working}/`))
   const [statuses, others, dependencies, notes] = await Promise.all([
     git(store, folder, [...diff, '--name-status', ...only]).then(parts),
     git(store, folder, ['ls-files', '-o', '-z', ...EXCLUDES, ...only]).then(parts),
@@ -473,36 +511,47 @@ export function keepChanges(history, seen) {
 
   if (isEdited(folder)) return Promise.resolve('working')
 
-  return queued(store, async () =>
-    (await unchanged()) && (await save(store, folder, { nested: true, unchanged })) ? null : 'changed'
-  )
+  return queued(store, async () => {
+    settle(store, folder)
+
+    return (await unchanged()) && (await save(store, folder, { nested: true, unchanged })) ? null : 'changed'
+  })
 }
 
 const kindOf = file => fsp.lstat(file).catch(() => null)
 
-async function holdsFiles(dir) {
-  for (const entry of await fsp.readdir(dir, { withFileTypes: true })) {
-    if (!entry.isDirectory() || (await holdsFiles(path.join(dir, entry.name)))) return true
+async function holdsFiles(folder, below, leaving) {
+  for (const entry of await fsp.readdir(path.join(folder, below), { withFileTypes: true })) {
+    const name = `${below}/${entry.name}`
+
+    if (entry.isDirectory() ? await holdsFiles(folder, name, leaving) : !leaving.has(name)) return true
   }
 
   return false
 }
 
-// git would delete whatever stands where it restores a file: a folder with everything in it, or a
-// file or link in place of a folder. The parent folders that are gone are added to `missing`.
-async function isBlocked(folder, name, missing) {
-  const above = name.split('/').slice(0, -1).map((_, i, all) => `${all.slice(0, i + 1).join('/')}/`)
+// Whether something stands where a file is to be restored: a folder with files in it, or a file or
+// link in place of a folder. What is in `leaving` does not count.
+async function isBlocked(folder, name, leaving) {
+  const above = name.split('/').slice(0, -1).map((_, i, all) => all.slice(0, i + 1).join('/'))
 
   for (const dir of above) {
-    const stat = await kindOf(path.join(folder, dir.slice(0, -1)))
+    const stat = await kindOf(path.join(folder, dir))
 
-    if (!stat) missing.add(dir)
-    else if (!stat.isDirectory()) return true
+    if (!stat || leaving.has(dir)) return false
+    if (!stat.isDirectory()) return true
   }
 
-  const file = path.join(folder, name)
+  return Boolean((await kindOf(path.join(folder, name)))?.isDirectory() && (await holdsFiles(folder, name, leaving)))
+}
 
-  return Boolean((await kindOf(file))?.isDirectory() && (await holdsFiles(file)))
+// Whether files can be put in and taken from the folder that `name` is in, or the nearest above it.
+async function isLocked(folder, name) {
+  let dir = path.dirname(path.join(folder, name))
+
+  while (dir !== folder && !(await kindOf(dir))?.isDirectory()) dir = path.dirname(dir)
+
+  return fsp.access(dir, fs.constants.W_OK | fs.constants.X_OK).then(() => false, () => true)
 }
 
 async function setMode(file, mode) {
@@ -522,88 +571,141 @@ async function removeEmpty(dir) {
   await fsp.rmdir(dir)
 }
 
-// Takes away what stands at `name`, unless it is no longer what the list showed.
-async function takeAway(folder, name, state) {
-  const file = path.join(folder, name)
-  const stat = await kindOf(file)
+// Whether nothing stands at `name`, or still what the list showed. A folder there is looked into later.
+async function isAsListed(folder, name, state) {
+  const stat = await kindOf(path.join(folder, name))
 
-  if (!stat) return true
-
-  if (stat.isDirectory()) {
-    return removeEmpty(file).then(
-      () => true,
-      error => {
-        if (['ENOTEMPTY', 'ENOTDIR'].includes(error.code)) return false
-        throw error
-      }
-    )
-  }
+  if (!stat || stat.isDirectory()) return true
 
   // Without the change time: removing another hard link to the same file moves it.
   const now = await stateOf(folder, { path: name, status: state[1] })
 
-  if (now.slice(0, -1).join('\0') !== state.slice(0, -1).join('\0')) return false
-  await fsp.unlink(file)
+  return now.slice(0, -1).join('\0') === state.slice(0, -1).join('\0')
+}
 
-  return true
+// How many bytes the saved contents of these files take on the disk of the folder.
+async function sizeOf(store, folder, names) {
+  const wanted = new Set(names)
+  const hashes = parts(await git(store, folder, ['ls-files', '-s', '-z']))
+    .map(entry => entry.split('\t'))
+    .filter(([, ...name]) => wanted.has(name.join('\t')))
+    .map(([entry]) => entry.split(' ')[1])
+  const sizes = await git(store, folder, ['cat-file', '--batch-check=%(objectsize)'], { input: `${hashes.join('\n')}\n` })
+
+  return sizes.trim().split('\n').reduce((sum, size) => sum + Number(size), 0)
+}
+
+const someOf = names => names.slice(0, 5).join(', ') + (names.length > 5 ? ` and ${names.length - 5} more` : '')
+
+function whyNot(error) {
+  const text = `${error?.code} ${error?.message} ${error?.stderr}`
+
+  if (/ENOSPC|EDQUOT|No space left|quota exceeded/i.test(text)) return 'there is not enough free space on the disk'
+  if (/EACCES|EPERM|EROFS|Permission denied|Read-only/i.test(text)) return 'SPQR may not write there'
+
+  return String(error?.stderr || error?.message || error).trim()
 }
 
 /**
  * Undo one file, or all with `file` null, if that is still what the list with this `seen` showed.
  * Of the new files only those in `confirmed` are deleted. Returns why something was left, or null.
+ *
+ * The old contents are written first, all of them, next to the project's files; then each is put in
+ * place in one step; new files are deleted last. So an undo that stops halfway leaves every file
+ * either as it was or restored, and the list shows what is still to undo.
  */
 export function undoChanges(history, file, confirmed, seen) {
   requireCopy(history)
 
   return queued(history.store, async () => {
     const { folder, store } = history
+
+    settle(store, folder)
+
     const { changed, created, modes, seen: now, states } = await changesIn(history, file)
 
     if (isEdited(folder)) return 'working'
     if (now !== seen) return 'changed'
 
     const listed = new Map(states.map(state => [state[0], state]))
-    const missing = new Set()
-    const [restored, blocked, failed] = [[], [], []]
-    let refused = null
+    const names = changed.map(entry => entry.path)
+    const leaving = new Set(created.filter(name => confirmed.includes(name)))
+    const [blocked, locked] = [[], []]
 
-    const clear = async name => {
-      try {
-        if (await takeAway(folder, name, listed.get(name))) return true
-        refused = 'changed'
-      } catch (error) {
-        failed.push(error)
-      }
-
-      return false
-    }
-
-    for (const name of created.filter(entry => confirmed.includes(entry))) await clear(name)
-
-    for (const { path: name } of changed) {
-      if (await isBlocked(folder, name, missing)) blocked.push(name)
-      else if (await clear(name)) restored.push(name)
-    }
-
-    // Without -f git leaves a file alone that was written after the old one was taken away.
-    if (restored.length) {
-      await git(store, folder, ['checkout-index', '-z', '--stdin'], { input: restored.join('\0') }).catch(error => {
-        if (!String(error.stderr).trim().split('\n').every(line => line.endsWith('already exists, no checkout'))) throw error
-        refused = 'changed'
-      })
-    }
-
-    for (const name of [...restored, ...[...missing].sort().reverse()]) {
-      const stat = await kindOf(path.join(folder, name))
-
-      if (stat && !stat.isSymbolicLink()) await setMode(path.join(folder, name), modes[name])
-    }
-
-    if (failed.length) throw failed[0]
+    for (const name of names) if (await isBlocked(folder, name, leaving)) blocked.push(name)
+    for (const name of [...names, ...leaving]) if (await isLocked(folder, name)) locked.push(name)
 
     if (blocked.length) {
-      throw new Error(`Not undone, because something else has taken the place: ${blocked.join(', ')}. Undo or move that first.`)
+      throw new Error(`Nothing was undone, because something else has taken the place of ${someOf(blocked)}. Undo or move that first.`)
     }
+    if (locked.length) throw new Error(`Nothing was undone, because SPQR may not write where these files are: ${someOf(locked)}.`)
+
+    const work = `.spqr-undo-${randomBytes(8).toString('hex')}`
+    const inWay = [...leaving].filter(name => names.some(other => other.startsWith(`${name}/`) || name.startsWith(`${other}/`)))
+    const missing = new Set()
+    const failed = []
+    let refused = null
+    let reason
+
+    const attempt = async (name, job) => {
+      try {
+        if (!(await isAsListed(folder, name, listed.get(name)))) refused = 'changed'
+        else await job(path.join(folder, name))
+      } catch (error) {
+        if (['ENOTEMPTY', 'ENOTDIR'].includes(error.code)) {
+          refused = 'changed'
+        } else {
+          failed.push(name)
+          reason ??= whyNot(error)
+        }
+      }
+    }
+
+    try {
+      if (names.length) {
+        try {
+          const { bavail, bsize } = await fsp.statfs(folder)
+
+          if (bavail * bsize < (await sizeOf(store, folder, names)) + names.length * bsize) throw Object.assign(new Error(), { code: 'ENOSPC' })
+          await fsp.writeFile(path.join(store, UNDOING), work)
+          await git(store, folder, ['checkout-index', '-z', '--stdin', `--prefix=${work}/new/`], { input: names.join('\0') })
+        } catch (error) {
+          throw new Error(`Nothing was undone, because ${whyNot(error)}.`)
+        }
+      }
+
+      for (const name of inWay) {
+        await attempt(name, async from => {
+          const to = path.join(folder, work, 'aside', name)
+
+          await fsp.mkdir(path.dirname(to), { recursive: true })
+          await fsp.rename(from, to)
+        })
+      }
+
+      for (const name of names) {
+        await attempt(name, async target => {
+          const from = path.join(folder, work, 'new', name)
+
+          if (await isBlocked(folder, name, new Set())) throw Object.assign(new Error(), { code: 'ENOTEMPTY' })
+          if (!(await kindOf(from)).isSymbolicLink()) await setMode(from, modes[name])
+
+          for (let dir = path.dirname(name); dir !== '.' && !(await kindOf(path.join(folder, dir))); dir = path.dirname(dir)) missing.add(`${dir}/`)
+          await fsp.mkdir(path.dirname(target), { recursive: true })
+          if ((await kindOf(target))?.isDirectory()) await removeEmpty(target)
+          await fsp.rename(from, target)
+        })
+      }
+
+      if (!failed.length) {
+        for (const name of [...leaving].filter(entry => !inWay.includes(entry))) await attempt(name, target => fsp.unlink(target))
+      }
+      for (const dir of [...missing].sort().reverse()) await setMode(path.join(folder, dir), modes[dir])
+    } finally {
+      settle(store, folder)
+    }
+
+    if (failed.length) throw new Error(`Not undone: ${someOf(failed)}, because ${reason}. Undo again to finish.`)
 
     return refused
   })

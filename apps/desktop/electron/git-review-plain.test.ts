@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -456,25 +456,206 @@ test('a file written while Undo is at work stays, and the rest is undone', async
   fs.rmSync(at('dir'), { recursive: true })
   fs.mkdirSync(at('dir/d.txt/empty'), { recursive: true })
   write('new.txt')
+  write('other.txt')
 
-  const unlink = fs.promises.unlink
+  const { rename } = fs.promises
 
-  const spy = vi.spyOn(fs.promises, 'unlink').mockImplementation(async file => {
-    await unlink(file)
-
-    if (file === at('new.txt')) {
+  const spy = vi.spyOn(fs.promises, 'rename').mockImplementation(async (from, to) => {
+    if (to === at('a.txt')) {
       write('b.txt', 'mine\n')
+      write('new.txt', 'mine too\n')
+      assert.deepEqual((await list()).files.filter(file => file.path.includes('spqr-undo')), [])
     }
 
-    if (file === at('a.txt')) {
-      write('a.txt', 'mine too\n')
-    }
+    await rename(from, to)
   })
 
-  assert.deepEqual(await undoAll(), { ok: false, refused: 'changed' })
-  spy.mockRestore()
-  assert.deepEqual(names.map(read), ['mine too\n', 'mine\n', 'before\n', 'before\n'])
-  assert.deepEqual(await rows(), ['M a.txt', 'M b.txt'])
+  const result = await undoAll().finally(() => spy.mockRestore())
+
+  assert.deepEqual(result, { ok: false, refused: 'changed' })
+  assert.deepEqual(names.map(read), ['before\n', 'mine\n', 'before\n', 'before\n'])
+  assert.deepEqual(await rows(), ['M b.txt', '? new.txt'])
+  assert.equal(read('new.txt'), 'mine too\n')
+})
+
+// Files that were edited, deleted and made, two of them in the way of what comes back.
+async function tangle() {
+  const kept = ['a.txt', 'b.txt', 'dir/inner.txt', 'file.txt', 'sub/deep/c.txt']
+
+  kept.forEach(name => write(name, `${name} before\n`, 0o640))
+  await prepareUndo(folder)
+
+  const before = listing()
+
+  for (const name of ['dir', 'sub', 'file.txt']) {
+    fs.rmSync(at(name), { recursive: true })
+  }
+
+  const mine = { 'a.txt': 'edited a\n', 'b.txt': 'edited b\n', dir: 'a file now\n', 'file.txt/made.txt': 'made\n', 'new.txt': 'new\n' }
+
+  Object.entries(mine).forEach(([name, text]) => write(name, text))
+
+  return { before, kept, mine }
+}
+
+// Every file is the user's or the restored one, new files are all there, and nothing else is.
+function assertNothingLost({ kept, mine }: Awaited<ReturnType<typeof tangle>>) {
+  const now = new Map(listing().filter(line => !line.includes('/ ')).map(line => [line.split(' ')[0], read(line.split(' ')[0])]))
+
+  for (const [name, text] of Object.entries(mine)) {
+    const restored = kept.filter(other => other === name || other.startsWith(`${name}/`) || name.startsWith(`${other}/`))
+
+    assert.ok(now.get(name) === text || restored.some(other => now.get(other) === `${other} before\n`), name)
+  }
+
+  for (const [name, text] of now) {
+    assert.ok([(mine as Record<string, string>)[name], `${name} before\n`].includes(text), name)
+  }
+}
+
+test('an undo that stops at any file loses nothing, says what is left, and a second one finishes it', async () => {
+  for (const code of ['ENOSPC', 'EACCES']) {
+    for (let stop = 1; ; stop++) {
+      fs.rmSync(folder, { force: true, recursive: true })
+      fs.mkdirSync(folder)
+      await forgetHistories(() => false)
+
+      const work = await tangle()
+      const { rename } = fs.promises
+      let calls = 0
+
+      const spy = vi.spyOn(fs.promises, 'rename').mockImplementation(async (from, to) => {
+        if (++calls === stop) {
+          throw Object.assign(new Error(code), { code })
+        }
+
+        await rename(from, to)
+      })
+
+      const outcome = await undoAll()
+        .catch(error => error.message)
+        .finally(() => spy.mockRestore())
+
+      if (calls < stop) {
+        assert.deepEqual(listing(), work.before)
+
+        break
+      }
+
+      assert.match(outcome, code === 'ENOSPC' ? /^Not undone: .*not enough free space/ : /^Not undone: .*may not write/)
+      assertNothingLost(work)
+      assert.equal(read('new.txt'), 'new\n')
+      assert.deepEqual(await undoAll(), { ok: true })
+      assert.deepEqual(listing(), work.before)
+    }
+  }
+})
+
+test('an undo cut off by a crash loses nothing, and after the next start a second one finishes it', async () => {
+  const engineFile = new URL('../spqr-engine/history.mjs', import.meta.url).href
+
+  const script = `
+    import fsp from 'node:fs/promises'
+    import { changesIn, historyFor, setHistoryHome, undoChanges } from ${JSON.stringify(engineFile)}
+    const [engine, folder, stop] = process.argv.slice(1)
+    let calls = 0
+    for (const name of ['rename', 'unlink']) {
+      const real = fsp[name]
+      fsp[name] = async (...args) => {
+        if (++calls === Number(stop)) process.kill(process.pid, 'SIGKILL')
+        await real(...args)
+      }
+    }
+    setHistoryHome(engine)
+    const history = await historyFor(folder)
+    const { created, seen } = await changesIn(history)
+    await undoChanges(history, null, created, seen)
+  `
+
+  for (let stop = 1, killed = true; killed; stop++) {
+    fs.rmSync(folder, { force: true, recursive: true })
+    fs.mkdirSync(folder)
+    await forgetHistories(() => false)
+
+    const work = await tangle()
+
+    killed = spawnSync(process.execPath, ['--input-type=module', '-e', script, engine, folder, String(stop)]).signal === 'SIGKILL'
+    setHistoryHome(engine)
+    assertNothingLost(work)
+
+    if (killed) {
+      assert.deepEqual(await undoAll(), { ok: true })
+    }
+
+    assert.deepEqual(listing(), work.before)
+    assert.ok(stop > 5 || killed)
+  }
+
+  fs.writeFileSync(path.join(store(), stores()[0], 'undoing'), '')
+  setHistoryHome(engine)
+  assert.ok(fs.existsSync(at('a.txt')))
+})
+
+test.skipIf(spawnSync('bwrap', ['--dev-bind', '/', '/', 'true']).status !== 0)('on a full disk nothing is undone and nothing is lost', () => {
+  const script = `
+    import assert from 'node:assert/strict'
+    import { randomBytes } from 'node:crypto'
+    import fs from 'node:fs'
+    import { changesIn, historyFor, prepareUndo, setHistoryHome, undoChanges } from ${JSON.stringify(new URL('../spqr-engine/history.mjs', import.meta.url).href)}
+    const [engine, folder] = process.argv.slice(1)
+    const big = () => randomBytes(1_200_000)
+    const undo = async () => {
+      const history = await historyFor(folder)
+      const { created, seen } = await changesIn(history)
+      return undoChanges(history, null, created, seen)
+    }
+    process.chdir(folder)
+    const before = big(), mine = big()
+    fs.writeFileSync('big.bin', before)
+    fs.writeFileSync('small.txt', 'before')
+    setHistoryHome(engine)
+    await prepareUndo(folder)
+    fs.writeFileSync('big.bin', mine)
+    fs.writeFileSync('small.txt', 'mine')
+    fs.writeFileSync('made.bin', big())
+    await assert.rejects(undo(), /^Error: Nothing was undone, because there is not enough free space/)
+    assert.deepEqual(fs.readdirSync('.').sort(), ['big.bin', 'made.bin', 'small.txt'])
+    assert.ok(fs.readFileSync('big.bin').equals(mine))
+    assert.equal(fs.readFileSync('small.txt', 'utf8'), 'mine')
+    fs.rmSync('made.bin')
+    assert.equal(await undo(), null)
+    assert.ok(fs.readFileSync('big.bin').equals(before))
+  `
+
+  const { status, stderr } = spawnSync(
+    'bwrap',
+    [
+      ...['--dev-bind', '/', '/', '--size', '3000000', '--tmpfs', folder],
+      ...[process.execPath, '--input-type=module', '-e', script, engine, folder]
+    ],
+    { encoding: 'utf8' }
+  )
+
+  assert.equal(status, 0, stderr)
+})
+
+test('an undo that may not write somewhere changes nothing at all', async () => {
+  write('a.txt', 'one\n')
+  write('sub/b.txt', 'one\n')
+  await prepareUndo(folder)
+  write('a.txt', 'two\n')
+  write('sub/b.txt', 'two\n')
+  write('new.txt')
+  fs.chmodSync(at('sub'), 0o555)
+
+  try {
+    await assert.rejects(undoAll(), /Nothing was undone, because SPQR may not write .*sub\/b\.txt/)
+    assert.deepEqual([read('a.txt'), fs.existsSync(at('new.txt'))], ['two\n', true])
+  } finally {
+    fs.chmodSync(at('sub'), 0o755)
+  }
+
+  assert.deepEqual(await undoAll(), { ok: true })
 })
 
 test('a new link counts as one line, and what it points to is never read', async () => {
