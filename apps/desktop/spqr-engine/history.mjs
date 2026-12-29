@@ -13,12 +13,11 @@ import path from 'node:path'
 
 import { isWithin, standIns } from './brains/process.mjs'
 
-export const LIMITS = { files: 20_000, bytes: 500_000_000, ms: 60_000 }
+export const LIMITS = { files: 20_000, bytes: 500_000_000, ms: 60_000, free: 200_000_000 }
 
 // Installed by a tool from a list that is in the folder, and often larger than all the rest.
 const DEPENDENCIES = ['node_modules', 'bower_components', '.venv', 'venv', '__pycache__']
 const EXCLUDES = DEPENDENCIES.flatMap(name => ['-x', `${name}/`])
-const FREE_SPACE_LEFT = 200_000_000
 const MAX_OUTPUT = 64 * 1024 * 1024
 const NOTES = 'spqr.json'
 
@@ -245,7 +244,7 @@ async function save(store, folder, { nested = false } = {}) {
     const { bytes, files, leftOut, modes } = await scan(folder, { nested, until })
     const disk = await fsp.statfs(home)
 
-    if (disk.bavail * disk.bsize < bytes + FREE_SPACE_LEFT) throw Object.assign(new Error(), { code: 'ENOSPC' })
+    if (disk.bavail * disk.bsize < bytes + LIMITS.free) throw Object.assign(new Error(), { code: 'ENOSPC' })
 
     next = await fsp.mkdtemp(`${store}.tmp-`)
     await git(next, folder, ['init', '-q', '--template='], { until })

@@ -11,6 +11,7 @@ import { repoStatus, reviewCommit, reviewCommitContext, reviewList, reviewRevert
 import { makeBrain, SPECS } from '../spqr-engine/brains/cli.mjs'
 import { loginFor } from '../spqr-engine/brains/logins.mjs'
 import { chatRpc } from '../spqr-engine/chat.mjs'
+import { prepareUndo, setHistoryHome } from '../spqr-engine/history.mjs'
 import { clearPlaceholders, findProgram, launch, projectRefusal } from '../spqr-engine/brains/process.mjs'
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -647,6 +648,32 @@ test.skipIf(skipSandbox)('the app never shows, commits or undoes a stand-in whil
   })
   assert.ok(!fs.existsSync(path.join(project, 'opencode.jsonc')))
   assert.equal(fs.readFileSync(path.join(project, '.mcp.json'), 'utf8'), '{"mine":1}')
+})
+
+test.skipIf(skipSandbox)('in a folder without git the stand-ins are never shown, kept or undone either', async () => {
+  const shown = async () => (await reviewList(project, 'uncommitted', null, 'git')).files.map(f => f.path)
+  const undo = async () => reviewRevert(project, null, 'git', (await reviewUntracked(project, null, 'git')).files)
+
+  fs.rmSync(path.join(project, '.git'), { recursive: true })
+  write(path.join(project, 'opencode.json'), '{"mine":true}')
+  setHistoryHome(engine)
+  await prepareUndo(project)
+  fs.rmSync(path.join(project, 'opencode.json'))
+
+  await whileEditing(async () => {
+    write(path.join(project, 'sub/new.txt'), 'new')
+    assert.ok(fs.existsSync(path.join(project, '.mcp.json')) && fs.existsSync(path.join(project, 'opencode.json')))
+    assert.deepEqual(await shown(), ['sub/new.txt'])
+    assert.equal((await repoStatus(project, 'git')).changed, 1)
+    await reviewCommit(project, '', false, 'git')
+    assert.deepEqual(await shown(), [])
+    await undo()
+    assert.equal(fs.readFileSync(path.join(project, 'opencode.json'), 'utf8'), '{}\n')
+  })
+  assert.deepEqual(await shown(), ['opencode.json'])
+  await undo()
+  assert.equal(fs.readFileSync(path.join(project, 'opencode.json'), 'utf8'), '{"mine":true}')
+  assert.deepEqual(fs.readdirSync(project).sort(), ['code.txt', 'link', 'opencode.json', 'sub'])
 })
 
 test.skipIf(skipSandbox)('Keep leaves out a stand-in that the user staged from a terminal', async () => {

@@ -228,7 +228,8 @@ test('a folder SPQR can not copy is refused in plain words, and Review says so',
   const cases: [Partial<typeof LIMITS>, RegExp][] = [
     [{ files: 1 }, /more than 1 files/],
     [{ bytes: 2 }, /larger than/],
-    [{ ms: 0 }, /longer than/]
+    [{ ms: 0 }, /longer than/],
+    [{ free: Infinity }, /not enough free space/]
   ]
 
   for (const [limit, reason] of cases) {
