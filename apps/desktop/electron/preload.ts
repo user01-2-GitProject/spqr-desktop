@@ -44,6 +44,19 @@ const spqrLibrary = {
   list: () => ipcRenderer.invoke('spqr:library:list')
 }
 
+// The files an agent shows in the Preview window, each in a locked page of its own.
+const spqrShown = {
+  open: (project: string, file: string) => ipcRenderer.invoke('spqr:shown:open', project, file),
+  close: (id: string) => ipcRenderer.invoke('spqr:shown:close', id),
+  onEvent: (callback: (event: unknown) => void) => {
+    const listener = (_event: unknown, payload: unknown) => callback(payload)
+
+    ipcRenderer.on('spqr:shown:event', listener)
+
+    return () => ipcRenderer.removeListener('spqr:shown:event', listener)
+  }
+}
+
 // Which product this artifact is. Resolved here, from the same synchronous
 // answer the renderer would read off `hermesDesktop`, so the identity travels
 // with the boundary that is published FIRST: a later Hermes-only setup failure
@@ -53,7 +66,7 @@ const spqrIdentity: 'hermes' | 'spqr' = Array.isArray(deepLinkSchemes) && deepLi
 
 // SPQR's local capabilities are published before the inherited desktop setup,
 // so a later Hermes-only initialization failure cannot take this boundary with it.
-contextBridge.exposeInMainWorld('spqrDesktop', { bridge: spqrBridge, identity: spqrIdentity, library: spqrLibrary, memory: sharedMemory, setup: spqrSetup })
+contextBridge.exposeInMainWorld('spqrDesktop', { bridge: spqrBridge, identity: spqrIdentity, library: spqrLibrary, memory: sharedMemory, setup: spqrSetup, shown: spqrShown })
 
 // Which translucency the OS can back. Asked synchronously because the renderer
 // needs it before its first paint, and answered by main because deciding it

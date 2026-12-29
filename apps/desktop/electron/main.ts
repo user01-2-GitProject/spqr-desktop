@@ -574,6 +574,7 @@ import {
   SESSION_WINDOW_MIN_WIDTH
 } from './session-windows'
 import { ensureLoginShellPath } from './shell-path'
+import { installShownPages, SHOWN_PARTITION, SHOWN_PRIVILEGES } from './shown-page'
 import { removeStaleSingletonLock } from './singleton-lock'
 import { createSourcePythonBackend, resolveSourceInstallationBackend, type SourceBackend } from './source-backend'
 import { resolveSourcePython } from './source-python'
@@ -1893,7 +1894,8 @@ protocol.registerSchemesAsPrivileged([
       stream: true,
       supportFetchAPI: true
     }
-  }
+  },
+  ...(PRODUCT_IDENTITY.spqr ? [SHOWN_PRIVILEGES] : [])
 ])
 
 function registerMediaProtocol(): void {
@@ -18154,6 +18156,15 @@ app.whenReady().then(() => {
 
   installPreviewGuestEscapeHatch()
   installPreviewGuestPreload()
+
+  if (PRODUCT_IDENTITY.spqr) {
+    installShownPages({
+      app,
+      ipcMain,
+      session: session.fromPartition(SHOWN_PARTITION),
+      webContentsFromId: id => electronWebContents.fromId(id)
+    })
+  }
 
   ensureWslWindowsFonts()
   configureSpellChecker()

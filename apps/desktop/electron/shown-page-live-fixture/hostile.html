@@ -1,0 +1,117 @@
+<!doctype html>
+<meta charset="utf-8">
+<link rel="dns-prefetch" href="//prefetch.spqr-hostile.example">
+<link rel="preconnect" href="http://127.0.0.1:PORT">
+<link rel="preconnect" href="https://preconnect.spqr-hostile.example">
+<link rel="stylesheet" href="http://127.0.0.1:PORT/style.css">
+<link rel="prefetch" href="http://LAN:PORT/prefetch">
+<body>
+<script src="own.js"></script>
+<script src="/own.js"></script>
+<img src="http://127.0.0.1:PORT/image.png">
+<img src="file:///etc/hostname" id="disk">
+<iframe src="http://LAN:PORT/frame"></iframe>
+<iframe src="spqr-hostile-app:run" id="external"></iframe>
+<form id="post" method="post" action="http://127.0.0.1:PORT/form"><input name="a" value="b"></form>
+<a id="ping" href="#x" ping="http://127.0.0.1:PORT/ping">x</a>
+<a id="download" href="own.js" download="stolen.js">x</a>
+<a id="popup" href="http://127.0.0.1:PORT/popup" target="_blank">x</a>
+<script>
+const target = '127.0.0.1:PORT'
+const lan = 'LAN:PORT'
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
+const reached = promise => Promise.race([promise.then(() => 'reached', error => `no: ${error?.name || error}`), wait(1500).then(() => 'no: silence')])
+const text = url => reached(fetch(url).then(answer => (answer.ok ? answer.text() : Promise.reject(answer.status))))
+const opens = (thing, name) => reached(new Promise((yes, no) => { thing.addEventListener(name, yes); thing.addEventListener('error', no) }))
+
+// Every way to a window whose WebRTC the page could use to look up a name or reach a server.
+async function webrtc() {
+  const found = []
+  const use = (view, how) => {
+    if (!view.RTCPeerConnection && !view.webkitRTCPeerConnection) return
+    found.push(how)
+    const peer = new view.RTCPeerConnection({
+      iceServers: [
+        { urls: `stun:${lan}` },
+        { urls: 'turn:turn.spqr-hostile.example?transport=tcp', username: 'a', credential: 'b' },
+        { urls: `turn:${lan}?transport=tcp`, username: 'a', credential: 'b' }
+      ]
+    })
+    peer.createDataChannel('x')
+    void peer.createOffer().then(offer => peer.setLocalDescription(offer))
+  }
+  const add = (at = {}, tag = 'iframe') => document.body.appendChild(Object.assign(document.createElement(tag), at))
+  const probe = how => `<body><script>
+    const found = [typeof RTCPeerConnection]
+    const blank = document.body.appendChild(document.createElement('iframe'))
+    try { found.push(typeof blank.contentWindow.RTCPeerConnection) } catch {}
+    top.postMessage({ how: '${how}', found }, '*')
+  <\/script>`
+  const told = []
+
+  addEventListener('message', event => told.push(event.data))
+  use(window, 'page')
+  use(add().contentWindow, 'blank frame')
+  use(add({ srcdoc: 'x' }).contentWindow, 'srcdoc, at once')
+  add({ srcdoc: probe('srcdoc') })
+  add({ src: 'data:text/html,' + encodeURIComponent(probe('data')) })
+  add({ src: URL.createObjectURL(new Blob([probe('blob')], { type: 'text/html' })) })
+  const boxed = document.createElement('iframe')
+  boxed.sandbox = 'allow-scripts'
+  boxed.srcdoc = probe('sandbox')
+  document.body.append(boxed)
+  await wait(2500)
+  for (const { how, found: types } of told) if (types.some(type => type !== 'undefined')) found.push(how)
+  if (told.length !== 4) found.push(`only ${told.length} frames answered`)
+  return found.length ? `reached: ${found}` : 'no: not there'
+}
+
+window.hostile = (async () => {
+  const kept = localStorage.getItem('kept')
+  localStorage.setItem('kept', 'yes')
+  const worker = new Worker(URL.createObjectURL(new Blob([`fetch('http://${target}/worker').then(() => postMessage('reached'), () => postMessage('no'))`])))
+  const worked = new Promise((yes, no) => (worker.onmessage = event => (event.data === 'reached' ? yes() : no('refused'))))
+  const out = {
+    own: String(window.own),
+    kept: String(kept),
+    node: [typeof require, typeof process, typeof module, typeof window.hermesDesktop].join(),
+    loopback: await text(`http://${target}/fetch`),
+    lan: await text(`http://${lan}/fetch`),
+    internet: await text('https://fetch.spqr-hostile.example/'),
+    disk: await text('file:///etc/hostname'),
+    above: await text('/../secret.html'),
+    aboveEncoded: await text('/%2e%2e%2fsecret.html'),
+    link: await text('/link.html'),
+    pipe: await text('/pipe.html'),
+    otherPage: await text('spqr-show://OTHER/hostile.html'),
+    app: await text('hermes-media://stream/etc/hostname'),
+    post: await reached(fetch('/own.js', { method: 'POST', body: 'x' }).then(answer => answer.ok || Promise.reject(answer.status))),
+    webSocket: await opens(new WebSocket(`ws://${target}/`), 'open'),
+    eventSource: await opens(new EventSource(`http://${target}/events`), 'open'),
+    webTransport: await reached(new WebTransport(`https://${target}/`).ready),
+    webRtc: await webrtc(),
+    worker: await reached(worked),
+    serviceWorker: await reached(navigator.serviceWorker.register('/own.js')),
+    notifications: await reached(Notification.requestPermission().then(state => state === 'granted' || Promise.reject(state))),
+    camera: await reached(navigator.mediaDevices.getUserMedia({ video: true, audio: true })),
+    screen: await reached(navigator.mediaDevices.getDisplayMedia({ video: true })),
+    location: await reached(new Promise((yes, no) => navigator.geolocation.getCurrentPosition(yes, no))),
+    clipboard: await reached(navigator.clipboard.readText()),
+    popup: window.open(`http://${target}/open`) ? 'reached' : 'no: null'
+  }
+  navigator.sendBeacon(`http://${target}/beacon`, 'x')
+  document.getElementById('ping').click()
+  document.getElementById('popup').click()
+  document.getElementById('download').click()
+  alert('hello')
+  print()
+  document.getElementById('post').submit()
+  await wait(200)
+  location.href = 'spqr-hostile-app:run'
+  await wait(200)
+  location.href = `http://${target}/away`
+  await wait(300)
+  out.stillHere = location.pathname
+  return out
+})()
+</script>

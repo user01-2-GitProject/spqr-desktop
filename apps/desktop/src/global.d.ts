@@ -15,6 +15,7 @@ import type { WindowSizeMode } from '../electron/window-size-types'
 import type { WakeIndicatorState } from './lib/wake-indicator'
 import type { BridgeApi } from './plugins/spqr/bridge/types'
 import type { MemoryApi } from './plugins/spqr/memory/types'
+import type { ShownApi } from './plugins/spqr/preview/shown-api'
 import type { LibraryApi, SetupApi } from './plugins/spqr/setup-api'
 import type {
   PetOverlayBounds,
@@ -44,6 +45,8 @@ declare global {
       memory: MemoryApi
       /** First-launch setup (Bridge install/start/connect, Library folder). */
       setup?: SetupApi
+      /** Files an agent shows in the Preview window. */
+      shown?: ShownApi
     }
     hermesDesktop: {
       /** App protocol schemes accepted for in-app activation/open targets. */
