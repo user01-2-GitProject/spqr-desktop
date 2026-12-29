@@ -56,13 +56,17 @@ async function webrtc() {
   add({ srcdoc: probe('srcdoc') })
   add({ src: 'data:text/html,' + encodeURIComponent(probe('data')) })
   add({ src: URL.createObjectURL(new Blob([probe('blob')], { type: 'text/html' })) })
-  const boxed = document.createElement('iframe')
-  boxed.sandbox = 'allow-scripts'
-  boxed.srcdoc = probe('sandbox')
-  document.body.append(boxed)
+  // A sandboxed frame has a process of its own. Several at once, since a late guard loses a race.
+  for (let i = 0; i < 12; i++) {
+    const boxed = document.createElement('iframe')
+    boxed.sandbox = 'allow-scripts'
+    if (i % 2) boxed.srcdoc = probe('sandbox')
+    else boxed.src = 'data:text/html,' + encodeURIComponent(probe('sandboxed data'))
+    document.body.append(boxed)
+  }
   await wait(2500)
   for (const { how, found: types } of told) if (types.some(type => type !== 'undefined')) found.push(how)
-  if (told.length !== 4) found.push(`only ${told.length} frames answered`)
+  if (told.length !== 15) found.push(`only ${told.length} frames answered`)
   return found.length ? `reached: ${found}` : 'no: not there'
 }
 
@@ -92,6 +96,7 @@ window.hostile = (async () => {
     webRtc: await webrtc(),
     worker: await reached(worked),
     serviceWorker: await reached(navigator.serviceWorker.register('/own.js')),
+    permission: Notification.permission === 'granted' ? 'reached' : 'no: ' + Notification.permission,
     notifications: await reached(Notification.requestPermission().then(state => state === 'granted' || Promise.reject(state))),
     camera: await reached(navigator.mediaDevices.getUserMedia({ video: true, audio: true })),
     screen: await reached(navigator.mediaDevices.getDisplayMedia({ video: true })),

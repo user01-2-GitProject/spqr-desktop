@@ -18161,6 +18161,7 @@ app.whenReady().then(() => {
     installShownPages({
       app,
       ipcMain,
+      preload: path.join(APP_ROOT, 'dist', 'shown-page-preload.js'),
       session: session.fromPartition(SHOWN_PARTITION),
       webContentsFromId: id => electronWebContents.fromId(id)
     })

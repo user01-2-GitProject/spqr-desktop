@@ -9,8 +9,10 @@
  *  - `onBeforeRequest` refuses every other address. What does not pass there (preconnect,
  *    WebTransport) meets a proxy that can not be reached.
  *  - Two things look up names without either: DNS prefetch, which is switched off in the page's
- *    process, and WebRTC, which is taken out of every frame before a script of the page runs.
- *  - No preload, no Node, no permissions, no popups, no downloads, no leaving the project.
+ *    process, and WebRTC, which is taken out of the frames before a script of the page runs. KNOWN
+ *    GAP: a `javascript:` frame inside a sandboxed frame still has WebRTC. It can not connect (dead
+ *    proxy, no UDP), but the name of a server it asks for is looked up.
+ *  - No Node, nothing from the app, no permissions, no popups, no downloads, no leaving the project.
  *  - The session is in memory, and each opened page is an origin of its own, cleared on close.
  */
 
@@ -212,31 +214,12 @@ const hostOf = (url: string) => {
   }
 }
 
-// Runs in every frame before the page's own scripts: instant blank frames, which a preload misses,
-// and, through auto-attach, frames that get a process of their own.
+// The preload takes WebRTC out of every frame that loads. An instant blank frame gets no preload, and
+// its parent can reach into it at once; this covers those.
 async function withoutWebRtc({ debugger: inspector }: WebContents) {
-  const arm = (session?: string) =>
-    Promise.all([
-      inspector.sendCommand('Page.enable', {}, session),
-      inspector.sendCommand('Page.addScriptToEvaluateOnNewDocument', { runImmediately: true, source: NO_WEBRTC }, session),
-      inspector.sendCommand(
-        'Target.setAutoAttach',
-        { autoAttach: true, flatten: true, waitForDebuggerOnStart: true },
-        session
-      )
-    ])
-
   inspector.attach('1.3')
-  inspector.on('message', (_event, method, params) => {
-    if (method === 'Target.attachedToTarget') {
-      // A worker has no page to arm, and no WebRTC either.
-      const ready = params.targetInfo.type === 'iframe' ? arm(params.sessionId) : Promise.resolve()
-
-      void inspector.sendCommand('Runtime.runIfWaitingForDebugger', {}, params.sessionId).catch(() => {})
-      ready.catch(() => {})
-    }
-  })
-  await arm()
+  await inspector.sendCommand('Page.enable')
+  await inspector.sendCommand('Page.addScriptToEvaluateOnNewDocument', { runImmediately: true, source: NO_WEBRTC })
 }
 
 const isOwn = (url: string, id: string) => url.startsWith(`${SHOWN_SCHEME}://${id}/`)
@@ -244,12 +227,14 @@ const isOwn = (url: string, id: string) => url.startsWith(`${SHOWN_SCHEME}://${i
 export interface ShownPagesDependencies {
   app: App
   ipcMain: IpcMain
+  /** The built `shown-page-preload.ts`. */
+  preload: string
   session: Session
   webContentsFromId: (id: number) => WebContents | undefined
 }
 
 /** Wire the locked session, its pages and the three doors the app's own window has to them. */
-export function installShownPages({ app, ipcMain, session, webContentsFromId }: ShownPagesDependencies) {
+export function installShownPages({ app, ipcMain, preload, session, webContentsFromId }: ShownPagesDependencies) {
   const pages = new Map<
     string,
     ShownPage & { guest?: WebContents; owner: WebContents; timer?: ReturnType<typeof setTimeout>; url: string }
@@ -309,7 +294,6 @@ export function installShownPages({ app, ipcMain, session, webContentsFromId }: 
           event.preventDefault()
         }
 
-        delete webPreferences.preload
         Object.assign(webPreferences, {
           autoplayPolicy: 'document-user-activation-required',
           additionalArguments: [NO_DNS_PREFETCH],
@@ -317,9 +301,11 @@ export function installShownPages({ app, ipcMain, session, webContentsFromId }: 
           devTools: false,
           disableDialogs: true,
           nodeIntegration: false,
-          nodeIntegrationInSubFrames: false,
+          // Without Node this only means that the preload runs in frames too.
+          nodeIntegrationInSubFrames: true,
           nodeIntegrationInWorker: false,
           plugins: true,
+          preload,
           sandbox: true,
           webSecurity: true,
           webviewTag: false

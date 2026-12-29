@@ -46,14 +46,12 @@ test.skipIf(process.platform !== 'linux' || !xvfb)(
 
       const bundle = path.join(root, 'main.cjs')
 
-      await build({
-        bundle: true,
-        entryPoints: [path.join(fixture, 'main.ts')],
-        external: ['electron'],
-        format: 'cjs',
-        outfile: bundle,
-        platform: 'node'
-      })
+      for (const [entry, outfile] of [
+        [path.join(fixture, 'main.ts'), bundle],
+        [fileURLToPath(new URL('./shown-page-preload.ts', import.meta.url)), path.join(root, 'preload.cjs')]
+      ]) {
+        await build({ bundle: true, entryPoints: [entry], external: ['electron'], format: 'cjs', outfile, platform: 'node' })
+      }
 
       const electron: string = createRequire(import.meta.url)('electron')
 
