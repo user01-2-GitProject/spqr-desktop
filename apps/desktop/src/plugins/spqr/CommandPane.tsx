@@ -2,7 +2,7 @@ import './command.css'
 
 import { Button, host, raiseSpqrWindow } from '@hermes/plugin-sdk'
 import { useStore } from '@nanostores/react'
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 
 import { AgentSwitches } from './bridge/AgentSwitches'
 import { requestBridgeBotCreation } from './bridge/bots'
@@ -17,6 +17,7 @@ import { $forumCurrentRoom, navigateToForumRoom } from './game/navigation'
 export function PartyPane() {
   const api = window.spqrDesktop?.bridge as BridgeApi | undefined
   const switches = window.spqrDesktop?.agentSwitches
+  const switchList = useRef<HTMLElement>(null)
   const roster = useSpqrRoster(api)
   const entities = useStore($forumEntities)
   const activeEntityId = useStore($forumActiveEntityId)
@@ -36,34 +37,37 @@ export function PartyPane() {
     <nav aria-label="Party menu" className="spqr-cmd" data-slot="spqr_command">
       <section aria-label="Party" className="spqr-cmd-hermes" data-slot="spqr_hermes">
         <h4>Party</h4>
-        {availableEntities.length
-          ? <div className="spqr-hermes-roster">
-            {availableEntities.map(entity => {
-              const roomId = forumRoomIdAt(entity.position)
-              const roomZoneId = roomId ? forumWorld.zoneIdByDesignId[roomId] : undefined
-              const roomName = roomId
-                ? forumWorld.presentationByZone[roomZoneId ?? '']?.name ?? FORUM_LOCATION_NAMES[roomId] ?? roomId
-                : 'Colosseum'
-
-              return <button
-                aria-pressed={entity.id === activeEntityId}
-                className="spqr-hermes-agent"
-                key={entity.id}
-                onClick={() => selectForumEntity(entity.id)}
-                type="button"
-              >
-                <span aria-hidden="true" className="spqr-hermes-agent-marker">●</span>
-                <span><strong>{entity.agentId}</strong><small>{entity.slot} · {roomName}</small></span>
-                <small>{entity.taskState ?? 'idle'}</small>
-              </button>
-            })}
-          </div>
-          : <p className="spqr-hermes-empty">Turn an agent on to add a unit.</p>}
+        <div className="spqr-party-scroll">
+          {availableEntities.length
+            ? <div className="spqr-hermes-roster">
+              {availableEntities.map(entity => {
+                const roomId = forumRoomIdAt(entity.position)
+                const roomZoneId = roomId ? forumWorld.zoneIdByDesignId[roomId] : undefined
+                const roomName = roomId
+                  ? forumWorld.presentationByZone[roomZoneId ?? '']?.name ?? FORUM_LOCATION_NAMES[roomId] ?? roomId
+                  : 'Colosseum'
+  
+                return <button
+                  aria-pressed={entity.id === activeEntityId}
+                  className="spqr-hermes-agent"
+                  key={entity.id}
+                  onClick={() => selectForumEntity(entity.id)}
+                  type="button"
+                >
+                  <span aria-hidden="true" className="spqr-hermes-agent-marker">●</span>
+                  <span><strong>{entity.agentId}</strong><small>{entity.slot} · {roomName}</small></span>
+                  <small>{entity.taskState ?? 'idle'}</small>
+                </button>
+              })}
+            </div>
+            : <p className="spqr-hermes-empty">Turn an agent on to add a unit.</p>}
+          {switches && <AgentSwitches api={switches} onSwitched={() => void roster.refetch(true)} ref={switchList} />}
+        </div>
         <div className="spqr-hermes-create">
-          <Button className="w-full" onClick={createBot} size="sm" variant="outline">Create bot</Button>
+          {switches && <Button className="flex-1" onClick={() => switchList.current?.scrollIntoView()} size="sm" variant="outline">Agents on or off</Button>}
+          <Button className="flex-1" onClick={createBot} size="sm" variant="outline">Create bot</Button>
         </div>
       </section>
-      {switches && <AgentSwitches api={switches} onSwitched={() => void roster.refetch(true)} />}
     </nav>
   )
 }

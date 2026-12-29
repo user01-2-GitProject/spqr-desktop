@@ -355,6 +355,17 @@ test('only the running bridge knows that an agent is out of usage, and turning i
   expect(switched()).toEqual([expect.arrayContaining(['--agent', 'claude', '--on'])])
 })
 
+test.each([
+  ['on without a running service', { status: 'on' }, { state: 'on', usageKnown: false }],
+  ['on with unreadable usage', { status: 'on', usage: 'unknown' }, { state: 'on', usageKnown: false }, 'on'],
+  ['out of usage', { status: 'out_of_usage' }, { state: 'out_of_usage', usageKnown: true }]
+])('never takes the command\'s word for usage it does not know: %s', async (_name, answer, expected, live?: string) => {
+  const { run, service } = switches({ running: Boolean(live), statusOf: () => live })
+  run.mockResolvedValue({ code: 0, stderr: '', stdout: JSON.stringify({ ok: true, agents: { claude: answer } }) })
+
+  expect((await service.agentSwitches()).agents[0]).toMatchObject(expected)
+})
+
 test('an agent that can not be confined is turned on only after the user confirms, and off without asking', async () => {
   const { service, states, switched } = switches()
   const confirm = vi.fn(async () => false)
@@ -414,7 +425,7 @@ test('a bridge without switches, a damaged switch file and a missing bridge give
   await expect(service.setAgentSwitch({ agent: 'claude', enabled: true }, vi.fn())).rejects.toThrow('older version')
 
   run.mockResolvedValue({ code: 2, stderr: '', stdout: JSON.stringify({ ok: false, error: { code: 'agent_switch_failed', message: 'agent switch file is not valid JSON' } }) })
-  expect(await service.agentSwitches()).toEqual({ agents: [], problem: expect.stringMatching(/damaged.*not valid JSON.*agent-switches\.json/s) })
+  expect(await service.agentSwitches()).toEqual({ agents: [], problem: expect.stringMatching(/can not use the file.*not valid JSON.*no new jobs.*can still be read and stopped.*agent-switches\.json/s) })
 
   run.mockResolvedValue({ code: 1, stdout: '', stderr: 'Traceback\nModuleNotFoundError: pydantic' })
   expect(await service.agentSwitches()).toEqual({ agents: [], problem: expect.stringContaining('ModuleNotFoundError: pydantic') })

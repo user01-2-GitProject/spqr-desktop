@@ -1,5 +1,5 @@
 import { Button, Switch } from '@hermes/plugin-sdk'
-import { useCallback, useEffect, useState } from 'react'
+import { type Ref, useCallback, useEffect, useState } from 'react'
 
 import { bridgeErrorText } from './roster'
 import type { AgentSwitches as AgentList, AgentState, AgentSwitch, AgentSwitchApi } from './types'
@@ -11,7 +11,7 @@ const STATE_TEXT: Record<AgentState, string> = {
   not_set_up: 'Not set up'
 }
 
-function explain({ programMissing, state, unconfined, usageKnown }: AgentSwitch, note?: string): string {
+function explain({ programMissing, state, unconfined, usageKnown }: AgentSwitch): string {
   if (state === 'not_set_up') {
     return programMissing
       ? 'Its program is not installed on this computer.'
@@ -22,15 +22,15 @@ function explain({ programMissing, state, unconfined, usageKnown }: AgentSwitch,
 
   return [
     unconfined ? 'Not locked into a folder.' : '',
-    state === 'on' && !usageKnown && !note ? 'SPQR can not see whether it has usage left.' : ''
+    state === 'on' && !usageKnown ? 'SPQR can not see whether it has usage left.' : ''
   ].filter(Boolean).join(' ')
 }
 
 /** Every agent Rubicon knows, each with the switch that decides whether it gets jobs. */
-export function AgentSwitches({ api, onSwitched }: { api: AgentSwitchApi; onSwitched: () => void }) {
+export function AgentSwitches({ api, onSwitched, ref }: { api: AgentSwitchApi; onSwitched: () => void; ref?: Ref<HTMLElement> }) {
   const [list, setList] = useState<AgentList | null>(null)
   const [pending, setPending] = useState<{ id: string; enabled: boolean } | null>(null)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<{ id: string; text: string } | null>(null)
 
   const refresh = useCallback(async () => {
     try {
@@ -44,13 +44,13 @@ export function AgentSwitches({ api, onSwitched }: { api: AgentSwitchApi; onSwit
 
   const change = async (id: string, enabled: boolean) => {
     setPending({ id, enabled })
-    setError('')
+    setError(null)
 
     try {
       setList(await api.set(id, enabled))
       onSwitched()
     } catch (reason) {
-      setError(`${id} was not switched: ${bridgeErrorText(reason)}`)
+      setError({ id, text: `${id} was not switched: ${bridgeErrorText(reason)}` })
       await refresh()
     } finally {
       setPending(null)
@@ -58,12 +58,11 @@ export function AgentSwitches({ api, onSwitched }: { api: AgentSwitchApi; onSwit
   }
 
   return (
-    <section aria-label="Agents on Rubicon" className="spqr-agent-switches">
+    <section aria-label="Agents on Rubicon" className="spqr-agent-switches" ref={ref}>
       <header>
         <h4>Agents on Rubicon</h4>
-        <Button disabled={Boolean(pending)} onClick={() => {setError(''); void refresh()}} size="sm" variant="ghost">Refresh</Button>
+        <Button disabled={Boolean(pending)} onClick={() => {setError(null); void refresh()}} size="sm" variant="ghost">Refresh</Button>
       </header>
-      {error && <p className="spqr-agent-switches-error" role="alert">{error}</p>}
       {!list && <p>Asking Rubicon…</p>}
       {list?.problem && <p>{list.problem}</p>}
       {list?.note && <p>{list.note}</p>}
@@ -73,7 +72,7 @@ export function AgentSwitches({ api, onSwitched }: { api: AgentSwitchApi; onSwit
             {list!.agents.map(agent => {
               const switching = pending?.id === agent.id
               const checked = switching ? pending.enabled : agent.state === 'on'
-              const detail = explain(agent, list!.note)
+              const detail = explain(agent)
 
               return (
                 <li key={agent.id}>
@@ -81,6 +80,7 @@ export function AgentSwitches({ api, onSwitched }: { api: AgentSwitchApi; onSwit
                     <strong>{agent.id}</strong>
                     <span data-state={agent.state}>{switching ? 'Switching…' : STATE_TEXT[agent.state]}</span>
                     {detail && <small>{detail}</small>}
+                    {error?.id === agent.id && <small role="alert">{error.text}</small>}
                   </div>
                   <Switch
                     aria-label={agent.id}

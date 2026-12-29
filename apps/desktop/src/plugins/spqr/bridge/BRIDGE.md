@@ -37,7 +37,8 @@ The Party window lists every agent of the bridge with a switch. The main process
 `python -m spqr_bridge.slot agents` for it and asks the running bridge which agents are out of
 usage. `electron/preload.ts` passes a change on only during a real click on that switch
 (`data-spqr-agent-switch="<agent>:on|off"`), and main asks in a system dialog before it turns on an
-agent that can not be confined.
+agent that can not be confined. This keeps chat agents and page scripts off the switches; a program
+that runs outside the sandbox as the same user can still edit `agent-switches.json`.
 
 ## Files
 

@@ -152,6 +152,11 @@ test('the Party lists the agents of Rubicon with their switches', async () => {
   try {
     render(<PartyPane />)
     expect((await screen.findByRole('switch', { name: 'opencode' })).getAttribute('aria-checked')).toBe('false')
+
+    const list = screen.getByRole('region', { name: 'Agents on Rubicon' })
+    list.scrollIntoView = vi.fn()
+    fireEvent.click(screen.getByRole('button', { name: 'Agents on or off' }))
+    expect(list.scrollIntoView).toHaveBeenCalled()
   } finally {
     window.spqrDesktop = before
   }

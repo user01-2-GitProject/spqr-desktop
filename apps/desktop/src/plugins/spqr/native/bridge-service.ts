@@ -23,6 +23,12 @@ const MAX_TASK = 20_000
 const FORUM_SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/
 const MAX_FORUM_TOPIC = 2_000_000
 const POLL_WAIT_MAX = 10
+interface ReportedAgent {
+  status: AgentState
+  /** 'unknown' when the Bridge could not read whether the agent has usage left. */
+  usage?: string
+}
+
 const AGENT_STATES: readonly unknown[] = ['on', 'off', 'out_of_usage', 'not_set_up'] satisfies AgentState[]
 
 /**
@@ -259,7 +265,7 @@ export class BridgeService {
       return { agents: [], problem: 'Rubicon is not set up on this computer. Open Settings, choose SPQR setup and run it again.' }
     }
 
-    let states: Record<string, AgentState>
+    let states: Record<string, ReportedAgent>
 
     try {
       states = await this.switchCommand()
@@ -273,13 +279,13 @@ export class BridgeService {
     const configured = new Map(parseBridgeAgents(readFileSync(config, 'utf8')).map(agent => [agent.id, agent]))
 
     return {
-      agents: await Promise.all(Object.entries(states).map(async ([id, state]) => {
+      agents: await Promise.all(Object.entries(states).map(async ([id, reported]) => {
         const { adapter, binary } = configured.get(id) ?? {}
 
         return {
           id,
-          state: live.states[id] ?? state,
-          usageKnown: id in live.states,
+          state: live.states[id] ?? reported.status,
+          usageKnown: reported.usage !== 'unknown' && (id in live.states || reported.status === 'out_of_usage'),
           programMissing: Boolean(binary) && !(await isExecutable(binary!)),
           unconfined: !adapter || adapter === 'hermes'
         }
@@ -314,7 +320,7 @@ export class BridgeService {
     }
   }
 
-  private async switchCommand(...change: string[]): Promise<Record<string, AgentState>> {
+  private async switchCommand(...change: string[]): Promise<Record<string, ReportedAgent>> {
     const { config, python, registry } = this.switchFiles
     const args = ['-m', 'spqr_bridge.slot', 'agents', '--config', config, '--registry', registry, ...change]
     const { stderr, stdout } = await this.run(python, args, { cwd: this.paths.repo, timeoutMs: 30_000 })
@@ -323,7 +329,7 @@ export class BridgeService {
       throw new Error('This is an older version of Rubicon, which has no switches. Update Rubicon to turn agents on and off here.')
     }
 
-    let answer: { ok?: unknown; error?: { message?: unknown }; agents?: Record<string, { status?: AgentState }> }
+    let answer: { ok?: unknown; error?: { message?: unknown }; agents?: Record<string, ReportedAgent> }
 
     try {
       answer = JSON.parse(stdout)
@@ -335,17 +341,17 @@ export class BridgeService {
 
     if (typeof refusal === 'string') {
       throw new Error(/^(cannot open )?agent switch (file|names)/.test(refusal)
-        ? `The file with the switches is damaged (${refusal}). Rubicon starts no jobs until it is repaired or removed: ${path.join(path.dirname(registry), 'agent-switches.json')}. Without it, every agent goes back to its setting in the Rubicon configuration.`
+        ? `Rubicon can not use the file with the switches (${refusal}). Rubicon starts no new jobs until it is repaired or removed; running jobs can still be read and stopped. The file: ${path.join(path.dirname(registry), 'agent-switches.json')} - without it, every agent goes back to its setting in the Rubicon configuration.`
         : refusal)
     }
 
-    const states = Object.entries(answer?.agents ?? {}).map(([id, agent]) => [id, agent?.status] as const)
+    const agents = answer?.agents ?? {}
 
-    if (answer?.ok !== true || !states.length || states.some(([, state]) => !AGENT_STATES.includes(state))) {
+    if (answer?.ok !== true || !Object.keys(agents).length || Object.values(agents).some(agent => !AGENT_STATES.includes(agent?.status))) {
       throw new Error('SPQR did not understand the answer of this version of Rubicon.')
     }
 
-    return Object.fromEntries(states) as Record<string, AgentState>
+    return agents
   }
 
   /** What the running service says, through the fewest connections that together may use every agent. */

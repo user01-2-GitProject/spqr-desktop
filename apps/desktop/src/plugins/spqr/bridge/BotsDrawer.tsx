@@ -40,9 +40,9 @@ export function BotsDrawer({ agents, bots, slot, onChange, startOpen = false }: 
           <li key={bot.id}>
             <strong>{bot.name}</strong>
             <span>{bot.agentId} · {bot.defaultAccess === 'write' ? 'write' : 'read only'}</span>
-            {problemOf(bot.agentId) && <span role="status">{problemOf(bot.agentId)}</span>}
             <Button onClick={() => setForm({ ...bot })} size="sm" variant="ghost">Edit</Button>
             <Button onClick={() => onChange(removeBridgeBot(bots, bot.id))} size="sm" variant="ghost">Delete</Button>
+            {problemOf(bot.agentId) && <span className="bridge-bot-problem" role="status">{problemOf(bot.agentId)}</span>}
           </li>
         ))}
       </ul>

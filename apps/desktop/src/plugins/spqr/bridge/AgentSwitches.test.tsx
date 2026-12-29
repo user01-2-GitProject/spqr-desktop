@@ -73,7 +73,7 @@ test('a switch the bridge refuses goes back and shows the reason', async () => {
 
   fireEvent.click(toggle('opencode'))
 
-  expect((await screen.findByRole('alert')).textContent).toBe("opencode was not switched: cannot enable 'opencode': not found")
+  expect((await row('opencode').findByRole('alert')).textContent).toBe("opencode was not switched: cannot enable 'opencode': not found")
   await waitFor(() => expect(toggle('opencode').disabled).toBe(false))
   expect(toggle('opencode').getAttribute('aria-checked')).toBe('false')
 })
@@ -93,7 +93,7 @@ test('without switches it says why, and Refresh shows a change made elsewhere', 
   expect(screen.queryAllByRole('switch')).toEqual([])
   expect(screen.queryByText(/no new jobs/i)).toBeNull()
 
-  api.list.mockResolvedValue({ agents: [agent('puq', 'on', { usageKnown: false })] })
+  api.list.mockResolvedValue({ agents: [agent('puq', 'on', { usageKnown: false })], note: 'Rubicon is not running.' })
   fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
   expect(await screen.findByRole('switch', { name: 'puq' })).toBeTruthy()
   expect(row('puq').getByText(/can not see whether it has usage left/)).toBeTruthy()

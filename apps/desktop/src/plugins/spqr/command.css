@@ -39,8 +39,8 @@ p.wordmark {
   border-top: 1px solid var(--dt-border);
 }
 
-/* The party list takes the window's height and scrolls only when the party
- * outgrows it; Create bot stays pinned to the bottom of the window. */
+/* The party list and the agent switches take the window's height and scroll
+ * together only when they outgrow it; Create bot stays pinned to the bottom of the window. */
 .spqr-cmd-hermes {
   display: flex;
   flex: 1 1 auto;
@@ -49,22 +49,27 @@ p.wordmark {
 }
 
 .spqr-hermes-create {
+  display: flex;
   flex: 0 0 auto;
+  gap: 0.25rem;
   margin-top: auto;
   border-top: 1px solid var(--dt-border);
   padding: 0.5rem;
 }
 
-.spqr-hermes-roster {
-  display: flex;
-  flex: 0 1 auto;
+.spqr-party-scroll {
+  flex: 1 1 auto;
   min-height: 0;
-  flex-direction: column;
-  gap: 0.25rem;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 0 0.5rem 0.65rem;
   scrollbar-gutter: stable;
+}
+
+.spqr-hermes-roster {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0 0.5rem 0.65rem;
 }
 
 .spqr-hermes-agent {
@@ -119,14 +124,8 @@ p.wordmark {
 }
 
 .spqr-agent-switches {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  border-top: 1px solid var(--dt-border);
   padding-bottom: 0.5rem;
-  scrollbar-gutter: stable;
 }
 
 .spqr-agent-switches header {
@@ -141,9 +140,10 @@ p.wordmark {
   padding: 0 0.75rem 0.5rem;
   color: var(--ui-text-secondary);
   font-size: 0.6875rem;
+  overflow-wrap: anywhere;
 }
 
-.spqr-agent-switches > .spqr-agent-switches-error {
+.spqr-agent-switches li small[role='alert'] {
   color: var(--ui-text-primary);
   font-weight: 600;
 }
