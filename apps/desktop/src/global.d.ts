@@ -1667,6 +1667,8 @@ export interface HermesRepoStatusFile {
 // Compact working-tree status for the composer coding rail (parsed from
 // `git status --porcelain=v2 --branch`).
 export interface HermesRepoStatus {
+  // SPQR only: the folder has no git, and changes are counted against SPQR's own copy of it.
+  plain?: boolean
   branch: null | string
   // The repo's trunk ("main" / "master" / …), so the UI can offer "branch off
   // the default" from anywhere. Null when no trunk is detected.
@@ -1708,6 +1710,18 @@ export interface HermesReviewList {
   // The resolved base ref the scope diffed against (branch merge-base / turn
   // baseline), or null for the uncommitted scope.
   base: null | string
+  plain?: HermesPlainFolder
+}
+
+// SPQR only: a folder without git, reviewed against SPQR's own copy of it.
+export interface HermesPlainFolder {
+  // When that copy was made: at the last Keep, or before the first editing turn.
+  keptAt: null | number
+  // Files and folders the copy does not cover.
+  leftOut: string[]
+  // Why there is no copy, in words for the user.
+  problem: null | string
+  ready: boolean
 }
 
 // The branch's PR (if any) as reported by `gh pr view`.

@@ -1,0 +1,442 @@
+// Undo for project folders without git: a private copy of the folder as it was at the last Keep.
+//
+// Each folder gets a git directory in SPQR's own data folder. It holds an index (names, modes and
+// hashes) and one object per file (the contents), no commits. Keep builds a new one and swaps it in,
+// so a crash leaves either the old or the new copy, and older versions are gone. The project folder
+// is only the work tree: nothing is written there but what an undo restores.
+
+import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import fs from 'node:fs'
+import fsp from 'node:fs/promises'
+import path from 'node:path'
+
+import { isWithin, standIns } from './brains/process.mjs'
+
+export const LIMITS = { files: 20_000, bytes: 500_000_000, ms: 60_000 }
+
+// Installed by a tool from a list that is in the folder, and often larger than all the rest.
+const DEPENDENCIES = ['node_modules', 'bower_components', '.venv', 'venv', '__pycache__']
+const EXCLUDES = DEPENDENCIES.flatMap(name => ['-x', `${name}/`])
+const FREE_SPACE_LEFT = 200_000_000
+const MAX_OUTPUT = 64 * 1024 * 1024
+const NOTES = 'spqr.json'
+
+// The user's and the project's settings are never read, and these attributes outrank the project's:
+// every file is stored and restored byte for byte.
+const ATTRIBUTES = '* -text -ident -filter !eol !crlf !working-tree-encoding !diff\n'
+const SETTINGS = {
+  'core.attributesfile': '/dev/null',
+  'core.bare': 'false',
+  'core.compression': '1',
+  'core.excludesfile': '/dev/null',
+  'core.filemode': 'true',
+  'core.fsmonitor': 'false',
+  'core.fsyncmethod': 'batch',
+  'core.hookspath': '/dev/null',
+  'core.protecthfs': 'false',
+  'core.protectntfs': 'false',
+  'gc.auto': '0'
+}
+
+let home = null
+const problems = new Map()
+const queues = new Map()
+
+const storeOf = folder => path.join(home, createHash('sha256').update(folder).digest('hex').slice(0, 32))
+const refuse = text => Object.assign(new Error(text), { plain: true })
+
+/** Where the copies live. Until this is called no folder has one, as in the Hermes app. */
+export function setHistoryHome(engineHome) {
+  home = path.join(engineHome, 'history')
+
+  for (const name of fs.existsSync(home) ? fs.readdirSync(home) : []) {
+    const file = path.join(home, name)
+    const current = file.replace(/\.old$/, '')
+
+    if (current !== file && !fs.existsSync(current)) fs.renameSync(file, current)
+    else if (/\.(old|tmp-\w+)$/.test(name)) fs.rmSync(file, { recursive: true, force: true })
+  }
+}
+
+function environment(store, folder) {
+  const inherited = Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_'))
+  const settings = Object.entries(SETTINGS).flatMap(([key, value], i) => [
+    [`GIT_CONFIG_KEY_${i}`, key],
+    [`GIT_CONFIG_VALUE_${i}`, value]
+  ])
+
+  return {
+    ...Object.fromEntries([...inherited, ...settings]),
+    GIT_CONFIG_COUNT: String(Object.keys(SETTINGS).length),
+    GIT_CONFIG_GLOBAL: '/dev/null',
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_DIR: store,
+    GIT_LITERAL_PATHSPECS: '1',
+    GIT_OPTIONAL_LOCKS: '0',
+    GIT_WORK_TREE: folder,
+    LC_ALL: 'C'
+  }
+}
+
+function run(program, args, { input, ...options }) {
+  return new Promise((resolve, reject) => {
+    const child = execFile(program, args, { maxBuffer: MAX_OUTPUT, ...options }, (error, stdout, stderr) =>
+      error ? reject(Object.assign(error, { stderr: String(stderr) })) : resolve(stdout)
+    )
+
+    child.stdin.on('error', () => {})
+    child.stdin.end(input)
+  })
+}
+
+const git = (store, folder, args, { until, ...options } = {}) =>
+  run('/bin/sh', ['-c', 'umask 077; exec git "$@"', 'sh', ...args], {
+    cwd: folder,
+    env: environment(store, folder),
+    timeout: until ? Math.max(1, until - Date.now()) : LIMITS.ms,
+    ...options
+  })
+
+function explain(error) {
+  const text = `${error?.message} ${error?.stderr}`
+
+  if (error?.plain) return error
+  if (error?.killed) return tooSlow()
+  if (error?.code === 'ENOSPC' || /No space left/.test(text)) return refuse('There is not enough free space on this computer to save a copy of this folder.')
+
+  return refuse(`SPQR could not save a copy of this folder: ${String(error?.stderr || error?.message || error).trim()}`)
+}
+
+const tooSlow = () => refuse(`Saving a copy of this folder takes longer than ${LIMITS.ms / 1000} seconds.`)
+
+/** Whether git itself finds a repository here. A broken one counts: SPQR leaves it alone. */
+async function ownRepository(folder) {
+  try {
+    await run('git', ['rev-parse', '--git-dir'], { cwd: folder, env: { ...process.env, LC_ALL: 'C' }, timeout: 10_000 })
+
+    return 'yes'
+  } catch (error) {
+    if (error.code === 'ENOENT') throw refuse('The program "git" is not installed, and SPQR needs it to save a copy of this folder.')
+
+    const none = /not a git repository \(or any/.test(error.stderr)
+    const damaged = await fsp.readdir(path.join(folder, '.git')).then(names => names.length > 0, () => false)
+
+    return none && !damaged ? null : 'broken'
+  }
+}
+
+async function realFolder(folder) {
+  try {
+    return await fsp.realpath(folder)
+  } catch {
+    throw refuse(`The folder ${folder} is missing.`)
+  }
+}
+
+// One at a time per folder, whichever chat or window asks.
+function queued(store, job) {
+  const turn = (queues.get(store) || Promise.resolve()).then(job)
+  const settled = turn.catch(() => {})
+
+  queues.set(store, settled)
+  void settled.then(() => queues.get(store) === settled && queues.delete(store))
+
+  return turn
+}
+
+// Names that are not valid text can not be shown or sent back, so such files are left out.
+const readableName = name => !name.includes('\ufffd')
+
+async function scan(folder, { until, nested }) {
+  const own = new Set(standIns())
+  const found = { bytes: 0, files: [], leftOut: [], modes: {} }
+
+  const addFile = async name => {
+    const file = path.join(folder, name)
+    const stat = await fsp.lstat(file).catch(() => null)
+
+    if (!stat || own.has(file)) return
+    if (stat.isFile()) {
+      if (!(await fsp.access(file, fs.constants.R_OK).then(() => true, () => false))) return found.leftOut.push(name)
+      found.modes[name] = stat.mode & 0o7777
+      found.bytes += stat.size
+    }
+
+    found.files.push(name)
+  }
+
+  const visit = async below => {
+    if (Date.now() >= until) throw tooSlow()
+
+    let entries
+
+    try {
+      entries = await fsp.readdir(path.join(folder, below), { withFileTypes: true })
+    } catch (error) {
+      if (!below) throw error
+      if (error.code !== 'ENOENT') found.leftOut.push(below)
+
+      return
+    }
+
+    const repository = entries.find(entry => entry.name === '.git')
+
+    if (below && repository && (repository.isFile() || fs.existsSync(path.join(folder, below, '.git', 'HEAD')))) {
+      if (nested) return
+      throw refuse(`There is a git project inside this folder (${below.slice(0, -1)}), and SPQR leaves those alone. Open that folder as a project of its own to undo changes in it.`)
+    }
+
+    if (below) found.modes[below] = (await fsp.lstat(path.join(folder, below))).mode & 0o7777
+
+    const names = entries.filter(entry => entry.isFile() || entry.isSymbolicLink()).map(entry => below + entry.name)
+
+    found.leftOut.push(...names.filter(name => !readableName(name)))
+    if (found.files.length + names.length > LIMITS.files) {
+      throw refuse(`This folder has more than ${LIMITS.files.toLocaleString('en-US')} files, too many for SPQR to save a copy of.`)
+    }
+    await Promise.all(names.filter(readableName).map(addFile))
+    if (found.bytes > LIMITS.bytes) {
+      throw refuse(`This folder is larger than ${LIMITS.bytes / 1_000_000} MB, too much for SPQR to save a copy of.`)
+    }
+
+    for (const entry of entries.filter(item => item.isDirectory() && item.name !== '.git' && !DEPENDENCIES.includes(item.name))) {
+      if (readableName(entry.name)) await visit(`${below}${entry.name}/`)
+      else found.leftOut.push(`${below}${entry.name}/`)
+    }
+  }
+
+  await visit('')
+
+  return found
+}
+
+const readNotes = async store => JSON.parse(await fsp.readFile(path.join(store, NOTES), 'utf8'))
+
+// A stand-in hides the user's own file of that name for the length of a turn; the saved one stays.
+async function carryHidden(store, next, folder, modes) {
+  if (!fs.existsSync(store)) return
+
+  const saved = await readNotes(store)
+
+  for (const name of standIns().filter(file => isWithin(file, folder)).map(file => path.relative(folder, file))) {
+    const [mode, hash] = (await git(store, folder, ['ls-files', '-s', '-z', '--', name])).split(/[ \t]/)
+
+    if (hash) {
+      const input = await git(store, folder, ['cat-file', 'blob', hash], { encoding: 'buffer' })
+
+      await git(next, folder, ['hash-object', '-w', '--stdin'], { input })
+      await git(next, folder, ['update-index', '--add', '--cacheinfo', `${mode},${hash},${name}`])
+      modes[name] = saved.modes[name]
+    }
+  }
+}
+
+async function save(store, folder, { nested = false } = {}) {
+  const until = Date.now() + LIMITS.ms
+  let next
+
+  try {
+    await fsp.mkdir(home, { recursive: true, mode: 0o700 })
+    const { bytes, files, leftOut, modes } = await scan(folder, { nested, until })
+    const disk = await fsp.statfs(home)
+
+    if (disk.bavail * disk.bsize < bytes + FREE_SPACE_LEFT) throw Object.assign(new Error(), { code: 'ENOSPC' })
+
+    next = await fsp.mkdtemp(`${store}.tmp-`)
+    await git(next, folder, ['init', '-q', '--template='], { until })
+    await fsp.mkdir(path.join(next, 'info'), { recursive: true, mode: 0o700 })
+    await fsp.writeFile(path.join(next, 'info', 'attributes'), ATTRIBUTES)
+    await git(next, folder, ['update-index', '--add', '--remove', '-z', '--stdin'], { input: files.join('\0'), until })
+    await carryHidden(store, next, folder, modes)
+    await fsp.writeFile(path.join(next, NOTES), JSON.stringify({ folder, keptAt: Date.now(), leftOut, modes }))
+
+    if (fs.existsSync(store)) fs.renameSync(store, `${store}.old`)
+    fs.renameSync(next, store)
+    problems.delete(store)
+    await fsp.rm(`${store}.old`, { recursive: true, force: true })
+  } catch (error) {
+    if (next) await fsp.rm(next, { recursive: true, force: true })
+    throw explain(error)
+  }
+}
+
+const forget = store => queued(store, () => fsp.rm(store, { recursive: true, force: true }))
+
+/** Make sure changes in this folder can be undone, or throw why they can not, in words for the user. */
+export async function prepareUndo(folder) {
+  if (!home) return
+
+  const real = await realFolder(folder)
+  const store = storeOf(real)
+
+  try {
+    const repository = await ownRepository(real)
+
+    if (repository === 'broken') throw refuse('This folder belongs to a git project that git can not read.')
+    if (repository) await forget(store)
+    else await queued(store, () => fs.existsSync(store) || save(store, real))
+  } catch (error) {
+    problems.set(store, error.message)
+    throw error
+  }
+}
+
+/** The private copy of a folder, or null when the folder has git of its own (or this is Hermes). */
+export async function historyFor(folder) {
+  if (!home) return null
+
+  try {
+    const real = await realFolder(folder)
+    const store = storeOf(real)
+
+    if (await ownRepository(real)) return null
+
+    return {
+      env: environment(store, real),
+      folder: real,
+      problem: problems.get(store) ?? null,
+      ready: fs.existsSync(store),
+      store
+    }
+  } catch (error) {
+    return { env: null, folder, problem: error.message, ready: false, store: null }
+  }
+}
+
+const requireCopy = history => {
+  if (!history.ready) throw new Error(history.problem || 'SPQR has no saved copy of this folder, so there is nothing to go back to.')
+}
+
+const parts = text => text.split('\0').filter(Boolean)
+
+/** What differs from the copy: changed files, new files, and what the copy does not cover. */
+export async function changesIn(history, file) {
+  requireCopy(history)
+
+  const { folder, store } = history
+  const only = ['--', ...(file ? [file] : [])]
+  const diff = ['diff', '--no-ext-diff', '--no-textconv', '--no-renames', '-z']
+  const own = new Set(standIns())
+  const theirs = name => !own.has(path.join(folder, name))
+  const [states, counts, others, dependencies, notes] = await Promise.all([
+    git(store, folder, [...diff, '--name-status', ...only]).then(parts),
+    git(store, folder, [...diff, '--numstat', ...only]).then(parts),
+    git(store, folder, ['ls-files', '-o', '-z', ...EXCLUDES, ...only]).then(parts),
+    git(store, folder, ['ls-files', '-o', '-i', '--directory', '-z', ...EXCLUDES, ...only]).then(parts),
+    readNotes(store)
+  ])
+  const lines = new Map(
+    counts.map(entry => {
+      const [added, removed, ...name] = entry.split('\t')
+
+      return [name.join('\t'), { added: Number(added) || 0, removed: Number(removed) || 0 }]
+    })
+  )
+  const changed = []
+
+  for (let i = 0; i + 1 < states.length; i += 2) {
+    const name = states[i + 1]
+
+    if (theirs(name)) changed.push({ path: name, status: states[i] === 'D' ? 'D' : 'M', added: 0, removed: 0, ...lines.get(name) })
+  }
+
+  const uncovered = new Set([
+    ...notes.leftOut.filter(name => fs.lstatSync(path.join(folder, name), { throwIfNoEntry: false })),
+    ...dependencies.filter(name => DEPENDENCIES.includes(path.basename(name))),
+    ...others.filter(name => name.endsWith('/') || !readableName(name))
+  ])
+
+  return {
+    changed,
+    created: others.filter(name => !uncovered.has(name) && ![...uncovered].some(dir => dir.endsWith('/') && name.startsWith(dir)) && theirs(name)),
+    keptAt: notes.keptAt,
+    leftOut: [...uncovered].sort(),
+    modes: notes.modes
+  }
+}
+
+/** Keep: the folder as it is now becomes what an undo goes back to. */
+export function keepChanges(history) {
+  requireCopy(history)
+
+  return queued(history.store, () => save(history.store, history.folder, { nested: true }))
+}
+
+const kindOf = file => fsp.lstat(file).catch(() => null)
+
+async function holdsFiles(dir) {
+  for (const entry of await fsp.readdir(dir, { withFileTypes: true })) {
+    if (!entry.isDirectory() || (await holdsFiles(path.join(dir, entry.name)))) return true
+  }
+
+  return false
+}
+
+// git would delete whatever stands where it restores a file: a folder with everything in it, or a
+// file or link in place of a folder. The parent folders that are gone are added to `missing`.
+async function isBlocked(folder, name, missing) {
+  const above = name.split('/').slice(0, -1).map((_, i, all) => `${all.slice(0, i + 1).join('/')}/`)
+
+  for (const dir of above) {
+    const stat = await kindOf(path.join(folder, dir.slice(0, -1)))
+
+    if (!stat) missing.add(dir)
+    else if (!stat.isDirectory()) return true
+  }
+
+  const file = path.join(folder, name)
+
+  return Boolean((await kindOf(file))?.isDirectory() && (await holdsFiles(file)))
+}
+
+async function setMode(file, mode) {
+  if (mode === undefined) return
+
+  const handle = await fsp.open(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW)
+
+  try {
+    await handle.chmod(mode)
+  } finally {
+    await handle.close()
+  }
+}
+
+/** Undo one file, or all with `file` null. Of the new files only those in `confirmed` are deleted. */
+export function undoChanges(history, file, confirmed) {
+  requireCopy(history)
+
+  return queued(history.store, async () => {
+    const { folder, store } = history
+    const { changed, created, modes } = await changesIn(history, file)
+    const missing = new Set()
+    const [restored, blocked] = [[], []]
+
+    for (const name of created.filter(entry => confirmed.includes(entry))) await fsp.unlink(path.join(folder, name))
+    for (const { path: name } of changed) (await isBlocked(folder, name, missing) ? blocked : restored).push(name)
+
+    if (restored.length) {
+      await git(store, folder, ['checkout-index', '-f', '-z', '--stdin'], { input: restored.join('\0') })
+    }
+
+    for (const name of [...restored, ...[...missing].sort().reverse()]) {
+      const stat = await kindOf(path.join(folder, name))
+
+      if (stat && !stat.isSymbolicLink()) await setMode(path.join(folder, name), modes[name])
+    }
+
+    if (blocked.length) {
+      throw new Error(`Not undone, because something else has taken the place: ${blocked.join(', ')}. Undo or move that first.`)
+    }
+  })
+}
+
+/** Remove the copies of folders for which `keep` says no. The folders themselves are not touched. */
+export async function forgetHistories(keep) {
+  for (const name of home && fs.existsSync(home) ? fs.readdirSync(home) : []) {
+    const store = path.join(home, name)
+    const notes = await readNotes(store).catch(() => null)
+
+    if (notes && !keep(notes.folder)) await forget(store)
+  }
+}

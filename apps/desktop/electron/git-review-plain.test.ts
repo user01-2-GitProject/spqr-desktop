@@ -1,0 +1,356 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+import { afterEach, beforeEach, test, vi } from 'vitest'
+
+import { forgetHistories, LIMITS, prepareUndo, setHistoryHome } from '../spqr-engine/history.mjs'
+
+import {
+  fileDiffVsHead,
+  repoStatus,
+  reviewCommit,
+  reviewDiff,
+  reviewList,
+  reviewRevert,
+  reviewStage,
+  reviewUntracked
+} from './git-review-ops'
+
+let root: string
+let folder: string
+let engine: string
+const limits = { ...LIMITS }
+
+const at = (name: string) => path.join(folder, name)
+const read = (name: string) => fs.readFileSync(at(name), 'utf8')
+const store = () => path.join(engine, 'history')
+const stores = () => (fs.existsSync(store()) ? fs.readdirSync(store()) : [])
+
+const write = (name: string, text: Buffer | string = 'x\n', mode = 0o644) => {
+  fs.mkdirSync(path.dirname(at(name)), { recursive: true })
+  fs.writeFileSync(at(name), text)
+  fs.chmodSync(at(name), mode)
+}
+
+const list = () => reviewList(folder, 'uncommitted', null, 'git')
+const rows = async () => (await list()).files.map(file => `${file.status} ${file.path}`)
+
+const undoAll = async () =>
+  reviewRevert(folder, null, 'git', (await reviewUntracked(folder, null, 'git')).files as string[])
+
+function listing(dir = folder, below = ''): string[] {
+  return fs.readdirSync(path.join(dir, below)).flatMap(name => {
+    const rel = path.join(below, name)
+    const stat = fs.lstatSync(path.join(dir, rel))
+    const mode = (stat.mode & 0o7777).toString(8)
+
+    if (stat.isSymbolicLink()) {
+      return [`${rel} -> ${fs.readlinkSync(path.join(dir, rel))}`]
+    }
+
+    return stat.isDirectory()
+      ? [`${rel}/ ${mode}`, ...listing(dir, rel)]
+      : [`${rel} ${mode} ${fs.readFileSync(path.join(dir, rel)).toString('hex')}`]
+  })
+}
+
+beforeEach(() => {
+  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'spqr-plain-')))
+  folder = path.join(root, 'project')
+  engine = path.join(root, 'engine')
+  fs.mkdirSync(folder)
+  fs.mkdirSync(engine)
+  setHistoryHome(engine)
+  vi.stubEnv('GIT_CONFIG_GLOBAL', path.join(root, 'gitconfig'))
+})
+
+afterEach(() => {
+  vi.unstubAllEnvs()
+  Object.assign(LIMITS, limits)
+  fs.rmSync(root, { recursive: true, force: true })
+})
+
+test('a plain folder shows what changed, undoes it, keeps it, and is never written to', async () => {
+  write('notes.txt', 'one\n')
+  write('private.txt', 'secret\n', 0o600)
+  write('run.sh', '#!/bin/sh\n', 0o755)
+  write('photo.bin', Buffer.from([0, 1, 2, 255]))
+  write('closed/deep.txt', 'deep\n')
+  fs.chmodSync(at('closed'), 0o700)
+  fs.symlinkSync('/etc/passwd', at('link'))
+  fs.mkdirSync(at('empty'))
+  const before = listing()
+
+  await prepareUndo(folder)
+  assert.deepEqual(await rows(), [])
+  assert.deepEqual(listing(), before)
+
+  write('notes.txt', 'one\ntwo\n')
+  fs.rmSync(at('private.txt'))
+  fs.chmodSync(at('run.sh'), 0o644)
+  write('photo.bin', Buffer.from([0, 9]))
+  fs.rmSync(at('closed'), { recursive: true })
+  fs.rmSync(at('link'))
+  fs.symlinkSync('/etc/hostname', at('link'))
+  write('made/new.txt', 'new\n')
+
+  assert.deepEqual(await rows(), [
+    'D closed/deep.txt',
+    'M link',
+    '? made/new.txt',
+    'M notes.txt',
+    'M photo.bin',
+    'D private.txt',
+    'M run.sh'
+  ])
+  assert.match(await reviewDiff(folder, 'notes.txt', 'branch', null, false, 'git'), /\+two/)
+  assert.match(await reviewDiff(folder, 'made/new.txt', 'uncommitted', null, false, 'git'), /\+new/)
+  assert.match(await fileDiffVsHead(folder, 'notes.txt', 'git'), /\+two/)
+  assert.match(await fileDiffVsHead(folder, 'made/new.txt', 'git'), /\+new/)
+
+  const status: any = await repoStatus(folder, 'git')
+
+  assert.deepEqual([status?.plain, status?.branch, status?.changed, status?.untracked], [true, null, 7, 1])
+
+  await undoAll()
+  assert.deepEqual(await rows(), [])
+  assert.deepEqual(
+    listing().filter(line => !line.startsWith('made/')),
+    before
+  )
+
+  write('notes.txt', 'kept\n')
+  await reviewCommit(folder, '', false, 'git')
+  assert.deepEqual(await rows(), [])
+  write('notes.txt', 'later\n')
+  await reviewRevert(folder, 'notes.txt', 'git')
+  assert.equal(read('notes.txt'), 'kept\n')
+  assert.ok(!fs.existsSync(at('.git')))
+})
+
+test('undo names every new file it deletes, and never destroys one it did not name', async () => {
+  write('file.txt', 'mine\n')
+  write('dir/inner.txt', 'inner\n')
+  await prepareUndo(folder)
+
+  write('new.txt')
+  write('surprise.txt')
+  await reviewRevert(folder, null, 'git', ['new.txt', 'file.txt', '../engine'])
+  assert.ok(!fs.existsSync(at('new.txt')) && fs.existsSync(at('surprise.txt')) && fs.existsSync(at('file.txt')))
+  fs.rmSync(at('surprise.txt'))
+
+  fs.rmSync(at('file.txt'))
+  write('file.txt/unnamed.txt', 'work\n')
+  fs.rmSync(at('dir'), { recursive: true })
+  write('dir', 'work\n')
+  await assert.rejects(reviewRevert(folder, null, 'git'), /dir\/inner\.txt, file\.txt/)
+  assert.equal(read('file.txt/unnamed.txt'), 'work\n')
+  assert.equal(read('dir'), 'work\n')
+
+  await undoAll()
+  assert.equal(read('file.txt'), 'mine\n')
+  assert.equal(read('dir/inner.txt'), 'inner\n')
+})
+
+test('undo does not write through a link that took the place of a folder', async () => {
+  const outside = path.join(root, 'outside')
+
+  fs.mkdirSync(outside)
+  fs.writeFileSync(path.join(outside, 'a.txt'), 'not yours\n')
+  write('sub/a.txt', 'inside\n')
+  await prepareUndo(folder)
+  fs.rmSync(at('sub'), { recursive: true })
+  fs.symlinkSync(outside, at('sub'))
+
+  await assert.rejects(reviewRevert(folder, 'sub/a.txt', 'git'), /sub\/a\.txt/)
+  await undoAll()
+  assert.equal(fs.readFileSync(path.join(outside, 'a.txt'), 'utf8'), 'not yours\n')
+  assert.equal(read('sub/a.txt'), 'inside\n')
+})
+
+test('names git treats specially, and files an ignore rule hides, are shown and undone', async () => {
+  const names = ['*.txt', ':(top)x', '-dash', 'line\nbreak "q" \\', 'ünï.txt', 'git~1', 'hidden.log', 'build/out.txt']
+
+  write('.gitignore', '*.log\nbuild/\n')
+  write('plain.txt', 'plain\n')
+  names.forEach(name => write(name, 'before\n'))
+  await prepareUndo(folder)
+  names.forEach(name => write(name, 'after\n'))
+  write('made.log')
+  assert.deepEqual((await list()).files.map(file => file.path).sort(), [...names, 'made.log'].sort())
+
+  for (const name of names) {
+    assert.match(await reviewDiff(folder, name, 'uncommitted', null, false, 'git'), /\+after/)
+  }
+
+  write('plain.txt', 'mine\n')
+  await reviewRevert(folder, '*.txt', 'git')
+  assert.equal(read('plain.txt'), 'mine\n')
+  await undoAll()
+  names.forEach(name => assert.equal(read(name), 'before\n'))
+  assert.ok(!fs.existsSync(at('made.log')))
+})
+
+test('nothing in the folder or in the user git settings runs or changes the bytes', async () => {
+  const fired = path.join(root, 'fired')
+  const trap = path.join(root, 'trap')
+  const text = 'a\r\nb\n$Id$\n'
+
+  fs.writeFileSync(trap, `#!/bin/sh\ntouch ${fired}\ncat\n`, { mode: 0o755 })
+  fs.writeFileSync(
+    path.join(root, 'gitconfig'),
+    `[filter "x"]\nclean=${trap}\nsmudge=${trap}\nrequired=true\n[diff "x"]\ntextconv=${trap}\ncommand=${trap}\n[diff]\nexternal=${trap}\n[core]\nfsmonitor=${trap}\nautocrlf=true\nhooksPath=${root}\n`
+  )
+  fs.copyFileSync(trap, path.join(root, 'post-index-change'))
+  write('.gitattributes', '* text=auto eol=crlf ident filter=x diff=x\n*.u working-tree-encoding=UTF-16\n')
+  write('.gitmodules', `[submodule "x"]\npath=x\nurl=x\nupdate=!${trap}\n`)
+  write('a.txt', text)
+  write('a.u', text)
+  await prepareUndo(folder)
+  write('a.txt', 'changed\n')
+  fs.rmSync(at('a.u'))
+  assert.deepEqual(await rows(), ['M a.txt', 'D a.u'])
+  assert.match(await reviewDiff(folder, 'a.txt', 'uncommitted', null, false, 'git'), /\+changed/)
+  await undoAll()
+  assert.equal(read('a.txt'), text)
+  assert.equal(read('a.u'), text)
+  await reviewCommit(folder, '', false, 'git')
+  assert.ok(!fs.existsSync(fired))
+})
+
+test('a folder SPQR can not copy is refused in plain words, and Review says so', async () => {
+  write('a.txt')
+  write('b.txt')
+
+  const cases: [Partial<typeof LIMITS>, RegExp][] = [
+    [{ files: 1 }, /more than 1 files/],
+    [{ bytes: 2 }, /larger than/],
+    [{ ms: 0 }, /longer than/]
+  ]
+
+  for (const [limit, reason] of cases) {
+    Object.assign(LIMITS, limits, limit)
+    await assert.rejects(prepareUndo(folder), reason)
+    assert.match((await list()).plain?.problem ?? '', reason)
+    assert.deepEqual(stores(), [])
+  }
+
+  Object.assign(LIMITS, limits)
+  vi.stubEnv('PATH', path.join(root, 'nothing'))
+  await assert.rejects(prepareUndo(folder), /git.* is not installed/)
+  vi.stubEnv('PATH', '/usr/bin:/bin')
+
+  fs.rmSync(store(), { recursive: true, force: true })
+  fs.chmodSync(engine, 0o500)
+  await assert.rejects(prepareUndo(folder), /could not save a copy/)
+  fs.chmodSync(engine, 0o700)
+
+  await prepareUndo(folder)
+  assert.equal((await list()).plain?.problem, null)
+  assert.equal((await list()).plain?.ready, true)
+
+  fs.renameSync(folder, `${folder}-moved`)
+  assert.match((await list()).plain?.problem ?? '', /missing/)
+  await assert.rejects(prepareUndo(folder), /missing/)
+  fs.renameSync(`${folder}-moved`, folder)
+  assert.equal((await list()).plain?.ready, true)
+})
+
+test('what is left out of the copy is named in Review', async () => {
+  write('a.txt')
+  write('sub/node_modules/pkg/index.js')
+  write('locked.txt')
+  fs.chmodSync(at('locked.txt'), 0)
+  await prepareUndo(folder)
+  write('sub/node_modules/pkg/index.js', 'changed\n')
+  execFileSync('git', ['init', '-q', at('cloned')])
+  write('cloned/own.txt')
+
+  const { files, plain } = await list()
+
+  assert.deepEqual(files, [])
+  assert.deepEqual(plain?.leftOut, ['cloned/', 'locked.txt', 'sub/node_modules/'])
+  await reviewCommit(folder, '', false, 'git')
+  await undoAll()
+  assert.deepEqual((await list()).plain?.leftOut, plain?.leftOut)
+  assert.ok(fs.existsSync(at('cloned/own.txt')))
+})
+
+test('a folder in, with or around a real git repository keeps its own ways', async () => {
+  write('outer/a.txt')
+  execFileSync('git', ['init', '-q', at('outer')])
+  await assert.rejects(prepareUndo(folder), /git project inside this folder \(outer\)/)
+  assert.deepEqual(stores(), [])
+
+  folder = at('outer')
+  const before = listing(at('.git'))
+
+  await prepareUndo(folder)
+  assert.deepEqual(stores(), [])
+  assert.equal((await list()).plain, undefined)
+  write('deep/b.txt')
+  assert.equal((await reviewList(at('deep'), 'uncommitted', null, 'git')).plain, undefined)
+  assert.deepEqual(listing(at('.git')), before)
+
+  fs.writeFileSync(at('.git/HEAD'), 'garbage\n')
+  await assert.rejects(prepareUndo(folder), /git can not read/)
+  assert.deepEqual(stores(), [])
+})
+
+test('a folder that becomes a git repository uses that, and the private copy goes', async () => {
+  write('a.txt')
+  await prepareUndo(folder)
+  assert.equal(stores().length, 1)
+  execFileSync('git', ['init', '-q', folder])
+  assert.equal((await list()).plain, undefined)
+  await prepareUndo(folder)
+  assert.deepEqual(stores(), [])
+})
+
+test('the copy is private, does not grow, survives a crash and goes with its project', async () => {
+  write('a.txt', 'one\n')
+  await Promise.all([prepareUndo(folder), prepareUndo(folder)])
+  const [name] = stores()
+
+  assert.equal(stores().length, 1)
+  assert.equal(fs.statSync(store()).mode & 0o777, 0o700)
+  assert.equal(fs.statSync(path.join(store(), name)).mode & 0o777, 0o700)
+
+  const blobs = () => listing(path.join(store(), name, 'objects')).filter(line => /^..\/.{38} /.test(line)).length
+
+  for (const text of ['two\n', 'three\n', 'four\n']) {
+    write('a.txt', text)
+    await reviewCommit(folder, '', false, 'git')
+  }
+
+  assert.equal(blobs(), 1)
+
+  fs.mkdirSync(path.join(store(), `${name}.tmp-abc`))
+  fs.renameSync(path.join(store(), name), path.join(store(), `${name}.old`))
+  setHistoryHome(engine)
+  assert.deepEqual(stores(), [name])
+  write('a.txt', 'five\n')
+  await undoAll()
+  assert.equal(read('a.txt'), 'four\n')
+
+  await forgetHistories(kept => kept === folder)
+  assert.deepEqual(stores(), [name])
+  await forgetHistories(() => false)
+  assert.deepEqual(stores(), [])
+  assert.equal(read('a.txt'), 'four\n')
+})
+
+test('a folder without a copy says so instead of "No diffs", and staging is refused', async () => {
+  write('a.txt')
+  assert.deepEqual(await list(), {
+    base: null,
+    files: [],
+    plain: { keptAt: null, leftOut: [], problem: null, ready: false }
+  })
+  assert.equal(await repoStatus(folder, 'git'), null)
+  await assert.rejects(reviewRevert(folder, null, 'git'), /no saved copy/)
+  await assert.rejects(reviewStage(folder, null, 'git'), /Keep/)
+})

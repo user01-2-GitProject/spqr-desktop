@@ -11,6 +11,7 @@ import path from 'node:path'
 import simpleGit from 'simple-git'
 
 import { GUARDED_FILES, isWithin, STAND_IN_TEXT, standIns } from '../spqr-engine/brains/process.mjs'
+import { changesIn, historyFor, keepChanges, undoChanges } from '../spqr-engine/history.mjs'
 
 import { plainDiff, plainStatus, requireUserFilters, type TrustedGit, trustedGit } from './git-trusted-config'
 import { resolveRequestedPathForIpc } from './hardening'
@@ -147,9 +148,9 @@ const userStatus = async (git, options: string[] = []) =>
   git.status([...plainStatus(), ...options, ...(await userFiles(git))])
 
 /** An all-add diff for a file git does not know yet. */
-async function untrackedDiff(cwd, filePath, gitBin) {
+async function untrackedDiff(cwd, filePath, gitBin, env?: NodeJS.ProcessEnv) {
   try {
-    const trusted = await trustedGit(cwd, gitBin)
+    const trusted = env ? { env } : await trustedGit(cwd, gitBin)
 
     const result = await execGit(
       gitBin || 'git',
@@ -397,13 +398,101 @@ function statusLetter(file) {
 
 const isStaged = file => Boolean(file.index && file.index !== ' ' && file.index !== '?')
 
-async function reviewList(repoPath, scope, baseRef, gitBin) {
+type History = NonNullable<Awaited<ReturnType<typeof historyFor>>>
+
+const historyGit = (history: History, gitBin) =>
+  gitFor(history.folder, gitBin, { env: history.env ?? {}, ownFilters: false })
+
+/** The changes in a folder without git, as review rows. */
+async function historyRows(history: History) {
+  const { changed, created, keptAt, leftOut } = await changesIn(history)
+
+  const files = [...changed, ...created.map(name => ({ added: 0, path: name, removed: 0, status: '?' }))]
+    .map(file => ({ ...file, staged: false }))
+    .sort((a, b) => a.path.localeCompare(b.path))
+
+  const shown = files.slice(0, REVIEW_FILE_CAP)
+
+  for (const file of shown.filter(row => row.status === '?')) {
+    const stat = await fs.lstat(path.join(history.folder, file.path)).catch(() => null)
+
+    file.added = stat?.isSymbolicLink() ? 1 : 0
+  }
+
+  await fillUntrackedCounts(history.folder, shown)
+
+  return { files, keptAt, leftOut, shown }
+}
+
+async function historyList(history: History) {
+  const without = (problem: null | string) => ({
+    base: null,
+    files: [],
+    plain: { keptAt: null, leftOut: [] as string[], problem, ready: false }
+  })
+
+  if (!history.ready) {
+    return without(history.problem)
+  }
+
+  try {
+    const { keptAt, leftOut, shown } = await historyRows(history)
+
+    return { base: null, files: shown, plain: { keptAt, leftOut, problem: null, ready: true } }
+  } catch (error) {
+    return without(error instanceof Error ? error.message : String(error))
+  }
+}
+
+async function historyStatus(history: History) {
+  const rows = history.ready ? await historyRows(history).catch(() => null) : null
+
+  if (!rows) {
+    return null
+  }
+
+  const { files, shown } = rows
+  const untracked = files.filter(file => file.status === '?').length
+
+  return {
+    added: shown.reduce((sum, file) => sum + file.added, 0),
+    ahead: 0,
+    behind: 0,
+    branch: null,
+    changed: files.length,
+    conflicted: 0,
+    defaultBranch: null,
+    detached: false,
+    files: files.slice(0, 200).map(({ path: name, status }) => ({
+      conflicted: false,
+      path: name,
+      staged: false,
+      unstaged: status !== '?',
+      untracked: status === '?'
+    })),
+    plain: true,
+    removed: shown.reduce((sum, file) => sum + file.removed, 0),
+    staged: 0,
+    unstaged: files.length - untracked,
+    untracked
+  }
+}
+
+type ReviewList = { base: null | string; files: any[]; plain?: Awaited<ReturnType<typeof historyList>>['plain'] }
+
+async function reviewList(repoPath, scope, baseRef, gitBin): Promise<ReviewList> {
   let cwd
 
   try {
     cwd = resolveRequestedPathForIpc(repoPath, { purpose: 'Review list' })
   } catch {
     return { files: [], base: null }
+  }
+
+  const history = await historyFor(cwd)
+
+  if (history) {
+    return historyList(history)
   }
 
   try {
@@ -490,6 +579,20 @@ async function reviewList(repoPath, scope, baseRef, gitBin) {
   }
 }
 
+async function historyDiff(history: History, filePath, gitBin) {
+  const diff = await historyGit(history, gitBin)
+    .diff([...plainDiff(), '--no-renames', '--', filePath])
+    .catch(() => '')
+
+  if (diff.trim()) {
+    return diff
+  }
+
+  const { created } = await changesIn(history, filePath).catch(() => ({ created: [] as string[] }))
+
+  return created.includes(filePath) ? untrackedDiff(history.folder, filePath, gitBin, history.env ?? {}) : ''
+}
+
 async function reviewDiff(repoPath, filePath, scope, baseRef, staged, gitBin) {
   let cwd
 
@@ -497,6 +600,12 @@ async function reviewDiff(repoPath, filePath, scope, baseRef, staged, gitBin) {
     cwd = resolveRequestedPathForIpc(repoPath, { purpose: 'Review diff' })
   } catch {
     return ''
+  }
+
+  const history = await historyFor(cwd)
+
+  if (history) {
+    return history.ready ? historyDiff(history, filePath, gitBin) : ''
   }
 
   const git = await projectGit(cwd, gitBin).catch(() => null)
@@ -545,6 +654,12 @@ async function fileDiffVsHead(repoPath, filePath, gitBin) {
     return ''
   }
 
+  const history = await historyFor(cwd)
+
+  if (history) {
+    return history.ready ? historyDiff(history, filePath, gitBin) : ''
+  }
+
   const git = await projectGit(cwd, gitBin).catch(() => null)
 
   if (!git) {
@@ -589,8 +704,16 @@ async function addAll(git) {
   return left.length ? ['add', '-A', '--', ':/', ...left] : ['add', '-A']
 }
 
+async function requireGit(cwd) {
+  if (await historyFor(cwd)) {
+    throw new Error('This folder has no git, so there is nothing to stage. Use Keep.')
+  }
+}
+
 async function reviewStage(repoPath, filePath, gitBin) {
   const cwd = resolveRequestedPathForIpc(repoPath, { purpose: 'Review stage' })
+
+  await requireGit(cwd)
 
   const git = await projectGit(cwd, gitBin, { writes: true })
 
@@ -602,6 +725,8 @@ async function reviewStage(repoPath, filePath, gitBin) {
 async function reviewUnstage(repoPath, filePath, gitBin) {
   const cwd = resolveRequestedPathForIpc(repoPath, { purpose: 'Review unstage' })
 
+  await requireGit(cwd)
+
   await (await projectGit(cwd, gitBin)).raw(filePath ? ['reset', '-q', 'HEAD', '--', filePath] : ['reset', '-q', 'HEAD'])
 
   return { ok: true }
@@ -609,18 +734,26 @@ async function reviewUnstage(repoPath, filePath, gitBin) {
 
 const NAMED_FILES_CAP = 500
 
+const named = (files: string[]) => ({
+  files: files.slice(0, NAMED_FILES_CAP),
+  more: Math.max(0, files.length - NAMED_FILES_CAP)
+})
+
 // The new files an undo would delete, for its confirmation to name. Null in Hermes, whose
 // confirmation covers them without naming them.
 async function reviewUntracked(repoPath, filePath, gitBin) {
   const cwd = resolveRequestedPathForIpc(repoPath, { purpose: 'Review untracked' })
+  const history = await historyFor(cwd)
+
+  if (history) {
+    return named((await changesIn(history, filePath)).created)
+  }
 
   if (!plainStatus().length) {
     return { files: null, more: 0 }
   }
 
-  const files = await untrackedFiles(await projectGit(cwd, gitBin), cwd, filePath)
-
-  return { files: files.slice(0, NAMED_FILES_CAP), more: Math.max(0, files.length - NAMED_FILES_CAP) }
+  return named(await untrackedFiles(await projectGit(cwd, gitBin), cwd, filePath))
 }
 
 // A nested repo is listed as its folder; git keeps those, and so does an undo.
@@ -651,6 +784,14 @@ async function revertNamed(git, cwd, filePath, confirmed) {
 // confirms first. Restores tracked files and removes untracked ones.
 async function reviewRevert(repoPath, filePath, gitBin, confirmed = []) {
   const cwd = resolveRequestedPathForIpc(repoPath, { purpose: 'Review revert' })
+  const history = await historyFor(cwd)
+
+  if (history) {
+    await undoChanges(history, filePath, confirmed)
+
+    return { ok: true }
+  }
+
   const git = await projectGit(cwd, gitBin, { writes: true })
 
   // git deletes the edited file before it notices that the original is missing (partial clone).
@@ -697,6 +838,14 @@ async function reviewRevParse(repoPath, ref, gitBin) {
 // setting upstream on the first push.
 async function reviewCommit(repoPath, message, push, gitBin) {
   const cwd = resolveRequestedPathForIpc(repoPath, { purpose: 'Review commit' })
+  const history = await historyFor(cwd)
+
+  if (history) {
+    await keepChanges(history)
+
+    return { ok: true }
+  }
+
   const git = await projectGit(cwd, gitBin, { writes: true })
   const ours = await stagedStandIns(git, cwd)
 
@@ -978,6 +1127,12 @@ async function repoStatus(repoPath, gitBin) {
     }
   } catch {
     return null
+  }
+
+  const history = await historyFor(cwd)
+
+  if (history) {
+    return historyStatus(history)
   }
 
   let git
