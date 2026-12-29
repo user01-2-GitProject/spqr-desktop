@@ -342,6 +342,13 @@ test('a new chat takes over that its changes can not be undone, and a refused fo
 
   await send(chat, id, 'go')
   assert.equal(calls.length, 1)
+
+  const other = path.join(root, 'other')
+
+  execFileSync('git', ['init', '-q', path.join(other, 'nested')])
+  chat['session.access.set']({ access: 'can_edit', cwd: project, without_undo: true })
+  await send(chat, chat['session.create']({ cwd: other }).session_id, 'accepted for another folder')
+  assert.equal(calls.length, 1)
   assert.deepEqual(await chat['session.undo.prepare']({ cwd: os.homedir() }), { problem: null })
   assert.ok(!fs.existsSync(path.join(root, 'engine', 'history')) || !fs.readdirSync(path.join(root, 'engine', 'history')).length)
 })

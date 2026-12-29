@@ -64,7 +64,7 @@ beforeEach(() => {
   fs.mkdirSync(folder)
   fs.mkdirSync(engine)
   setHistoryHome(engine)
-  vi.stubEnv('GIT_CONFIG_GLOBAL', path.join(root, 'gitconfig'))
+  vi.stubEnv('HOME', root)
 })
 
 afterEach(() => {
@@ -201,22 +201,25 @@ test('nothing in the folder or in the user git settings runs or changes the byte
 
   fs.writeFileSync(trap, `#!/bin/sh\ntouch ${fired}\ncat\n`, { mode: 0o755 })
   fs.writeFileSync(
-    path.join(root, 'gitconfig'),
-    `[filter "x"]\nclean=${trap}\nsmudge=${trap}\nrequired=true\n[diff "x"]\ntextconv=${trap}\ncommand=${trap}\n[diff]\nexternal=${trap}\n[core]\nfsmonitor=${trap}\nautocrlf=true\nhooksPath=${root}\n`
+    path.join(root, '.gitconfig'),
+    `[filter "x"]\nclean=${trap}\nsmudge=${trap}\nrequired=true\n[diff "x"]\ntextconv=${trap}\ncommand=${trap}\n[diff]\nexternal=${trap}\n[core]\nfsmonitor=${trap}\nautocrlf=true\nsymlinks=false\nhooksPath=${root}\n`
   )
   fs.copyFileSync(trap, path.join(root, 'post-index-change'))
   write('.gitattributes', '* text=auto eol=crlf ident filter=x diff=x\n*.u working-tree-encoding=UTF-16\n')
   write('.gitmodules', `[submodule "x"]\npath=x\nurl=x\nupdate=!${trap}\n`)
   write('a.txt', text)
   write('a.u', text)
+  fs.symlinkSync('a.txt', at('link'))
   await prepareUndo(folder)
   write('a.txt', 'changed\n')
   fs.rmSync(at('a.u'))
-  assert.deepEqual(await rows(), ['M a.txt', 'D a.u'])
+  fs.rmSync(at('link'))
+  assert.deepEqual(await rows(), ['M a.txt', 'D a.u', 'D link'])
   assert.match(await reviewDiff(folder, 'a.txt', 'uncommitted', null, false, 'git'), /\+changed/)
   await undoAll()
   assert.equal(read('a.txt'), text)
   assert.equal(read('a.u'), text)
+  assert.equal(fs.readlinkSync(at('link')), 'a.txt')
   await reviewCommit(folder, '', false, 'git')
   assert.ok(!fs.existsSync(fired))
 })
@@ -328,6 +331,8 @@ test('the copy is private, does not grow, survives a crash and goes with its pro
   }
 
   assert.equal(blobs(), 1)
+  await Promise.all([1, 2, 3, 4].map(() => reviewCommit(folder, '', false, 'git')))
+  assert.deepEqual(stores(), [name])
 
   fs.mkdirSync(path.join(store(), `${name}.tmp-abc`))
   fs.renameSync(path.join(store(), name), path.join(store(), `${name}.old`))
