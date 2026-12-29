@@ -156,6 +156,8 @@ function ShowAllButton() {
   )
 }
 
+const PREVIEW_INTRODUCED_KEY = 'spqr:preview-introduced:v1'
+
 const plugin: HermesPlugin = {
   id: 'spqr',
   name: 'SPQR',
@@ -337,6 +339,13 @@ const plugin: HermesPlugin = {
         })
       })
       ctx.onDispose(followOpenChat())
+
+      // New in this install: closed until asked for, since it opens over the Colosseum.
+      if (!localStorage.getItem(PREVIEW_INTRODUCED_KEY)) {
+        localStorage.setItem(PREVIEW_INTRODUCED_KEY, '1')
+        setSpqrWindowHidden('spqr:preview', true)
+      }
+
       ctx.register({
         id: 'preview',
         area: 'panes',

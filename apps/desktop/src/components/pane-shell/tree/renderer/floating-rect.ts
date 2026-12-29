@@ -291,6 +291,8 @@ export function defaultSpqrRects(ids: readonly string[], viewport: FloatingViewp
 
   const forum = bounds.get('spqr:forum')!
   put('spqr:forum', forum[0], top, forum[1], bottom)
+  // A result is watched beside the chat that makes it, so it opens over the Colosseum.
+  put('spqr:preview', forum[0], top, forum[1], bottom)
 
   // The far-right column: Files on top, then the Library and the Feynman
   // terminal sharing the space below it. Either half-edge window may be absent

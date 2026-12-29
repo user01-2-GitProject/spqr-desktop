@@ -128,7 +128,7 @@ describe('the Preview window', () => {
     expect(open).toHaveBeenCalledWith('/projects/one', 'new.html')
     expect(screen.getByText('working')).toBeTruthy()
     expect(screen.getByText('Make <b>a page</b>')).toBeTruthy()
-    fireEvent.click(screen.getByText('1 file changed'))
+    fireEvent.click(screen.getByText('One file changed'))
     expect(screen.getByText('index.html')).toBeTruthy()
   })
 
@@ -159,9 +159,12 @@ describe('the Preview window', () => {
   })
 
   it('counts results that come while the window is hidden, and never opens it', async () => {
-    $visible.set(false)
     render(<PreviewPane />)
-    await waitFor(() => expect(screen.getAllByText('new.html')).toHaveLength(2))
+    await waitFor(() => expect(shownFile()).toBe('new.html'))
+    fireEvent.click(screen.getByText('old.html'))
+    await waitFor(() => expect(shownFile()).toBe('old.html'))
+    act(() => $visible.set(false))
+    open.mockClear()
     expect($unseenResults.get()).toBe(0)
     sendEngine(chat('one', ['newer.html', 'new.html', 'old.html']))
     expect($unseenResults.get()).toBe(1)

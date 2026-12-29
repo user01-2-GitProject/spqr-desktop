@@ -156,6 +156,13 @@ describe('SPQR snapped window geometry', () => {
     expect(rects.sessions!.height).toBeGreaterThan(rects['spqr:command']!.height)
   })
 
+  it('opens the Preview beside the chat, in the place of the Colosseum', () => {
+    const rects = defaultSpqrRects(['sessions', 'workspace', 'spqr:forum', 'spqr:preview'], { height: 1000, top: 34, width: 1600 })
+
+    expect(rects['spqr:preview']).toEqual(rects['spqr:forum'])
+    expect(rects['spqr:preview']!.x).toBe(rects.workspace!.x + rects.workspace!.width)
+  })
+
   it('gives the Forum the largest full-height default cell', () => {
     const rects = defaultSpqrRects(['sessions', 'spqr:forum', 'workspace', 'files'], viewport)
 

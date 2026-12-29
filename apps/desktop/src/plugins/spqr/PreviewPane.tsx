@@ -2,7 +2,7 @@ import './preview.css'
 
 import { cn, host, icons } from '@hermes/plugin-sdk'
 import { useStore } from '@nanostores/react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import { $forumBoard, type ForumBoard } from './chat/board'
 import { $forumActiveEntityId, $forumEntities, forumRoomIdAt } from './game/entities'
@@ -62,19 +62,21 @@ function Work({ turn }: { turn: null | PreviewTurn }) {
       </h3>
       {turn && (
         <>
-          <p className="spqr-preview-task" data-spqr-arabic title={turn.task}>
-            {turn.task}
-          </p>
-          <button
-            aria-expanded={open}
-            className="spqr-preview-changed"
-            disabled={!total}
-            onClick={() => setOpen(!open)}
-            type="button"
-          >
-            {total > 0 && <icons.ChevronRight aria-hidden className={cn('size-3', open && 'rotate-90')} />}
-            {total === 0 ? t('changedNone') : total === 1 ? t('changedOne') : t('changedMany', total)}
-          </button>
+          <div className="spqr-preview-turn">
+            <p className="spqr-preview-task" data-spqr-arabic title={turn.task}>
+              {turn.task}
+            </p>
+            <button
+              aria-expanded={open}
+              className="spqr-preview-changed"
+              disabled={!total}
+              onClick={() => setOpen(!open)}
+              type="button"
+            >
+              {total > 0 && <icons.ChevronRight aria-hidden className={cn('size-3', open && 'rotate-90')} />}
+              {total === 0 ? t('changedNone') : total === 1 ? t('changedOne') : t('changedMany', total)}
+            </button>
+          </div>
           {open && total > 0 && (
             <ul className="spqr-preview-files">
               {turn.changed.files.map(({ change, path }) => (
@@ -110,6 +112,14 @@ function Results({ project, results }: { project: string; results: PreviewResult
   // Until the user picks one, the newest is on screen; after that, news only shows a sign.
   const [picked, setPicked] = useState<null | { at: number; path: string }>(null)
   const [updates, setUpdates] = useState(0)
+
+  // A window opened again, often because of its sign, starts with the newest.
+  useEffect(() => {
+    if (!visible) {
+      setPicked(null)
+    }
+  }, [visible])
+
   const [newest] = results
   const shown = results.find(result => result.path === picked?.path) ?? newest
   const Icon = KIND_ICONS[shown.kind]
