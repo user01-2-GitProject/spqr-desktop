@@ -405,7 +405,7 @@ const historyGit = (history: History, gitBin) =>
 
 /** The changes in a folder without git, as review rows. */
 async function historyRows(history: History) {
-  const { changed, created, keptAt, leftOut } = await changesIn(history)
+  const { changed, created, keptAt, leftOut, seen } = await changesIn(history)
 
   const files = [...changed, ...created.map(name => ({ added: 0, path: name, removed: 0, status: '?' }))]
     .map(file => ({ ...file, staged: false }))
@@ -421,14 +421,14 @@ async function historyRows(history: History) {
 
   await fillUntrackedCounts(history.folder, shown)
 
-  return { files, keptAt, leftOut, shown }
+  return { files, keptAt, leftOut, seen, shown }
 }
 
 async function historyList(history: History) {
   const without = (problem: null | string) => ({
     base: null,
     files: [],
-    plain: { keptAt: null, leftOut: [] as string[], problem, ready: false }
+    plain: { keptAt: null, leftOut: [] as string[], more: 0, problem, ready: false, seen: null }
   })
 
   if (!history.ready) {
@@ -436,9 +436,10 @@ async function historyList(history: History) {
   }
 
   try {
-    const { keptAt, leftOut, shown } = await historyRows(history)
+    const { files, keptAt, leftOut, seen, shown } = await historyRows(history)
+    const more = files.length - shown.length
 
-    return { base: null, files: shown, plain: { keptAt, leftOut, problem: null, ready: true } }
+    return { base: null, files: shown, plain: { keptAt, leftOut, more, problem: null, ready: true, seen } }
   } catch (error) {
     return without(error instanceof Error ? error.message : String(error))
   }
@@ -836,14 +837,14 @@ async function reviewRevParse(repoPath, ref, gitBin) {
 // Commit the working tree. Mirrors VS Code: if nothing is staged, stage
 // everything first ("commit all"), then commit. Optionally push afterward,
 // setting upstream on the first push.
-async function reviewCommit(repoPath, message, push, gitBin) {
+async function reviewCommit(repoPath, message, push, gitBin, seen?: string) {
   const cwd = resolveRequestedPathForIpc(repoPath, { purpose: 'Review commit' })
   const history = await historyFor(cwd)
 
   if (history) {
-    await keepChanges(history)
+    const refused = await keepChanges(history, seen)
 
-    return { ok: true }
+    return refused ? { ok: false, refused } : { ok: true }
   }
 
   const git = await projectGit(cwd, gitBin, { writes: true })

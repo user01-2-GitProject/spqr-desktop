@@ -122,6 +122,8 @@ function recordTurnBase(cwd: string, sha: string): void {
 export const $reviewFiles = atom<HermesReviewFile[]>([])
 // Set for a folder without git that SPQR reviews against its own copy: no scopes, staging or commits.
 export const $reviewPlain = atom<HermesPlainFolder | null>(null)
+// Why the last Keep in such a folder did nothing, until the next Keep or undo.
+export const $reviewKeepRefused = atom<'changed' | 'working' | null>(null)
 export const $reviewLoading = atom(false)
 // False when the active session isn't in a local git repo (detached/fresh chat,
 // remote backend). Lets the pane say "not a repo" instead of stranding on a
@@ -246,6 +248,8 @@ export async function refreshReview(): Promise<boolean> {
     // A folder without git has no such rules, and its undo covers these files too.
     const files = result.files.filter(file => result.plain || !isExcludedPath(file.path))
 
+    const rewritten = Boolean(result.plain && result.plain.seen !== $reviewPlain.get()?.seen)
+
     $reviewFiles.set(files)
     $reviewPlain.set(result.plain ?? null)
 
@@ -258,7 +262,7 @@ export async function refreshReview(): Promise<boolean> {
 
       if (selected && !selectedFile) {
         clearReviewSelection()
-      } else if (selectedFile && $reviewDiff.get() === null) {
+      } else if (selectedFile && (rewritten || $reviewDiff.get() === null)) {
         void selectReviewFile(selectedFile)
       }
     }
@@ -546,6 +550,7 @@ export async function revertReviewFile(path: null | string, deletes?: string[]):
     return
   }
 
+  $reviewKeepRefused.set(null)
   await desktopGit()?.review?.revert(repoCwd() ?? '', path, ...(deletes ? [deletes] : []))
   await afterMutation()
 }
@@ -621,7 +626,7 @@ export async function commitChanges(message: string, opts: { push?: boolean } = 
   })
 }
 
-/** Accept a folder without git as it is now: the next undo goes back to this. */
+/** Accept the changes on screen in a folder without git: the next undo goes back to this. */
 export async function keepChanges(): Promise<void> {
   const ctx = reviewCtx()
 
@@ -630,7 +635,12 @@ export async function keepChanges(): Promise<void> {
   }
 
   await runShip(async () => {
-    await ctx.review.commit(ctx.cwd, '', false)
+    const { refused } = await ctx.review.commit(ctx.cwd, '', false, $reviewPlain.get()?.seen ?? undefined)
+
+    if (repoCwd() === ctx.cwd) {
+      $reviewKeepRefused.set(refused ?? null)
+    }
+
     await afterMutation()
   })
 }
@@ -806,6 +816,7 @@ function onReviewRepoMoved(): void {
     clearReviewSelection()
     $reviewFiles.set([])
     $reviewPlain.set(null)
+    $reviewKeepRefused.set(null)
     $reviewLoading.set(true)
     scheduleReviewRefresh()
     void refreshShipInfo()

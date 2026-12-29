@@ -553,7 +553,8 @@ contextBridge.exposeInMainWorld('hermesDesktop', {
         ipcRenderer.invoke('hermes:git:review:revert', repoPath, filePath, confirmed),
       untracked: (repoPath, filePath) => ipcRenderer.invoke('hermes:git:review:untracked', repoPath, filePath),
       revParse: (repoPath, ref) => ipcRenderer.invoke('hermes:git:review:revParse', repoPath, ref),
-      commit: (repoPath, message, push) => ipcRenderer.invoke('hermes:git:review:commit', repoPath, message, push),
+      commit: (repoPath, message, push, seen) =>
+        ipcRenderer.invoke('hermes:git:review:commit', repoPath, message, push, seen),
       commitContext: repoPath => ipcRenderer.invoke('hermes:git:review:commitContext', repoPath),
       push: repoPath => ipcRenderer.invoke('hermes:git:review:push', repoPath),
       shipInfo: repoPath => ipcRenderer.invoke('hermes:git:review:shipInfo', repoPath),

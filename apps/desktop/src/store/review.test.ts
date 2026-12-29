@@ -10,6 +10,7 @@ import {
   $reviewDiffLoading,
   $reviewFiles,
   $reviewIsRepo,
+  $reviewKeepRefused,
   $reviewLoading,
   $reviewMaxChurn,
   $reviewOpen,
@@ -757,7 +758,7 @@ describe('mutation gating', () => {
 })
 
 describe('a folder without git', () => {
-  const plain = { keptAt: 1, leftOut: [], problem: null, ready: true }
+  const plain = { keptAt: 1, leftOut: [], more: 0, problem: null, ready: true, seen: 'first' }
 
   afterEach(() => {
     $reviewOpen.set(false)
@@ -766,7 +767,10 @@ describe('a folder without git', () => {
   })
 
   it('shows build output too, and undoes and keeps whatever scope was left on', async () => {
-    const review = stubReview({ list: vi.fn(async () => ({ base: null, files: [file('build/out.txt')], plain })) })
+    const review = stubReview({
+      commit: vi.fn(async () => ({ ok: true })),
+      list: vi.fn(async () => ({ base: null, files: [file('build/out.txt')], plain }))
+    })
 
     $currentCwd.set('/plain')
     $reviewScope.set('branch')
@@ -778,9 +782,37 @@ describe('a folder without git', () => {
     await revertReviewFile(null, ['build/out.txt'])
     expect(review.revert).toHaveBeenCalledWith('/plain', null, ['build/out.txt'])
     await keepChanges()
-    expect(review.commit).toHaveBeenCalledWith('/plain', '', false)
+    expect(review.commit).toHaveBeenCalledWith('/plain', '', false, 'first')
+    expect($reviewKeepRefused.get()).toBeNull()
 
     $currentCwd.set('/elsewhere')
     expect($reviewPlain.get()).toBeNull()
+  })
+
+  it('shows the new list and the new text of the open file when Keep is refused', async () => {
+    let seen = 'first'
+
+    const review = stubReview({
+      commit: vi.fn(async () => ({ ok: false, refused: 'changed' })),
+      diff: vi.fn(async () => seen),
+      list: vi.fn(async () => ({ base: null, files: [file('a.txt')], plain: { ...plain, seen } }))
+    })
+
+    $currentCwd.set('/plain')
+    $reviewOpen.set(true)
+    await refreshReview()
+    await selectReviewFile(file('a.txt'))
+    seen = 'second'
+    await keepChanges()
+
+    expect($reviewKeepRefused.get()).toBe('changed')
+    expect($reviewPlain.get()?.seen).toBe('second')
+    await vi.waitFor(() => expect($reviewDiff.get()).toBe('second'))
+
+    seen = 'third'
+    await refreshReview()
+    await vi.waitFor(() => expect($reviewDiff.get()).toBe('third'))
+    await keepChanges()
+    expect(review.commit).toHaveBeenLastCalledWith('/plain', '', false, 'third')
   })
 })

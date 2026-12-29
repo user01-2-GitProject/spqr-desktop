@@ -41,6 +41,7 @@ const SETTINGS = {
 let home = null
 const problems = new Map()
 const queues = new Map()
+const editors = new Set()
 
 const storeOf = folder => path.join(home, createHash('sha256').update(folder).digest('hex').slice(0, 32))
 const refuse = text => Object.assign(new Error(text), { plain: true })
@@ -235,7 +236,7 @@ async function carryHidden(store, next, folder, modes) {
   }
 }
 
-async function save(store, folder, { nested = false } = {}) {
+async function save(store, folder, { nested = false, unchanged } = {}) {
   const until = Date.now() + LIMITS.ms
   let next
 
@@ -254,10 +255,18 @@ async function save(store, folder, { nested = false } = {}) {
     await carryHidden(store, next, folder, modes)
     await fsp.writeFile(path.join(next, NOTES), JSON.stringify({ folder, keptAt: Date.now(), leftOut, modes }))
 
+    if (unchanged && !(await unchanged())) {
+      await fsp.rm(next, { recursive: true, force: true })
+
+      return false
+    }
+
     if (fs.existsSync(store)) fs.renameSync(store, `${store}.old`)
     fs.renameSync(next, store)
     problems.delete(store)
     await fsp.rm(`${store}.old`, { recursive: true, force: true })
+
+    return true
   } catch (error) {
     if (next) await fsp.rm(next, { recursive: true, force: true })
     throw explain(error)
@@ -311,6 +320,19 @@ const requireCopy = history => {
   if (!history.ready) throw new Error(history.problem || 'SPQR has no saved copy of this folder, so there is nothing to go back to.')
 }
 
+// Changes when any listed file does, also when it is written again with the same size.
+async function fingerprint(folder, entries) {
+  const lines = await Promise.all(
+    entries.map(async entry => {
+      const stat = await fsp.lstat(path.join(folder, entry.path), { bigint: true }).catch(() => null)
+
+      return [entry.path, entry.status, stat?.ino, stat?.mode, stat?.size, stat?.mtimeNs, stat?.ctimeNs].map(String)
+    })
+  )
+
+  return createHash('sha256').update(JSON.stringify(lines)).digest('hex')
+}
+
 const parts = text => text.split('\0').filter(Boolean)
 
 /** What differs from the copy: changed files, new files, and what the copy does not cover. */
@@ -322,26 +344,16 @@ export async function changesIn(history, file) {
   const diff = ['diff', '--no-ext-diff', '--no-textconv', '--no-renames', '-z']
   const own = new Set(standIns())
   const theirs = name => !own.has(path.join(folder, name))
-  const [states, counts, others, dependencies, notes] = await Promise.all([
+  const [states, others, dependencies, notes] = await Promise.all([
     git(store, folder, [...diff, '--name-status', ...only]).then(parts),
-    git(store, folder, [...diff, '--numstat', ...only]).then(parts),
     git(store, folder, ['ls-files', '-o', '-z', ...EXCLUDES, ...only]).then(parts),
     git(store, folder, ['ls-files', '-o', '-i', '--directory', '-z', ...EXCLUDES, ...only]).then(parts),
     readNotes(store)
   ])
-  const lines = new Map(
-    counts.map(entry => {
-      const [added, removed, ...name] = entry.split('\t')
-
-      return [name.join('\t'), { added: Number(added) || 0, removed: Number(removed) || 0 }]
-    })
-  )
-  const changed = []
+  const names = []
 
   for (let i = 0; i + 1 < states.length; i += 2) {
-    const name = states[i + 1]
-
-    if (theirs(name)) changed.push({ path: name, status: states[i] === 'D' ? 'D' : 'M', added: 0, removed: 0, ...lines.get(name) })
+    if (theirs(states[i + 1])) names.push({ path: states[i + 1], status: states[i] === 'D' ? 'D' : 'M' })
   }
 
   const uncovered = new Set([
@@ -349,21 +361,55 @@ export async function changesIn(history, file) {
     ...dependencies.filter(name => DEPENDENCIES.includes(path.basename(name))),
     ...others.filter(name => name.endsWith('/') || !readableName(name))
   ])
+  const created = others.filter(
+    name => !uncovered.has(name) && ![...uncovered].some(dir => dir.endsWith('/') && name.startsWith(dir)) && theirs(name)
+  )
+
+  // Taken before the contents are read: what changes after this no longer matches at Keep.
+  const seen = await fingerprint(folder, [...names, ...created.map(name => ({ path: name, status: '?' }))])
+  const counts = parts(await git(store, folder, [...diff, '--numstat', ...only]))
+  const lines = new Map(
+    counts.map(entry => {
+      const [added, removed, ...name] = entry.split('\t')
+
+      return [name.join('\t'), { added: Number(added) || 0, removed: Number(removed) || 0 }]
+    })
+  )
 
   return {
-    changed,
-    created: others.filter(name => !uncovered.has(name) && ![...uncovered].some(dir => dir.endsWith('/') && name.startsWith(dir)) && theirs(name)),
+    changed: names.map(entry => ({ ...entry, added: 0, removed: 0, ...lines.get(entry.path) })),
+    created,
     keptAt: notes.keptAt,
     leftOut: [...uncovered].sort(),
-    modes: notes.modes
+    modes: notes.modes,
+    seen
   }
 }
 
-/** Keep: the folder as it is now becomes what an undo goes back to. */
-export function keepChanges(history) {
+/** Note that an agent may change files in this folder, until the returned function is called. */
+export function startEditing(folder) {
+  const editor = { folder: fs.existsSync(folder) ? fs.realpathSync(folder) : folder }
+
+  editors.add(editor)
+
+  return () => editors.delete(editor)
+}
+
+/**
+ * Keep: the folder as it is now becomes what an undo goes back to, if that is still what the list
+ * with this `seen` showed. Returns why not, or null.
+ */
+export function keepChanges(history, seen) {
   requireCopy(history)
 
-  return queued(history.store, () => save(history.store, history.folder, { nested: true }))
+  const { folder, store } = history
+  const unchanged = async () => (await changesIn(history)).seen === seen
+
+  if ([...editors].some(editor => isWithin(editor.folder, folder) || isWithin(folder, editor.folder))) return Promise.resolve('working')
+
+  return queued(store, async () =>
+    (await unchanged()) && (await save(store, folder, { nested: true, unchanged })) ? null : 'changed'
+  )
 }
 
 const kindOf = file => fsp.lstat(file).catch(() => null)

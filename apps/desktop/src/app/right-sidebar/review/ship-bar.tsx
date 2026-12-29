@@ -16,6 +16,7 @@ import {
   $reviewCommitDefault,
   $reviewCommitMsgBusy,
   $reviewFiles,
+  $reviewKeepRefused,
   $reviewPlain,
   $reviewScope,
   $reviewScopeTarget,
@@ -41,6 +42,7 @@ export function ReviewShipBar() {
   const c = t.statusStack.coding
   const files = useStore($reviewFiles)
   const plain = useStore($reviewPlain)
+  const refused = useStore($reviewKeepRefused)
   const scope = useStore($reviewScope)
   const ship = useStore($reviewShipInfo)
   const scopeTarget = useStore($reviewScopeTarget)
@@ -56,18 +58,26 @@ export function ReviewShipBar() {
 
   if (plain) {
     return hasFiles ? (
-      <div className="flex shrink-0 gap-1.5 p-2" data-suppress-pane-reveal-side="">
-        <Button className="flex-1" disabled={busy} onClick={() => requestRevert(null)} size="sm" variant="secondary">
-          {c.undoAll}
-        </Button>
-        <Button
-          className="flex-1"
-          disabled={busy}
-          onClick={() => void keepChanges().catch(err => notifyError(err, c.keepChanges))}
-          size="sm"
-        >
-          {c.keepChanges}
-        </Button>
+      <div className="flex shrink-0 flex-col gap-1.5 p-2 text-[0.7rem]" data-suppress-pane-reveal-side="">
+        {plain.more > 0 && <p>{c.notListed(plain.more)}</p>}
+        {refused && (
+          <p className="text-foreground" role="alert">
+            {refused === 'working' ? c.keepRefusedWorking : c.keepRefusedChanged}
+          </p>
+        )}
+        <div className="flex gap-1.5">
+          <Button className="flex-1" disabled={busy} onClick={() => requestRevert(null)} size="sm" variant="secondary">
+            {c.undoAll}
+          </Button>
+          <Button
+            className="flex-1"
+            disabled={busy}
+            onClick={() => void keepChanges().catch(err => notifyError(err, c.keepChanges))}
+            size="sm"
+          >
+            {c.keepChanges}
+          </Button>
+        </div>
       </div>
     ) : null
   }

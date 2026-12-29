@@ -9,6 +9,7 @@ import {
   $reviewDiffLoading,
   $reviewFiles,
   $reviewIsRepo,
+  $reviewKeepRefused,
   $reviewLoading,
   $reviewPlain,
   $reviewRevertTarget,
@@ -93,7 +94,7 @@ describe('ReviewPane header gating', () => {
 })
 
 describe('ReviewPane in a folder without git', () => {
-  const plain = { keptAt: Date.UTC(2026, 0, 2, 12), leftOut: [] as string[], problem: null, ready: true }
+  const plain = { keptAt: Date.UTC(2026, 0, 2, 12), leftOut: [] as string[], more: 0, problem: null, ready: true, seen: 's' }
 
   beforeEach(() => {
     $reviewFiles.set([file('a.ts')])
@@ -122,6 +123,24 @@ describe('ReviewPane in a folder without git', () => {
     expect(screen.queryByLabelText(/stage|branch|last turn|commit|push|revert|pull request/i)).toBeNull()
   })
 
+  it('says why Keep did nothing, and how many changes are not listed', () => {
+    $reviewPlain.set({ ...plain, more: 7 })
+    $reviewKeepRefused.set('working')
+
+    try {
+      const { unmount } = renderPane()
+
+      expect(screen.getByRole('alert').textContent).toMatch(/still working in this folder/)
+      expect(screen.getByText(/not listed here.*: 7/)).toBeTruthy()
+      unmount()
+      $reviewKeepRefused.set('changed')
+      renderPane()
+      expect(screen.getByRole('alert').textContent).toMatch(/changed after this list was made/)
+    } finally {
+      $reviewKeepRefused.set(null)
+    }
+  })
+
   it('says since when, that own changes go too, and which files are deleted', () => {
     $reviewRevertTarget.set({ deletes: ['new.txt'], more: 0, path: null })
     renderPane()
@@ -139,7 +158,7 @@ describe('ReviewPane in a folder without git', () => {
 
     const show = (problem: null | string) => {
       $reviewFiles.set([])
-      $reviewPlain.set({ keptAt: null, leftOut: [], problem, ready: false })
+      $reviewPlain.set({ keptAt: null, leftOut: [], more: 0, problem, ready: false, seen: null })
       rerender(
         <I18nProvider configClient={null} initialLocale="en">
           <ReviewPane />

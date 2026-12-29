@@ -10,7 +10,7 @@ import path from 'node:path'
 import { storeBase64, storeCopy } from './attachments.mjs'
 import { accessRefusal, makeBrain, SPECS } from './brains/cli.mjs'
 import { clearPlaceholders, isWithin, projectRefusal } from './brains/process.mjs'
-import { prepareUndo, setHistoryHome } from './history.mjs'
+import { prepareUndo, setHistoryHome, startEditing } from './history.mjs'
 import { loadSessions, saveSessions } from './store.mjs'
 
 // Every agent that can be the Brain. The chat's model picker lists them; picking one
@@ -425,8 +425,11 @@ export function chatRpc({ broadcast, defaultCwd, getDefaultCwd, childEnv = proce
 
     const brain = brainFor(s)
 
+    let stopEditing = null
+
     try {
       await requireUndo(s, controller.signal)
+      if (accessOf(s.access) === 'can_edit') stopEditing = startEditing(s.cwd)
 
       const forgotten = s.resume && brain.remembers?.(agentsDir(s)) === false
       const replay = s.resume === REPLAY || forgotten
@@ -493,6 +496,7 @@ export function chatRpc({ broadcast, defaultCwd, getDefaultCwd, childEnv = proce
       event('error', s.id, { message, error_surface })
       event('message.complete', s.id, { text: message, status: 'error', error_surface })
     } finally {
+      stopEditing?.()
       activeTurns.delete(s.id)
       s.running = false
       s.lastActive = Date.now() / 1000

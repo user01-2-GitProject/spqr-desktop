@@ -6,7 +6,7 @@ import path from 'node:path'
 
 import { afterEach, beforeEach, test, vi } from 'vitest'
 
-import { forgetHistories, LIMITS, prepareUndo, setHistoryHome } from '../spqr-engine/history.mjs'
+import { forgetHistories, LIMITS, prepareUndo, setHistoryHome, startEditing } from '../spqr-engine/history.mjs'
 
 import {
   fileDiffVsHead,
@@ -37,6 +37,8 @@ const write = (name: string, text: Buffer | string = 'x\n', mode = 0o644) => {
 
 const list = () => reviewList(folder, 'uncommitted', null, 'git')
 const rows = async () => (await list()).files.map(file => `${file.status} ${file.path}`)
+
+const keep = async () => reviewCommit(folder, '', false, 'git', (await list()).plain?.seen ?? undefined)
 
 const undoAll = async () =>
   reviewRevert(folder, null, 'git', (await reviewUntracked(folder, null, 'git')).files as string[])
@@ -123,7 +125,7 @@ test('a plain folder shows what changed, undoes it, keeps it, and is never writt
   )
 
   write('notes.txt', 'kept\n')
-  await reviewCommit(folder, '', false, 'git')
+  await keep()
   assert.deepEqual(await rows(), [])
   write('notes.txt', 'later\n')
   await reviewRevert(folder, 'notes.txt', 'git')
@@ -220,7 +222,7 @@ test('nothing in the folder or in the user git settings runs or changes the byte
   assert.equal(read('a.txt'), text)
   assert.equal(read('a.u'), text)
   assert.equal(fs.readlinkSync(at('link')), 'a.txt')
-  await reviewCommit(folder, '', false, 'git')
+  await keep()
   assert.ok(!fs.existsSync(fired))
 })
 
@@ -277,7 +279,7 @@ test('what is left out of the copy is named in Review', async () => {
 
   assert.deepEqual(files, [])
   assert.deepEqual(plain?.leftOut, ['cloned/', 'locked.txt', 'sub/node_modules/'])
-  await reviewCommit(folder, '', false, 'git')
+  await keep()
   await undoAll()
   assert.deepEqual((await list()).plain?.leftOut, plain?.leftOut)
   assert.ok(fs.existsSync(at('cloned/own.txt')))
@@ -327,11 +329,11 @@ test('the copy is private, does not grow, survives a crash and goes with its pro
 
   for (const text of ['two\n', 'three\n', 'four\n']) {
     write('a.txt', text)
-    await reviewCommit(folder, '', false, 'git')
+    await keep()
   }
 
   assert.equal(blobs(), 1)
-  await Promise.all([1, 2, 3, 4].map(() => reviewCommit(folder, '', false, 'git')))
+  await Promise.all([1, 2, 3, 4].map(() => keep()))
   assert.deepEqual(stores(), [name])
 
   fs.mkdirSync(path.join(store(), `${name}.tmp-abc`))
@@ -354,9 +356,51 @@ test('a folder without a copy says so instead of "No diffs", and staging is refu
   assert.deepEqual(await list(), {
     base: null,
     files: [],
-    plain: { keptAt: null, leftOut: [], problem: null, ready: false }
+    plain: { keptAt: null, leftOut: [], more: 0, problem: null, ready: false, seen: null }
   })
   assert.equal(await repoStatus(folder, 'git'), null)
   await assert.rejects(reviewRevert(folder, null, 'git'), /no saved copy/)
   await assert.rejects(reviewStage(folder, null, 'git'), /Keep/)
+})
+
+test('Keep accepts exactly the list that was seen, and nothing while an agent works there', async () => {
+  write('a.txt', 'one\n')
+  write('sub/b.txt', 'one\n')
+  await prepareUndo(folder)
+  write('a.txt', 'two\n')
+
+  const seen = async () => (await list()).plain?.seen ?? undefined
+  const keepSeen = (token?: string) => reviewCommit(folder, '', false, 'git', token)
+  const later = [() => write('a.txt', 'six\n'), () => write('new.txt'), () => fs.rmSync(at('sub/b.txt'))]
+
+  for (const change of later) {
+    const token = await seen()
+
+    change()
+    assert.deepEqual(await keepSeen(token), { ok: false, refused: 'changed' })
+  }
+
+  assert.deepEqual(await keepSeen(), { ok: false, refused: 'changed' })
+  assert.deepEqual(await rows(), ['M a.txt', '? new.txt', 'D sub/b.txt'])
+
+  for (const place of [folder, at('sub'), root]) {
+    const stop = startEditing(place)
+
+    assert.deepEqual(await keepSeen(await seen()), { ok: false, refused: 'working' })
+    stop()
+  }
+
+  const token = await seen()
+  const kept = keepSeen(token)
+
+  while (!stores().some(name => name.includes('.tmp-'))) {
+    await new Promise(resolve => setImmediate(resolve))
+  }
+
+  write('a.txt', 'meanwhile\n')
+  assert.deepEqual(await kept, { ok: false, refused: 'changed' })
+  assert.equal(stores().length, 1)
+
+  assert.deepEqual(await keepSeen(await seen()), { ok: true })
+  assert.deepEqual(await rows(), [])
 })

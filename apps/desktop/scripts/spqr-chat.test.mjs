@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, test, vi } from 'vitest'
 
+import { reviewCommit, reviewList } from '../electron/git-review-ops'
 import { bridgeFor, makeBrain, SPECS } from '../spqr-engine/brains/cli.mjs'
 import { chatRpc, initSessions } from '../spqr-engine/chat.mjs'
 import { forgetHistories } from '../spqr-engine/history.mjs'
@@ -328,6 +329,30 @@ test('an editing turn starts only when it can be undone, or the user accepted th
   later['session.access.set']({ session_id: saved.session_id, access: 'can_edit' })
   await send(later, saved.session_id, 'elsewhere')
   assert.equal(calls.length, 4)
+})
+
+test('Keep waits for an editing turn to end, not for a read-only one', async () => {
+  let kept
+  const chat = openChat(
+    fakeBrain([], {
+      async run({ cwd }) {
+        fs.writeFileSync(path.join(cwd, 'a.txt'), String(Math.random()))
+        const { seen } = (await reviewList(cwd, 'uncommitted', null, 'git')).plain
+
+        kept = await reviewCommit(cwd, '', false, 'git', seen)
+
+        return { text: 'done', resume: null, usage }
+      }
+    })
+  )
+  const { session_id: id } = chat['session.create']({ cwd: project })
+
+  chat['session.access.set']({ session_id: id, access: 'can_edit' })
+  await send(chat, id, 'edit')
+  assert.deepEqual(kept, { ok: false, refused: 'working' })
+  chat['session.access.set']({ session_id: id, access: 'read_only' })
+  await send(chat, id, 'look')
+  assert.deepEqual(kept, { ok: true })
 })
 
 test('a new chat takes over that its changes can not be undone, and a refused folder is not copied', async () => {

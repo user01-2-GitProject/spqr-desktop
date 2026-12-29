@@ -567,7 +567,13 @@ declare global {
             filePath?: null | string
           ) => Promise<{ files: null | string[]; more: number }>
           revParse: (repoPath: string, ref?: null | string) => Promise<null | string>
-          commit: (repoPath: string, message: string, push: boolean) => Promise<{ ok: boolean }>
+          // `seen` and `refused` are for a folder without git: Keep accepts only the list it was given.
+          commit: (
+            repoPath: string,
+            message: string,
+            push: boolean,
+            seen?: string
+          ) => Promise<{ ok: boolean; refused?: 'changed' | 'working' }>
           // Diff (staged-or-all) + recent commit subjects for drafting a
           // commit message. Reads only; empty strings off-repo.
           commitContext: (repoPath: string) => Promise<{ diff: string; recent: string }>
@@ -1719,9 +1725,13 @@ export interface HermesPlainFolder {
   keptAt: null | number
   // Files and folders the copy does not cover.
   leftOut: string[]
+  // How many changes the list leaves out because it is too long.
+  more: number
   // Why there is no copy, in words for the user.
   problem: null | string
   ready: boolean
+  // Stands for exactly the changes in this list; Keep hands it back.
+  seen: null | string
 }
 
 // The branch's PR (if any) as reported by `gh pr view`.

@@ -3683,6 +3683,11 @@ export const en: Translations = {
       revertDeletes: 'These new files will be deleted for good:',
       revertKeeps: count => `New files not listed here, which will be kept: ${count}`,
       keepChanges: 'Keep changes',
+      keepRefusedChanged:
+        'The folder changed after this list was made, so look at the new list and click Keep changes again.',
+      keepRefusedWorking:
+        'The agent is still working in this folder, so wait until it is done and click Keep changes again.',
+      notListed: count => `Changes not listed here, which Keep changes and Undo all include: ${count}`,
       undo: 'Undo',
       undoAll: 'Undo all',
       undoConfirm: since =>

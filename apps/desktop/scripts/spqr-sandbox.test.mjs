@@ -729,7 +729,9 @@ test.skipIf(skipSandbox)('in a folder without git the stand-ins are never shown,
     assert.ok(fs.existsSync(path.join(project, '.mcp.json')) && fs.existsSync(path.join(project, 'opencode.json')))
     assert.deepEqual(await shown(), ['sub/new.txt'])
     assert.equal((await repoStatus(project, 'git')).changed, 1)
-    await reviewCommit(project, '', false, 'git')
+    const { seen } = (await reviewList(project, 'uncommitted', null, 'git')).plain
+
+    assert.deepEqual(await reviewCommit(project, '', false, 'git', seen), { ok: true })
     assert.deepEqual(await shown(), [])
     await undo()
     assert.equal(fs.readFileSync(path.join(project, 'opencode.json'), 'utf8'), '{}\n')
