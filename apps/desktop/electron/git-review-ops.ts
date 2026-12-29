@@ -5,6 +5,7 @@
 // non-repo / remote backend; mutations reject so the renderer can toast.
 
 import { execFile } from 'node:child_process'
+import { constants } from 'node:fs'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 
@@ -264,17 +265,22 @@ function countsByPath(summary) {
 // Untracked files don't appear in diffSummary(); count insertions from disk so
 // the review tree can show +N for new files (matches an all-add diff view).
 // Insertions = line count: newline bytes, plus one for a final unterminated
-// line. Binary (NUL byte) → 0, mirroring git numstat's "-".
+// line. Binary (NUL byte) → 0, mirroring git numstat's "-". A link is one line,
+// as in git; what it points to may lie outside the project and is never read.
 async function untrackedInsertions(cwd, relPath) {
   try {
     const fullPath = path.join(cwd, relPath)
-    const stat = await fs.stat(fullPath)
+    const stat = await fs.lstat(fullPath)
+
+    if (stat.isSymbolicLink()) {
+      return 1
+    }
 
     if (!stat.isFile() || stat.size > UNTRACKED_LINE_COUNT_MAX_BYTES) {
       return 0
     }
 
-    const buf = await fs.readFile(fullPath)
+    const buf = await fs.readFile(fullPath, { flag: constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) })
 
     if (buf.includes(0)) {
       return 0
@@ -412,12 +418,6 @@ async function historyRows(history: History) {
     .sort((a, b) => a.path.localeCompare(b.path))
 
   const shown = files.slice(0, REVIEW_FILE_CAP)
-
-  for (const file of shown.filter(row => row.status === '?')) {
-    const stat = await fs.lstat(path.join(history.folder, file.path)).catch(() => null)
-
-    file.added = stat?.isSymbolicLink() ? 1 : 0
-  }
 
   await fillUntrackedCounts(history.folder, shown)
 

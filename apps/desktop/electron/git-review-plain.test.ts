@@ -477,6 +477,13 @@ test('a file written while Undo is at work stays, and the rest is undone', async
   assert.deepEqual(await rows(), ['M a.txt', 'M b.txt'])
 })
 
+test('a new link counts as one line, and what it points to is never read', async () => {
+  await prepareUndo(folder)
+  fs.writeFileSync(path.join(root, 'secret.txt'), 'one\ntwo\nthree\n')
+  fs.symlinkSync(path.join(root, 'secret.txt'), at('link'))
+  assert.deepEqual((await list()).files.map(file => [file.path, file.added]), [['link', 1]])
+})
+
 test('two names of one new file are both undone', async () => {
   write('a.txt')
   await prepareUndo(folder)
