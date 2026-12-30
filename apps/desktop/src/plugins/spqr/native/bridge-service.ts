@@ -166,10 +166,12 @@ export class BridgeService {
       .sort()
   }
 
-  /** Rubicon refuses a token whose slot is not in its registry. Null when the registry can not be read. */
+  /** Rubicon refuses a token whose slot is not in its registry. Null when the registry can not be read or names none: then Rubicon itself says what is wrong. */
   private registeredSlots(): Set<string> | null {
     try {
-      return new Set(Object.keys(parseRegistryPrincipals(readFileSync(path.join(this.paths.configDir, 'registry.toml'), 'utf8'))))
+      const names = Object.keys(parseRegistryPrincipals(readFileSync(path.join(this.paths.configDir, 'registry.toml'), 'utf8')))
+
+      return names.length ? new Set(names) : null
     } catch {
       return null
     }
