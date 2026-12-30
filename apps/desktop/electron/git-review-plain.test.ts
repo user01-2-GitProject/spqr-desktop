@@ -448,11 +448,12 @@ test('Undo takes back exactly what was seen, and nothing while an agent works th
 })
 
 test('a file written while Undo is at work stays, and the rest is undone', async () => {
-  const names = ['a.txt', 'b.txt', 'c.txt', 'dir/d.txt']
+  const names = ['a.txt', 'b.txt', 'c.txt', 'dir/d.txt', 'e.txt']
 
   names.forEach(name => write(name, 'before\n'))
   await prepareUndo(folder)
   names.forEach(name => write(name, 'after\n'))
+  fs.utimesSync(at('e.txt'), 1000, 1000)
   fs.rmSync(at('dir'), { recursive: true })
   fs.mkdirSync(at('dir/d.txt/empty'), { recursive: true })
   write('new.txt')
@@ -464,6 +465,9 @@ test('a file written while Undo is at work stays, and the rest is undone', async
     if (to === at('a.txt')) {
       write('b.txt', 'mine\n')
       write('new.txt', 'mine too\n')
+
+      write('e.txt', 'AFTER\n')
+      fs.utimesSync(at('e.txt'), 1000, 1000)
       assert.deepEqual((await list()).files.filter(file => file.path.includes('spqr-undo')), [])
     }
 
@@ -473,8 +477,8 @@ test('a file written while Undo is at work stays, and the rest is undone', async
   const result = await undoAll().finally(() => spy.mockRestore())
 
   assert.deepEqual(result, { ok: false, refused: 'changed' })
-  assert.deepEqual(names.map(read), ['before\n', 'mine\n', 'before\n', 'before\n'])
-  assert.deepEqual(await rows(), ['M b.txt', '? new.txt'])
+  assert.deepEqual(names.map(read), ['before\n', 'mine\n', 'before\n', 'before\n', 'AFTER\n'])
+  assert.deepEqual(await rows(), ['M b.txt', 'M e.txt', '? new.txt'])
   assert.equal(read('new.txt'), 'mine too\n')
 })
 
@@ -611,6 +615,8 @@ test('an undo cut off by a crash loses nothing, and after the next start a secon
       fs.symlinkSync(elsewhere, at('file.txt'))
       setHistoryHome(engine)
       assert.deepEqual(fs.readdirSync(elsewhere), [])
+      assert.equal(read('new.txt'), 'new\n')
+      assert.ok(['a.txt', 'b.txt'].every(name => [`${name} before\n`, `edited ${name[0]}\n`].includes(read(name))))
       linked = true
 
       continue

@@ -100,7 +100,7 @@ function settle(store, folder) {
       if (entry.isDirectory()) continue
 
       try {
-        const above = path.relative(folder, back).split('/').slice(0, -1).map((_, i, all) => path.join(folder, ...all.slice(0, i + 1)))
+        const above = path.relative(folder, back).split(path.sep).slice(0, -1).map((_, i, all) => path.join(folder, ...all.slice(0, i + 1)))
 
         // A link that came in place of a folder must not lead a file out of the project.
         if (above.some(dir => fs.lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink())) continue
@@ -596,15 +596,16 @@ async function removeEmpty(dir) {
 }
 
 // Whether nothing stands at `name`, or still what the list showed. A folder there is looked into later.
-async function isAsListed(folder, name, state) {
+async function isAsListed(folder, name, state, relinked) {
   const stat = await kindOf(path.join(folder, name))
 
   if (!stat || stat.isDirectory()) return true
 
-  // Without the change time: removing another hard link to the same file moves it.
+  // Taking away one hard link moves the change time of the others.
+  const until = relinked.has(state[2]) ? -1 : undefined
   const now = await stateOf(folder, { path: name, status: state[1] })
 
-  return now.slice(0, -1).join('\0') === state.slice(0, -1).join('\0')
+  return now.slice(0, until).join('\0') === state.slice(0, until).join('\0')
 }
 
 // How many bytes the saved contents of these files take on the disk of the folder.
@@ -667,14 +668,19 @@ export function undoChanges(history, file, confirmed, seen) {
     const work = `.spqr-undo-${randomBytes(8).toString('hex')}`
     const inWay = [...leaving].filter(name => names.some(other => other.startsWith(`${name}/`) || name.startsWith(`${other}/`)))
     const missing = new Set()
+    const relinked = new Set()
     const failed = []
     let refused = null
     let reason
 
     const attempt = async (name, job) => {
       try {
-        if (!(await isAsListed(folder, name, listed.get(name)))) refused = 'changed'
-        else await job(path.join(folder, name))
+        if (await isAsListed(folder, name, listed.get(name), relinked)) {
+          if ((await kindOf(path.join(folder, name)))?.nlink > 1) relinked.add(listed.get(name)[2])
+          await job(path.join(folder, name))
+        } else {
+          refused = 'changed'
+        }
       } catch (error) {
         if (['ENOTEMPTY', 'ENOTDIR'].includes(error.code)) {
           refused = 'changed'
