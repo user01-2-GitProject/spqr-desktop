@@ -384,6 +384,36 @@ describe('FloatingPanes (live DOM)', () => {
     expect([...$spqrFloatingVisible.get()].sort()).toEqual(['files', 'workspace'])
   })
 
+  it('brings a reopened window in front of the one that would cover it', async () => {
+    const { openSpqrWindow, raiseSpqrWindow } = await import('../spqr-floating-state')
+    const { setTreePaneHidden } = await import('../store')
+
+    for (const id of ['spqr:forum', 'spqr:preview']) {
+      disposers.push(registry.register({ area: 'panes', data: { placement: 'main' }, id, render: () => null, title: id }))
+    }
+
+    mount.render(<FloatingPanes treePaneIds={['spqr:forum', 'spqr:preview']} />)
+    const z = (id: string) => Number(document.querySelector<HTMLElement>(`[data-floating-pane="${id}"]`)!.style.zIndex)
+    act(() => raiseSpqrWindow('spqr:preview'))
+    act(() => raiseSpqrWindow('spqr:forum'))
+    act(() => setTreePaneHidden('spqr:preview', true))
+    act(() => {
+      setTreePaneHidden('spqr:preview', false)
+      openSpqrWindow('spqr:preview')
+    })
+    expect(z('spqr:preview')).toBeGreaterThan(z('spqr:forum'))
+  })
+
+  it('folding one window does not fix its size', () => {
+    registerHud({ placement: 'main' })
+    mount.render(<FloatingPanes treePaneIds={['hud']} />)
+    act(() => card()!.querySelector<HTMLElement>('[aria-label="Collapse HUD"]')!.click())
+    act(() => card()!.querySelector<HTMLElement>('[aria-label="Collapse HUD"]')!.click())
+    const width = card()!.style.width
+    resizeWindow(700, 500)
+    expect(card()!.style.width).not.toBe(width)
+  })
+
   it('uses the live tab title for window chrome', () => {
     disposers.push(registry.register({
       area: 'panes',

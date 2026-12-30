@@ -304,13 +304,13 @@ function FloatingPane({ pane, rect, otherRects, spqr, viewport, windowIds, overl
     height: floatingPx(chrome.minHeight, DEFAULT_MINIMUM.height)
   }
 
-  const update = useCallback((next: FloatingRect, extra?: StoredRect) => {
+  const update = useCallback((next: StoredRect) => {
     const current = $floatingState.get()
     $floatingState.set({
       version: 4,
       rects: {
         ...current.rects,
-        [pane.id]: { ...current.rects[pane.id], ...next, ...extra }
+        [pane.id]: { ...current.rects[pane.id], ...next }
       }
     })
   }, [pane.id])
@@ -337,12 +337,10 @@ function FloatingPane({ pane, rect, otherRects, spqr, viewport, windowIds, overl
 
     window.addEventListener('spqr:floating-raise', onRaise)
     window.addEventListener('spqr:floating-activate', onRaise)
-    window.addEventListener('spqr:floating-open', onRaise)
 
     return () => {
       window.removeEventListener('spqr:floating-raise', onRaise)
       window.removeEventListener('spqr:floating-activate', onRaise)
-      window.removeEventListener('spqr:floating-open', onRaise)
     }
   }, [pane.id, raise])
 
@@ -391,7 +389,7 @@ function FloatingPane({ pane, rect, otherRects, spqr, viewport, windowIds, overl
   }
 
   const toggleCollapsed = () => {
-    update(rect, { collapsed: !collapsed })
+    update({ collapsed: !collapsed })
     queueMicrotask(() => persistFloatingState())
   }
 
@@ -667,10 +665,13 @@ export function FloatingPanes({ treePaneIds }: { treePaneIds?: readonly string[]
 
     const onOpen = (event: Event) => {
       const id = (event as CustomEvent<string>).detail
+      const rects = raisedRanks(windowIds, $floatingState.get().rects, id, overlays)
 
-      if ($floatingState.get().rects[id]?.collapsed) {
-        fold([id], false)
+      if (rects) {
+        $floatingState.set({ version: 4, rects })
       }
+
+      fold([id], false)
     }
 
     window.addEventListener('spqr:floating-fold', onFold)
@@ -680,7 +681,7 @@ export function FloatingPanes({ treePaneIds }: { treePaneIds?: readonly string[]
       window.removeEventListener('spqr:floating-fold', onFold)
       window.removeEventListener('spqr:floating-open', onOpen)
     }
-  }, [spqr, windowIds])
+  }, [overlays, spqr, windowIds])
 
   if (floating.length === 0) {
     return null
