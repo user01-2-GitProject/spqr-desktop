@@ -1947,7 +1947,6 @@ export {
   type TranscriptDirectiveProps
 } from '@/lib/transcript-directives'
 export { cn } from '@/lib/utils'
-/** SPQR: the Bots window without Hermes, listing SPQR's own bots. */
 export { gatewayActivationEpoch } from '@/store/gateway'
 /** Shows the system's folder picker and makes the picked folder the current project.
  *  Resolves to false when the user cancels or the folder may not be used. */

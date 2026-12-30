@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import type * as PluginSdk from '@hermes/plugin-sdk'
-import { $spqrFloatingVisible, $spqrFloatingWindowIds } from '@hermes/plugin-sdk'
+import { $hermesConnected, $spqrFloatingVisible, $spqrFloatingWindowIds } from '@hermes/plugin-sdk'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { atom } from 'nanostores'
 import { describe, expect, it, vi } from 'vitest'
@@ -268,9 +268,18 @@ describe('SPQR functional navigation', () => {
       expect(folds).toEqual([false, true])
       expect(hostMocks.revealPane).not.toHaveBeenCalled()
 
+      act(() => {
+        $hermesConnected.set(true)
+        $spqrFloatingWindowIds.set(new Set(['workspace', 'files', 'hermes-bots:pane']))
+      })
+      expect(screen.getByRole('button', { name: 'Show all' })).toBeTruthy()
+      act(() => $hermesConnected.set(false))
+      expect(screen.getByRole('button', { name: 'Collapse all' })).toBeTruthy()
+
       act(() => $spqrFloatingVisible.set(new Set()))
       expect(screen.getByRole('button', { name: 'Show all' })).toBeTruthy()
     } finally {
+      $hermesConnected.set(false)
       window.removeEventListener('spqr:floating-fold', onFold)
       $spqrFloatingWindowIds.set(new Set())
       $spqrFloatingVisible.set(new Set())
