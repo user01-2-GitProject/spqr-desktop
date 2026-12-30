@@ -29,14 +29,17 @@ const registeredSettings: Array<{ id: string; render: () => React.ReactNode; tit
 function registerPlugin() {
   registeredSettings.length = 0
   const contributions: Array<{ area: string; data?: unknown; id: string; render?: () => React.ReactNode; title?: string }> = []
+
   const ctx = {
     i18n: {
       onLocaleChange: vi.fn(),
       register: vi.fn(),
       t: (key: string) => key === 'title' ? 'Library of Alexandria' : key
     },
+    onDispose: vi.fn(),
     register: (contribution: (typeof contributions)[number]) => {
       contributions.push(contribution)
+
       return () => undefined
     },
     registerSettingsPage: (page: (typeof registeredSettings)[number]) => registeredSettings.push(page)
@@ -73,6 +76,23 @@ describe('SPQR functional navigation', () => {
       { placement: 'floating' },
       { placement: 'floating' }
     ])
+  })
+
+  it('starts the Preview closed once, and leaves it to the user after that', () => {
+    const spqrDesktop = window.spqrDesktop
+    window.spqrDesktop = { identity: 'spqr' } as Window['spqrDesktop']
+    localStorage.removeItem('spqr:preview-introduced:v1')
+    setSpqrWindowHidden.mockClear()
+
+    try {
+      registerPlugin()
+      expect(setSpqrWindowHidden).toHaveBeenCalledWith('spqr:preview', true)
+      setSpqrWindowHidden.mockClear()
+      registerPlugin()
+      expect(setSpqrWindowHidden).not.toHaveBeenCalledWith('spqr:preview', true)
+    } finally {
+      window.spqrDesktop = spqrDesktop
+    }
   })
 
   it('has no separate Workflow window or door: the Praetorium replaced it', () => {
@@ -148,6 +168,7 @@ describe('SPQR functional navigation', () => {
     try {
       const contributions = registerPlugin()
       expect(contributions.find(item => item.id === 'rooms')).toMatchObject({ area: 'panes', title: 'ROOMS' })
+
       for (const id of ['open-folder-button', 'projects-button', 'rooms-button']) {
         render(contributions.find(item => item.id === id)?.render?.())
       }
@@ -174,6 +195,7 @@ describe('SPQR functional navigation', () => {
   it('registers independent non-Hermes settings windows but excludes Gateway and Billing', () => {
     const spqrDesktop = window.spqrDesktop
     window.spqrDesktop = { identity: 'spqr' } as Window['spqrDesktop']
+
     try {
       const ids = registerPlugin().filter(item => item.area === 'panes').map(item => item.id)
       expect(ids).toContain('settings-config-appearance')

@@ -43,6 +43,9 @@ import { LibrarySettings } from './memory/LibrarySettings'
 import { MemoryView } from './memory/MemoryView'
 import { startRomanNumerals } from './numerals'
 import { SpqrSetupSettings } from './onboarding/SpqrSetupSettings'
+import { registerPreviewLocales } from './preview/i18n'
+import { $unseenResults, followOpenChat } from './preview/state'
+import { PreviewPane } from './PreviewPane'
 import {
   listenForSettingsWindowRequests,
   restoreSettingsWindowVisibility,
@@ -72,6 +75,11 @@ function ForumMenu() {
   const unread = forumUnreadCount(useStore($forumBoard))
 
   return <WindowMenu badge={unread} label="Forum" paneId="spqr:everyone" />
+}
+
+/** Preview's door says when the open chat has a result the user has not looked at. */
+function PreviewMenu() {
+  return <WindowMenu badge={useStore($unseenResults)} label="Preview" paneId="spqr:preview" />
 }
 
 /** A titlebar door onto one SPQR window: one click shows it, the next hides it. */
@@ -126,7 +134,7 @@ function OpenFolderButton() {
  *  so Show all leaves it to its own door. */
 const SHOW_ALL_PANE_IDS = [
   'workspace', 'sessions', 'spqr:rooms', 'spqr:command', 'spqr:forum', 'spqr:bridge',
-  'spqr:everyone', 'spqr:chats', 'spqr:feynman', 'spqr:spqr:graph', 'files', 'hermes-bots:pane'
+  'spqr:everyone', 'spqr:chats', 'spqr:feynman', 'spqr:preview', 'spqr:spqr:graph', 'files', 'hermes-bots:pane'
 ] as const
 
 /** One click brings every SPQR window back and clears the remembered hides. */
@@ -148,6 +156,8 @@ function ShowAllButton() {
   )
 }
 
+const PREVIEW_INTRODUCED_KEY = 'spqr:preview-introduced:v1'
+
 const plugin: HermesPlugin = {
   id: 'spqr',
   name: 'SPQR',
@@ -155,6 +165,7 @@ const plugin: HermesPlugin = {
   defaultEnabled: true,
   register(ctx) {
     registerMemoryLocales(ctx.i18n)
+    registerPreviewLocales(ctx.i18n)
     ctx.registerSettingsPage({ id: 'library', title: 'Library of Alexandria', icon: 'library', render: () => <LibrarySettings /> })
     ctx.registerSettingsPage({ id: 'setup', title: 'SPQR setup', icon: 'settings-gear', render: () => <SpqrSetupSettings /> })
     // Every number in the interface is a Roman numeral while the SPQR skin is on.
@@ -216,7 +227,7 @@ const plugin: HermesPlugin = {
           ]
         : [{ id: 'rooms-button', label: 'Rooms', paneId: 'sessions', order: 18.7 }]),
       { id: 'party-button', label: 'Party', paneId: 'spqr:command', order: 18.9 },
-      { id: 'graph-button', label: 'Graph', paneId: 'spqr:spqr:graph', order: 20.75 },
+      { id: 'graph-button', label: 'Graph', paneId: 'spqr:spqr:graph', order: 20.72 },
       { id: 'files-button', label: 'Files', paneId: 'files', order: 20.76 },
       { id: 'bots-button', label: 'Bots', paneId: 'hermes-bots:pane', order: 20.77 }
     ]) {
@@ -308,6 +319,7 @@ const plugin: HermesPlugin = {
         const labelKey = window.view.startsWith('config:')
           ? `settings.sections.${window.view.slice('config:'.length)}`
           : `settings.nav.${window.labelKey}`
+
         const translated = translateNow(labelKey)
         const label = translated === labelKey ? window.title : translated
         ctx.register({
@@ -325,6 +337,35 @@ const plugin: HermesPlugin = {
           },
           render: () => <SettingsWindow plugin={window.plugin} view={window.view} />
         })
+      })
+      ctx.onDispose(followOpenChat())
+
+      // New in this install: closed until asked for, since it opens over the Colosseum.
+      if (!localStorage.getItem(PREVIEW_INTRODUCED_KEY)) {
+        localStorage.setItem(PREVIEW_INTRODUCED_KEY, '1')
+        setSpqrWindowHidden('spqr:preview', true)
+      }
+
+      ctx.register({
+        id: 'preview',
+        area: 'panes',
+        title: 'Preview',
+        data: {
+          placement: 'main',
+          width: '480px',
+          minWidth: '280px',
+          minHeight: '240px',
+          hideOnly: true,
+          lifecycleKeepAlive: true,
+          dock: { pane: 'workspace', pos: 'right', enforce: true }
+        },
+        render: () => <PreviewPane />
+      })
+      ctx.register({
+        id: 'preview-button',
+        area: TITLEBAR_AREAS.left,
+        order: 20.75,
+        render: () => <PreviewMenu />
       })
       restoreSettingsWindowVisibility()
       listenForSettingsWindowRequests()
@@ -408,6 +449,7 @@ const plugin: HermesPlugin = {
         </Suspense>
       )
     })
+
     if (isSpqrProduct()) {
       setTreePaneHidden('spqr:settings', true)
     }

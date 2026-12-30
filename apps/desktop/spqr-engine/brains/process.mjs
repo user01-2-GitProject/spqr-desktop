@@ -343,6 +343,24 @@ while data := bridge.recv(65536):
         data = data[os.write(1, data):]
 `
 
+// Runs in the network of a started project, once for each connection from the Preview window. The
+// first line says which port of that network it is for.
+const PAGE_CLIENT = `
+import os, socket, threading
+port = b""
+while (byte := os.read(0, 1)) not in (b"", b"\\n"):
+    port += byte
+page = socket.create_connection(("localhost", int(port)))
+def send():
+    while data := os.read(0, 65536):
+        page.sendall(data)
+    page.shutdown(socket.SHUT_WR)
+threading.Thread(target=send, daemon=True).start()
+while data := page.recv(65536):
+    while data:
+        data = data[os.write(1, data):]
+`
+
 /** The MCP command an agent runs to reach the relay above. */
 export const BRIDGE_COMMAND = ['/usr/bin/python3', '-I', '-S', '-c', BRIDGE_CLIENT, BRIDGE_PORT]
 
@@ -394,6 +412,7 @@ ip route add 169.254.1.1 via 192.0.2.1
 plain='/usr/bin/setpriv --ambient-caps=-all --inh-caps=-all'
 python='/usr/bin/python3 -I -S -c'
 [ -z "$SPQR_BRIDGE" ] || $plain $python "$SPQR_RELAY" ${BRIDGE_PORT} $python "$SPQR_CLIENT" "$SPQR_RUN/bridge"
+[ -z "$SPQR_PAGE" ] || $plain $python "$SPQR_RELAY" "$SPQR_PAGE" $python "$SPQR_PAGE_CLIENT"
 exec $plain "$@"
 `
 
@@ -495,11 +514,12 @@ function innerArgs({ program, args, cwd, access, state, login, readable, attachm
  *
  * `cwd` must be a real path that projectRefusal() accepts. `state` is the one folder that lasts
  * between turns, `login` the text of the agent's own login file, `readable` extra files, `nested`
- * is for an agent that brings its own bubblewrap. Aborting `signal` ends every process of the turn
+ * is for an agent that brings its own bubblewrap, and `page` is a socket file to make, through which
+ * SPQR reaches the ports the program opens. Aborting `signal` ends every process of the turn
  * by killing the first process of its namespace; the child closes when they are all gone.
  */
 export function launch(options) {
-  const { cwd, access, state, login, home, bridge, keyring, signal, stdin, env: hostEnv = process.env } = options
+  const { cwd, access, state, login, home, bridge, keyring, page, signal, stdin, env: hostEnv = process.env } = options
   const run = path.join(home, 'run')
 
   for (const name of ['pasta', 'ip', 'nft', 'setpriv']) required(name)
@@ -537,6 +557,8 @@ export function launch(options) {
           SPQR_SLOT: bridge?.slot || '',
           SPQR_RELAY: BRIDGE_RELAY,
           SPQR_CLIENT: BRIDGE_CLIENT,
+          SPQR_PAGE: page || '',
+          SPQR_PAGE_CLIENT: PAGE_CLIENT,
           SPQR_NETWORK: NETWORK,
           SPQR_BLOCKED: blocked.join(' '),
           SPQR_FILTER: packetFilter([...blocked, ...NOT_INTERNET])

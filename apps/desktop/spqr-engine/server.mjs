@@ -23,6 +23,7 @@ import { isWithin, projectRefusal } from './brains/process.mjs'
 import { chatRpc, initSessions, listSessions, modelInfo, modelOptions, sessionRest } from './chat.mjs'
 import { forgetHistories } from './history.mjs'
 import { createProjectStore } from './projects.mjs'
+import { projectRunner } from './running.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 
@@ -726,6 +727,28 @@ export async function startSpqrEngine({
 
   const asObject = value => (value && typeof value === 'object' && !Array.isArray(value) ? value : {})
 
+  const runner = projectRunner({
+    home: SPQR_HOME,
+    onChange: run =>
+      broadcast({ jsonrpc: '2.0', method: 'event', params: { type: 'spqr.run', session_id: '', payload: { run } } })
+  })
+
+  RPC['spqr.run'] = () => ({ run: runner.state() })
+
+  RPC['spqr.run.start'] = async params => {
+    const { project } = await chat['spqr.preview'](params)
+
+    if (!project) throw new Error('Open a project folder first')
+
+    return { run: await runner.start(project) }
+  }
+
+  RPC['spqr.run.stop'] = async () => {
+    await runner.stop()
+
+    return { run: null }
+  }
+
   RPC['projects.list'] = () => projects.list()
 
   RPC['projects.create'] = params => {
@@ -866,10 +889,12 @@ export async function startSpqrEngine({
     baseUrl: `http://127.0.0.1:${address.port}`,
     wsUrl: `ws://127.0.0.1:${address.port}/api/ws?token=${encodeURIComponent(TOKEN)}`,
     token: TOKEN,
+    runningPage: runner.page,
     async close() {
       if (closed) return
       closed = true
       for (const client of wss.clients) client.close(1001, 'SPQR is shutting down')
+      await runner.stop()
       await chat.close?.()
       await new Promise(resolve => server.close(() => resolve()))
       wss.close()

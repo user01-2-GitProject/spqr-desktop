@@ -12,6 +12,7 @@ export const SPQR_STABLE_WINDOW_IDS = [
   'spqr:workflow',
   'spqr:bridge',
   'spqr:forum',
+  'spqr:preview',
   'spqr:everyone',
   'hermes-bots:pane',
   'spqr:chats',
@@ -21,7 +22,7 @@ export const SPQR_STABLE_WINDOW_IDS = [
 
 /** Windows that open OVER the default tile rather than as a cell of it. With no
  *  saved stacking rank they sit in front of the tile windows. */
-export const SPQR_OVERLAY_WINDOW_IDS: readonly string[] = ['spqr:bridge', 'spqr:settings']
+export const SPQR_OVERLAY_WINDOW_IDS: readonly string[] = ['spqr:preview', 'spqr:bridge', 'spqr:settings']
 
 export const raiseSpqrWindow = (paneId: string) => window.dispatchEvent(new CustomEvent('spqr:floating-raise', { detail: paneId }))
 

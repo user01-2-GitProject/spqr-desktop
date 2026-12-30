@@ -30,6 +30,7 @@ function productIdentity(source, stamp) {
 /** Every file bundleElectronMain writes: the only outputs that bake the install stamp. */
 export const electronOutputs = Object.freeze({
   main: 'electron-main.mjs', preload: 'electron-preload.js', previewGuestPreload: 'preview-guest-preload.js',
+  shownPagePreload: 'shown-page-preload.cjs',
 })
 
 /** Bundle main/preload using only the prepared workspace's compiler. */
@@ -85,6 +86,13 @@ export async function bundleElectronMain({ source, out, stamp, dev = false }) {
     entryPoints: [join(source, 'apps/desktop/electron/preview-guest-preload-entry.ts')],
     format: 'cjs',
     outfile: join(out, electronOutputs.previewGuestPreload),
+  })
+  // Electron reads it by Node's rules in some frames, and this package's .js files are ES modules.
+  await build({
+    ...common,
+    entryPoints: [join(source, 'apps/desktop/electron/shown-page-preload.ts')],
+    format: 'cjs',
+    outfile: join(out, electronOutputs.shownPagePreload),
   })
   return { stampClock: bakedStamp }
 }
