@@ -1,9 +1,9 @@
 import { Button, Input, Textarea } from '@hermes/plugin-sdk'
 import { useState } from 'react'
 
-import { removeBridgeBot, upsertBridgeBot, type BridgeBot } from './bots'
+import { type BridgeBot, removeBridgeBot, upsertBridgeBot } from './bots'
+import { agentChoiceLabel, agentProblem } from './roster'
 import type { BridgeAgent } from './types'
-import { agentLabel } from './roster'
 
 /** SPQR bots: saved presets (a base agent, default access, standing notes) a tile can hold. */
 export function BotsDrawer({ agents, bots, slot, onChange, startOpen = false }: {
@@ -13,6 +13,11 @@ export function BotsDrawer({ agents, bots, slot, onChange, startOpen = false }: 
   onChange: (next: BridgeBot[]) => void
   startOpen?: boolean
 }) {
+  const problemOf = (agentId: string) => {
+    const agent = agents.find(item => item.id === agentId)
+
+    return agent ? agentProblem(agent) : ''
+  }
   const blank = (): BridgeBot => ({ id: '', name: '', slot, agentId: '', notes: '', defaultAccess: 'read_only' })
   const [form, setForm] = useState<BridgeBot | null>(startOpen ? blank() : null)
 
@@ -37,6 +42,7 @@ export function BotsDrawer({ agents, bots, slot, onChange, startOpen = false }: 
             <span>{bot.agentId} · {bot.defaultAccess === 'write' ? 'write' : 'read only'}</span>
             <Button onClick={() => setForm({ ...bot })} size="sm" variant="ghost">Edit</Button>
             <Button onClick={() => onChange(removeBridgeBot(bots, bot.id))} size="sm" variant="ghost">Delete</Button>
+            {problemOf(bot.agentId) && <span className="bridge-bot-problem" role="status">{problemOf(bot.agentId)}</span>}
           </li>
         ))}
       </ul>
@@ -55,11 +61,12 @@ export function BotsDrawer({ agents, bots, slot, onChange, startOpen = false }: 
               <option value="">Choose agent</option>
               {agents.map(agent => (
                 <option key={`${agent.slot}\0${agent.id}`} value={`${agent.slot}\0${agent.id}`}>
-                  {agentLabel(agent)}{agent.enabled ? '' : ' (unavailable)'}
+                  {agentChoiceLabel(agent)}
                 </option>
               ))}
             </select>
           </label>
+          {problemOf(form.agentId) && <p className="bridge-muted" role="status">{problemOf(form.agentId)}</p>}
           <label>Default access
             <select aria-label="Bot default access" onChange={event => setForm({ ...form, defaultAccess: event.target.value as BridgeBot['defaultAccess'] })} value={form.defaultAccess}>
               <option value="read_only">Read only</option>

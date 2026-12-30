@@ -17,6 +17,33 @@ export interface BridgeAgent {
   write_possible_with_grant: boolean
   description: string
   limitations: string[]
+  /** Missing from a Bridge that has no agent switches. */
+  status?: AgentState
+}
+
+export type AgentState = 'on' | 'off' | 'out_of_usage' | 'not_set_up'
+
+export interface AgentSwitch {
+  id: string
+  state: AgentState
+  /** False when the running Bridge could not be asked whether the agent has usage left. */
+  usageKnown: boolean
+  programMissing: boolean
+  /** Runs outside every sandbox, so turning it on asks the user first. */
+  unconfined: boolean
+}
+
+export interface AgentSwitches {
+  agents: AgentSwitch[]
+  /** Why there is nothing to switch. */
+  problem?: string
+  note?: string
+}
+
+export interface AgentSwitchApi {
+  list(): Promise<AgentSwitches>
+  /** Works only during the user's own click on that switch. */
+  set(agent: string, enabled: boolean): Promise<AgentSwitches>
 }
 
 export interface BridgeAgents {

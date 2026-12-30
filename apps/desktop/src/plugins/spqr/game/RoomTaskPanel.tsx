@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { buildEmperorTaskPrompt } from '../bridge/emperor-prompt'
 import { loadEmperor } from '../bridge/emperors'
-import { agentLabel, bridgeErrorText, useSpqrRoster } from '../bridge/roster'
+import { agentLabel, agentProblem, bridgeErrorText, jobRefusalText, useSpqrRoster } from '../bridge/roster'
 import { cancelSpqrTask, loadSpqrTask, OUTSIDE_JOB_LABEL, spqrTaskKey, startedOutsideDesktop, startSpqrForumTask, useSpqrTasks } from '../bridge/tasks'
 import { $workflowLayout } from '../workflow/store'
 
@@ -158,6 +158,7 @@ export function RoomTaskPanel({ api = window.spqrDesktop?.bridge }: { api?: Brid
   }
 
   const availableAgents = agents.filter(agent => agent.enabled && forumRoomTeamIncludes(roomId, { slot, agentId: agent.id }))
+  const idleTeam = agents.filter(agent => !agent.enabled && forumRoomTeamIncludes(roomId, { slot, agentId: agent.id }))
   const teamEntities = entities.filter(entity => entity.available).sort((a, b) => a.slot.localeCompare(b.slot) || a.agentId.localeCompare(b.agentId))
   const ready = Boolean(status?.daemonRunning && status.scriptFound)
 
@@ -212,6 +213,7 @@ export function RoomTaskPanel({ api = window.spqrDesktop?.bridge }: { api?: Brid
               : <option value="">No room team members in this slot</option>}
           </select>
         </label>
+        {idleTeam.map(agent => <p className="spqr-room-task-muted" key={agent.id} role="note">{agentProblem(agent)}</p>)}
         <fieldset className="spqr-room-task-team">
           <legend>Room team · read-only ceiling</legend>
           {!roomId && <span className="spqr-room-task-muted">Choose a room before assigning its team.</span>}
@@ -281,7 +283,7 @@ export function RoomTaskPanel({ api = window.spqrDesktop?.bridge }: { api?: Brid
         </ul>
       </section>
       {(error || tasks.error || tasks.listError || roster.error) && <p className="spqr-room-task-error" role="alert">{error || tasks.error || tasks.listError || roster.error}</p>}
-      {view?.error && <p className="spqr-room-task-error" role="alert">{view.error}</p>}
+      {view?.error && <p className="spqr-room-task-error" role="alert">{jobRefusalText(view.error)}</p>}
       {view?.result_text && <pre aria-label="Agent result" className="spqr-room-task-result">{view.result_text}</pre>}
       <span className="sr-only">Read-only access. Agent writes are disabled here.</span>
     </section>

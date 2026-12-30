@@ -13,7 +13,7 @@ import type { UpdateRunReport } from '../electron/updater/update-metrics'
 import type { WindowSizeMode } from '../electron/window-size-types'
 
 import type { WakeIndicatorState } from './lib/wake-indicator'
-import type { BridgeApi } from './plugins/spqr/bridge/types'
+import type { AgentSwitchApi, BridgeApi } from './plugins/spqr/bridge/types'
 import type { MemoryApi } from './plugins/spqr/memory/types'
 import type { LibraryApi, SetupApi } from './plugins/spqr/setup-api'
 import type {
@@ -36,6 +36,8 @@ export type DesktopMachineProfile = MachineProfile
 declare global {
   interface Window {
     spqrDesktop?: {
+      /** Turns agents on and off for the Bridge; only the user's own click can switch one. */
+      agentSwitches?: AgentSwitchApi
       bridge: BridgeApi
       /** This artifact's product identity, known before Hermes' own setup runs. */
       identity: 'hermes' | 'spqr'

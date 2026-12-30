@@ -326,7 +326,7 @@ it('reads each slot\'s agent ceiling from the registry', () => {
 
 it('parses agent sections and binaries from a Bridge config', () => {
   expect(parseBridgeAgents('[server]\nx=1\n[agents.codex]\nbinary = "/a/codex"\n[agents.omp-fast]\nadapter="omp"\n')).toEqual([
-    { id: 'codex', binary: '/a/codex' },
-    { id: 'omp-fast', binary: null }
+    { id: 'codex', binary: '/a/codex', adapter: null },
+    { id: 'omp-fast', binary: null, adapter: 'omp' }
   ])
 })

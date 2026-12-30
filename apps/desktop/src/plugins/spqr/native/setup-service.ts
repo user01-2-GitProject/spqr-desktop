@@ -12,6 +12,7 @@ import os from 'node:os'
 import path from 'node:path'
 
 import type { ActionResult, SetupStatus } from '../setup-api'
+
 import { countLibraryNotes } from './library-reader'
 import { readSetupSettings, writeSetupSettings } from './setup-settings'
 
@@ -47,7 +48,7 @@ async function isDirectory(target: string) {
   }
 }
 
-async function isExecutable(target: string) {
+export async function isExecutable(target: string) {
   try {
     await access(target, constants.X_OK)
 
@@ -62,17 +63,23 @@ export async function isBridgeRepo(repo: string) {
   return existsSync(path.join(repo, 'scripts', 'spqr-v2')) && (await isDirectory(path.join(repo, 'src', 'spqr_bridge')))
 }
 
-/** `[agents.<id>]` sections and their `binary`, from a Bridge config file. */
-export function parseBridgeAgents(toml: string): { id: string; binary: string | null }[] {
-  const agents: { id: string; binary: string | null }[] = []
-  let current: { id: string; binary: string | null } | null = null
+interface BridgeAgentConfig {
+  id: string
+  binary: string | null
+  adapter: string | null
+}
+
+/** `[agents.<id>]` sections with their `binary` and `adapter`, from a Bridge config file. */
+export function parseBridgeAgents(toml: string): BridgeAgentConfig[] {
+  const agents: BridgeAgentConfig[] = []
+  let current: BridgeAgentConfig | null = null
 
   for (const line of toml.split('\n')) {
     const section = /^\s*\[([^\]]+)\]\s*(#.*)?$/.exec(line)
 
     if (section) {
       const match = /^agents\.([a-z][a-z0-9_-]*)$/.exec(section[1].trim())
-      current = match ? { id: match[1], binary: null } : null
+      current = match ? { id: match[1], binary: null, adapter: null } : null
 
       if (current) {
         agents.push(current)
@@ -81,10 +88,10 @@ export function parseBridgeAgents(toml: string): { id: string; binary: string | 
       continue
     }
 
-    const binary = /^\s*binary\s*=\s*"([^"]*)"/.exec(line)
+    const setting = /^\s*(binary|adapter)\s*=\s*"([^"]*)"/.exec(line)
 
-    if (current && binary) {
-      current.binary = binary[1]
+    if (current && setting) {
+      current[setting[1] as 'adapter' | 'binary'] = setting[2]
     }
   }
 

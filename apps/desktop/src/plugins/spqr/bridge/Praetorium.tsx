@@ -29,7 +29,7 @@ import { BotsDrawer } from './BotsDrawer'
 import { type EmperorOption, EMPERORS, loadEmperor, personaFor, saveEmperor } from './emperors'
 import { useBridgeText } from './i18n'
 import { roman } from './roman'
-import { agentLabel, bridgeErrorText, setSpqrSlot, useSpqrRoster } from './roster'
+import { agentChoiceLabel, agentProblem, bridgeErrorText, jobRefusalText, setSpqrSlot, useSpqrRoster } from './roster'
 import { cancelSpqrTask, loadSpqrTask, OUTSIDE_JOB_LABEL, spqrTaskKey, startedOutsideDesktop, startSpqrTask, useSpqrTasks } from './tasks'
 import { type OccupantChoice, positionTitle, Throne } from './Throne'
 import type { BridgeApi, BridgeTask, StoredJob } from './types'
@@ -149,6 +149,12 @@ export function Praetorium({ api = window.spqrDesktop?.bridge }: { api?: BridgeA
   const legatus = layout.positions[DELEGATOR_ID]?.occupant
   const isAvailable = (occupant?: WorkflowOccupant | null) => Boolean(occupant && agents.some(agent => agent.id === occupant.agentId && agent.enabled))
 
+  const problemOf = (occupant?: WorkflowOccupant | null) => {
+    const agent = agents.find(item => item.id === occupant?.agentId)
+
+    return agent ? agentProblem(agent) : occupant ? `${occupant.agentId} is not available in Rubicon right now.` : ''
+  }
+
   // Who can take an order: the Legatus and every position it reaches along grapevines.
   const tree = delegationTree(layout, DELEGATOR_ID)
   const reachable = tree ? flatten(tree) : []
@@ -168,7 +174,7 @@ export function Praetorium({ api = window.spqrDesktop?.bridge }: { api?: BridgeA
   const occupantChoices = useMemo(() => (positionId: string): OccupantChoice[] => {
     const occupant = layout.positions[positionId]?.occupant
     const choices: OccupantChoice[] = [
-      ...agents.map(agent => ({ value: `agent\0${agent.slot}\0${agent.id}`, label: agent.enabled ? agentLabel(agent) : `${agentLabel(agent)} (unavailable)` })),
+      ...agents.map(agent => ({ value: `agent\0${agent.slot}\0${agent.id}`, label: agentChoiceLabel(agent) })),
       ...bots.map(bot => ({ value: `bot\0${bot.id}`, label: `${bot.name} (bot · ${bot.agentId})` }))
     ]
 
@@ -354,9 +360,9 @@ export function Praetorium({ api = window.spqrDesktop?.bridge }: { api?: BridgeA
       : batchTargets !== null
         ? `Each chosen Adiutor gets the order separately (${batchTargets.length} chosen).`
         : !isAvailable(toOccupant)
-          ? `${toOccupant?.agentId ?? 'That agent'} is not available in Rubicon right now.`
+          ? problemOf(toOccupant)
           : helpers.length
-            ? `Goes first to ${helpers.map(node => `${positionTitle(layout, node.positionId)} (${node.occupant.agentId})`).join(', ')}; ${toOccupant!.agentId} combines their reports.`
+            ? `${helpers.map(node => problemOf(node.occupant)).filter(Boolean).map(problem => `${problem} `).join('')}Goes first to ${helpers.map(node => `${positionTitle(layout, node.positionId)} (${node.occupant.agentId})`).join(', ')}; ${toOccupant!.agentId} combines their reports.`
             : `${toOccupant!.agentId} works on it alone.`
 
   return (
@@ -544,7 +550,7 @@ export function Praetorium({ api = window.spqrDesktop?.bridge }: { api?: BridgeA
                 <Button onClick={() => setOpen(null)} size="sm" variant="ghost">{t('close')}</Button>
               </header>
               {open.error && <p className="bridge-error">{open.error}</p>}
-              {openView?.error && <><h3>{t('error')}</h3><pre>{openView.error}</pre></>}
+              {openView?.error && <><h3>{t('error')}</h3><pre>{jobRefusalText(openView.error)}</pre></>}
               {/* Plain text on purpose: agent output is untrusted and never rendered as markup. */}
               {openView?.result_text && <><h3>{t('result')}</h3><pre>{openView.result_text}</pre></>}
               {openView?.stderr_tail && <><h3>{t('stderr')}</h3><pre>{openView.stderr_tail}</pre></>}

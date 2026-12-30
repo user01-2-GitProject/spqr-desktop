@@ -8,6 +8,7 @@ import { assignWorkflowOccupant, createWorkflowLayout, plugWorkflowVine } from '
 import { $workflowLayout, updateWorkflowLayout } from '../workflow/store'
 
 import { $bridgeBotCreateRequested, requestBridgeBotCreation } from './bots'
+import { BotsDrawer } from './BotsDrawer'
 import { EMPEROR_PERSONAS, type EmperorAction } from './emperors'
 import { registerBridgeLocales } from './i18n'
 import { Praetorium } from './Praetorium'
@@ -155,6 +156,23 @@ describe('Praetorium', () => {
     send()
     // omp is unavailable, so its step fails; codex is asked first.
     await waitFor(() => expect(api.start).toHaveBeenCalledWith(expect.objectContaining({ agent_id: 'codex', task: expect.stringContaining('Plan it'), workspace: '/r/workspaces', access: 'read_only' })))
+  })
+
+  it('says which agent on the chart is off and where to turn it on', async () => {
+    const api = fake()
+    const answer = await api.agents('caesar')
+    vi.mocked(api.agents).mockResolvedValue({ ...answer, agents: answer.agents.map(item => item.enabled ? item : { ...item, status: 'off' as const }) })
+    render(<Praetorium api={api} />)
+
+    expect(await screen.findByText(/^omp is off\. Turn it on in Party\. Goes first to Adiutor II/)).toBeTruthy()
+    expect(screen.getAllByRole('option', { name: 'omp (off)' }).length).toBeGreaterThan(0)
+  })
+
+  it('says that a bot stands on an agent that is off', () => {
+    const puq = { ...agent('puq', false), slot: 'caesar', status: 'off' as const }
+    render(<BotsDrawer agents={[puq]} bots={[{ id: 'b', name: 'Scribe', agentId: 'puq', slot: 'caesar', notes: '', defaultAccess: 'read_only' }]} onChange={vi.fn()} slot="caesar" />)
+
+    expect(screen.getByText('puq is off. Turn it on in Party.')).toBeTruthy()
   })
 
   it('a clicked tile becomes the order target; the order goes to that agent', async () => {

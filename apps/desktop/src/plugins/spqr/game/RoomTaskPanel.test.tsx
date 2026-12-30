@@ -378,3 +378,14 @@ test('Refresh notices that Rubicon came up after the task dock opened', async ()
 
   expect(await screen.findByText('Ready')).toBeTruthy()
 })
+
+test('a room team member that is off is named, with where to turn it on', async () => {
+  setForumRoomTeamMember('atrium', { slot: 'caesar', agentId: 'codex' }, true)
+  const api = fakeApi()
+  const answer = await api.agents('caesar')
+  vi.mocked(api.agents).mockResolvedValue({ ...answer, agents: answer.agents.map(agent => ({ ...agent, enabled: false, status: 'off' as const })) })
+  render(<RoomTaskPanel api={api} />)
+
+  expect((await screen.findByRole('note')).textContent).toBe('codex is off. Turn it on in Party.')
+  expect(screen.queryByRole('option', { name: 'codex' })).toBeNull()
+})

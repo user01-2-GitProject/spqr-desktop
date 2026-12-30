@@ -11,7 +11,11 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSy
 import os from 'node:os'
 import path from 'node:path'
 
+import type { AgentState, AgentSwitches } from '../bridge/types'
+
 import { McpStdioClient, type SpawnSpec } from './mcp-stdio'
+import { runProgram } from './setup-ipc'
+import { isExecutable, parseBridgeAgents, parseRegistryPrincipals, type SetupDeps } from './setup-service'
 
 const SLOT_RE = /^[a-z][a-z0-9_-]{0,31}$/
 const MAX_JOBS = 200
@@ -19,6 +23,13 @@ const MAX_TASK = 20_000
 const FORUM_SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/
 const MAX_FORUM_TOPIC = 2_000_000
 const POLL_WAIT_MAX = 10
+interface ReportedAgent {
+  status: AgentState
+  /** 'unknown' when the Bridge could not read whether the agent has usage left. */
+  usage?: string
+}
+
+const AGENT_STATES: readonly unknown[] = ['on', 'off', 'out_of_usage', 'not_set_up'] satisfies AgentState[]
 
 /**
  * "Not there yet" is a fact the Forum may show as empty; every other read
@@ -118,7 +129,8 @@ export class BridgeService {
     private paths: BridgePaths,
     stateDir: string,
     private readonly makeClient: ClientFactory = spec => new McpStdioClient(spec),
-    systemctlRunner?: SystemctlRunner
+    systemctlRunner?: SystemctlRunner,
+    private readonly run: SetupDeps['run'] = runProgram
   ) {
     this.jobsFile = path.join(stateDir, 'jobs.json')
     this.forumTeamsFile = path.join(stateDir, 'forum-room-teams.json')
@@ -145,11 +157,24 @@ export class BridgeService {
       throw readFailure('SPQR slot list could not be read', error)
     }
 
+    const known = this.registeredSlots()
+
     return entries
       .filter(name => name.endsWith('.token'))
       .map(name => name.slice(0, -'.token'.length))
-      .filter(name => SLOT_RE.test(name))
+      .filter(name => SLOT_RE.test(name) && (!known || known.has(name)))
       .sort()
+  }
+
+  /** Rubicon refuses a token whose slot is not in its registry. Null when the registry can not be read or names none: then Rubicon itself says what is wrong. */
+  private registeredSlots(): Set<string> | null {
+    try {
+      const names = Object.keys(parseRegistryPrincipals(readFileSync(path.join(this.paths.configDir, 'registry.toml'), 'utf8')))
+
+      return names.length ? new Set(names) : null
+    } catch {
+      return null
+    }
   }
 
   async status(): Promise<BridgeStatus> {
@@ -243,6 +268,142 @@ export class BridgeService {
       this.unread.add(name)
       throw error
     }
+  }
+
+  /** Every agent in the Bridge configuration with its state, or the reason why none can be switched. */
+  async agentSwitches(): Promise<AgentSwitches> {
+    const { config, python, registry } = this.switchFiles
+
+    if (![python, config, registry].every(existsSync)) {
+      return { agents: [], problem: 'Rubicon is not set up on this computer. Open Settings, choose SPQR setup and run it again.' }
+    }
+
+    let states: Record<string, ReportedAgent>
+
+    try {
+      states = await this.switchCommand()
+    } catch (error) {
+      return { agents: [], problem: (error as Error).message }
+    }
+
+    const live = await this.runningAgents(readFileSync(registry, 'utf8'))
+
+    if ('problem' in live) {return { agents: [], problem: live.problem }}
+    const configured = new Map(parseBridgeAgents(readFileSync(config, 'utf8')).map(agent => [agent.id, agent]))
+
+    return {
+      agents: await Promise.all(Object.entries(states).map(async ([id, reported]) => {
+        const { adapter, binary } = configured.get(id) ?? {}
+
+        return {
+          id,
+          state: live.states[id] ?? reported.status,
+          usageKnown: reported.usage !== 'unknown' && (id in live.states || reported.status === 'out_of_usage'),
+          programMissing: Boolean(binary) && !(await isExecutable(binary!)),
+          unconfined: !adapter || adapter === 'hermes'
+        }
+      })),
+      ...(live.note ? { note: live.note } : {})
+    }
+  }
+
+  /** `confirmUnconfined` asks the user before an agent that runs outside every sandbox is turned on. */
+  async setAgentSwitch(raw: unknown, confirmUnconfined: (agent: string) => Promise<boolean>): Promise<AgentSwitches> {
+    const { agent: id, enabled } = (raw ?? {}) as Record<string, unknown>
+
+    if (typeof enabled !== 'boolean') {throw new Error('enabled must be a boolean')}
+    const current = await this.agentSwitches()
+
+    if (current.problem) {throw new Error(current.problem)}
+    const agent = current.agents.find(item => item.id === id)
+
+    if (!agent) {throw new Error('unknown agent')}
+
+    if (enabled && agent.unconfined && !(await confirmUnconfined(agent.id))) {return current}
+    await this.switchCommand('--agent', agent.id, enabled ? '--on' : '--off')
+
+    return this.agentSwitches()
+  }
+
+  private get switchFiles() {
+    return {
+      python: path.join(this.paths.repo, '.venv', 'bin', 'python'),
+      config: path.join(this.paths.repo, 'config', 'bridge.local.toml'),
+      registry: path.join(this.paths.configDir, 'registry.toml')
+    }
+  }
+
+  private async switchCommand(...change: string[]): Promise<Record<string, ReportedAgent>> {
+    const { config, python, registry } = this.switchFiles
+    const args = ['-m', 'spqr_bridge.slot', 'agents', '--config', config, '--registry', registry, ...change]
+    const { stderr, stdout } = await this.run(python, args, { cwd: this.paths.repo, timeoutMs: 30_000 })
+
+    if (/invalid choice: '?agents'?/.test(stderr)) {
+      throw new Error('This is an older version of Rubicon, which has no switches. Update Rubicon to turn agents on and off here.')
+    }
+
+    let answer: { ok?: unknown; error?: { message?: unknown }; agents?: Record<string, ReportedAgent> }
+
+    try {
+      answer = JSON.parse(stdout)
+    } catch {
+      throw new Error(`Rubicon could not read the switches: ${stderr.trim().split('\n').pop() || 'it gave no answer'}`)
+    }
+
+    const refusal = answer?.error?.message
+
+    if (typeof refusal === 'string') {
+      throw new Error(/^(cannot open )?agent switch (file|names)/.test(refusal)
+        ? `Rubicon can not use the file with the switches (${refusal}). Rubicon starts no new jobs until it is repaired or removed; running jobs can still be read and stopped. The file: ${path.join(path.dirname(registry), 'agent-switches.json')} - without it, every agent goes back to its setting in the Rubicon configuration.`
+        : refusal)
+    }
+
+    const agents = answer?.agents ?? {}
+
+    if (answer?.ok !== true || !Object.keys(agents).length || Object.values(agents).some(agent => !AGENT_STATES.includes(agent?.status))) {
+      throw new Error('SPQR did not understand the answer of this version of Rubicon.')
+    }
+
+    return agents
+  }
+
+  /** What the running service says, through the fewest connections that together may use every agent. */
+  private async runningAgents(registry: string): Promise<{ problem: string } | { states: Record<string, AgentState>; note?: string }> {
+    if (!existsSync(this.socket)) {
+      return { states: {}, note: 'Rubicon is not running, so no agent gets jobs now. What you choose here counts once it runs.' }
+    }
+
+    const allowed = parseRegistryPrincipals(registry)
+    const covered = new Set<string>()
+    const slots = this.slots().filter(slot => allowed[slot]).sort((a, b) => allowed[b]!.length - allowed[a]!.length).filter(slot => {
+      const adds = allowed[slot]!.some(agent => !covered.has(agent))
+      allowed[slot]!.forEach(agent => covered.add(agent))
+
+      return adds
+    })
+    let reason = 'it has no connection SPQR can use'
+    const answers = await Promise.all(slots.map(async slot => {
+      const client = this.connect(slot)
+
+      try {
+        return ((await client.callTool('list_agents', {})) as { agents: { id: string; status?: AgentState }[] }).agents
+      } catch (error) {
+        reason = error instanceof Error ? error.message : String(error)
+
+        return []
+      } finally {
+        client.close()
+      }
+    }))
+    const agents = answers.flat()
+
+    if (!agents.length) {return { problem: `SPQR could not ask the running Rubicon about its agents: ${reason}` }}
+
+    if (agents.some(agent => !AGENT_STATES.includes(agent.status))) {
+      return { problem: 'Rubicon was updated, but the old version is still running and does not follow these switches. Turn Rubicon off and on in the Praetorium.' }
+    }
+
+    return { states: Object.fromEntries(agents.map(agent => [agent.id, agent.status!])) }
   }
 
   async start(raw: unknown) {
@@ -479,17 +640,21 @@ export class BridgeService {
     return value
   }
 
+  private connect(slot: string) {
+    return this.makeClient({
+      command: this.script,
+      args: [slot],
+      env: { ...process.env, SPQR_CONFIG_DIR: this.paths.configDir }
+    })
+  }
+
   private async call(slot: string, tool: string, args: Record<string, unknown>, timeoutMs?: number) {
     // Never run the standalone bridge from the desktop: it would take the lock from every other agent.
     if (!existsSync(this.socket)) {throw new Error('bridge_daemon_not_running: start it with systemctl --user start spqr-bridge')}
     let client = this.clients.get(slot)
 
     if (!client) {
-      client = this.makeClient({
-        command: this.script,
-        args: [slot],
-        env: { ...process.env, SPQR_CONFIG_DIR: this.paths.configDir }
-      })
+      client = this.connect(slot)
       this.clients.set(slot, client)
     }
 
