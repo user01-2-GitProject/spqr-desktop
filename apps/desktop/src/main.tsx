@@ -56,7 +56,11 @@ const winParam = new URLSearchParams(window.location.search).get('win')
 // The Atrium is the home screen: a main window that opens on the bare root (no
 // session or page in the hash) lands there. In the SPQR app the Atrium has its own
 // window, so the chat window opens on a new chat.
-if (!isSpqrDesktop() && !winParam && (window.location.hash === '' || window.location.hash === '#' || window.location.hash === '#/')) {
+if (isSpqrDesktop()) {
+  if (window.location.hash === '#/bridge') {
+    window.location.hash = '#/'
+  }
+} else if (!winParam && (window.location.hash === '' || window.location.hash === '#' || window.location.hash === '#/')) {
   window.location.hash = '#/bridge'
 }
 

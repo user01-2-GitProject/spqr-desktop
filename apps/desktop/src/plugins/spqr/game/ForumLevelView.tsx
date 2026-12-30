@@ -1,5 +1,5 @@
 import { useStore } from '@nanostores/react'
-import { type KeyboardEvent, type PointerEvent, useEffect, useMemo, useRef, useState } from 'react'
+import { type KeyboardEvent, type PointerEvent, useEffect, useMemo, useState } from 'react'
 
 import { EMPEROR_EVENT, loadEmperor } from '../bridge/emperors'
 import { useSpqrRoster } from '../bridge/roster'
@@ -12,7 +12,7 @@ import { $workflowLayout } from '../workflow/store'
 import { type ActivityReading, fixtureRoleForRoom, readActivity } from './activity'
 import { $forumSealedRooms } from './doors'
 import { dutyKey, dutyPlan, isActiveTaskState } from './duty'
-import { $forumActiveEntityId, $forumEntities, advanceForumEntity, forumEntityDestination, forumRoomIdAt, moveForumEntity, routeForumEntityTo, syncForumAgentRoster } from './entities'
+import { $forumActiveEntityId, $forumEntities, advanceForumEntity, forumDutyKeys, forumEntityDestination, forumRoomIdAt, moveForumEntity, routeForumEntityTo, syncForumAgentRoster } from './entities'
 import { ForumEntityOverlay } from './ForumEntityOverlay'
 import { type ForumItemSignalSnapshot, readForumItemSignals } from './item-signals'
 import { createForumWorld } from './model/forum'
@@ -175,16 +175,14 @@ export function ForumLevelView() {
   // Watched, not played: when a unit's duty changes it walks to the room for
   // that kind of work, and back to the Ambulacra when it is free. Once per
   // change, so a unit moved by hand between duties stays where it was put.
-  const dutyKeys = useRef<Record<string, string>>({})
-
   useEffect(() => {
     availableEntities.forEach((entity, index) => {
       const duty = { taskId: entity.taskId, taskState: entity.taskState, taskRoomId: entity.taskRoomId ?? null }
       const plan = dutyPlan({ ...duty, restIndex: index })
       const key = dutyKey(duty, plan)
 
-      if (dutyKeys.current[entity.id] === key) {return}
-      dutyKeys.current[entity.id] = key
+      if (forumDutyKeys.get(entity.id) === key) {return}
+      forumDutyKeys.set(entity.id, key)
 
       if (plan.kind === 'stay' || forumRoomIdAt(entity.position) === plan.roomId) {return}
 

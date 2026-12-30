@@ -6,7 +6,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 
 import { ForumMenu, PartyPane } from './CommandPane'
 import { $forumSealedRooms } from './game/doors'
-import { resetForumEntities, syncForumAgentRoster } from './game/entities'
+import { $forumEntities, resetForumEntities, syncForumAgentRoster } from './game/entities'
 import { ForumLevelView } from './game/ForumLevelView'
 import { $forumStation, editForumStation, resetForumStation } from './game/model/forum-store'
 import { $forumCurrentRoom, $forumGameState, $forumNavigationRequest, $forumSelectedDestination, $forumTaskRoom, forumDestinationPoint, resetForumGame, routeForumTo } from './game/navigation'
@@ -165,6 +165,18 @@ test('the Party lists the agents of Rubicon with their switches', async () => {
   } finally {
     window.spqrDesktop = before
   }
+})
+
+test('opening a second view of the Colosseum leaves a unit where the user put it', () => {
+  syncForumAgentRoster([{ slot: 'spqr-desktop', agentId: 'codex' }])
+  render(<ForumLevelView />)
+  const basilica = forumDestinationPoint('basilica')!
+  act(() => $forumEntities.set($forumEntities.get().map(entity => ({ ...entity, position: basilica, route: [], destination: null }))))
+  expect($forumEntities.get()[0]!.route).toEqual([])
+
+  render(<HomeView />)
+
+  expect($forumEntities.get()[0]!.route).toEqual([])
 })
 
 test('the second-viewer selector opens a live Colosseum overview', () => {
