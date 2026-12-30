@@ -27,13 +27,25 @@ export interface PreviewState {
   project: string | null
   results: PreviewResult[]
   session_id: string
+  /** Whether SPQR knows how to start this project. */
+  starts?: boolean
   turn: PreviewTurn | null
+}
+
+/** The one project that SPQR has started for this window (`spqr-engine/running.mjs`). */
+export interface RunState {
+  id: string
+  log: string
+  project: string
+  status: 'failed' | 'installing' | 'running' | 'starting'
 }
 
 const PANE = 'spqr:preview'
 
 /** The open chat's state, or null while there is no chat. */
 export const $preview = atom<null | PreviewState>(null)
+
+export const $run = atom<null | RunState>(null)
 
 /** Per chat, the time of the newest result that was on screen. */
 const $seen = atom<Record<string, number>>({})
@@ -79,9 +91,19 @@ export function followOpenChat(): () => void {
     }
   }
 
+  const loadRun = async () => {
+    if (gateway.get() === 'open') {
+      $run.set((await host.request<{ run: null | RunState }>('spqr.run', {}).catch(() => null))?.run ?? null)
+    }
+  }
+
   const stops = [
     focusedSessionId.listen(() => void load()),
-    gateway.listen(() => void load()),
+    gateway.listen(() => {
+      void load()
+      void loadRun()
+    }),
+    host.onEvent('spqr.run', event => $run.set((event.payload as unknown as { run: null | RunState }).run)),
     visible.listen(shown => {
       const state = $preview.get()
 
@@ -100,6 +122,7 @@ export function followOpenChat(): () => void {
   ]
 
   void load()
+  void loadRun()
 
   return () => stops.forEach(stop => stop())
 }

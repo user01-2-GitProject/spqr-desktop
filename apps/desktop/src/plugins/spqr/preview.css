@@ -186,6 +186,24 @@
   font-size: 0.7rem;
 }
 
+.spqr-preview-bar button + button {
+  margin-left: 0;
+}
+
+.spqr-preview-log {
+  width: 100%;
+  max-width: 34rem;
+  max-height: 12rem;
+  margin: 0;
+  padding: 0.6rem 0.75rem;
+  overflow: auto;
+  border: 1px solid color-mix(in srgb, var(--spqr-preview-gold) 30%, transparent);
+  color: var(--ui-text-secondary);
+  font-size: 0.7rem;
+  text-align: left;
+  white-space: pre-wrap;
+}
+
 .spqr-preview-bar button[data-news='true']::after {
   position: absolute;
   top: -3px;

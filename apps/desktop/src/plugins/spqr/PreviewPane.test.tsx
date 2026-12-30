@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ForumBoard } from './chat/board'
 import { registerPreviewLocales } from './preview/i18n'
 import type { ShownEvent } from './preview/shown-api'
-import { $unseenResults, followOpenChat, type PreviewState } from './preview/state'
+import { $unseenResults, followOpenChat, type PreviewState, type RunState } from './preview/state'
 import { PreviewPane, previewPosts } from './PreviewPane'
 
 const sdk = vi.hoisted(() => ({ host: {} as Record<string, unknown> }))
@@ -54,8 +54,11 @@ describe('the Preview window', () => {
 
   let sendEngine: (state: PreviewState) => void = () => {}
 
+  let sendRun: (run: null | RunState) => void = () => {}
+
   let sendPage: (event: ShownEvent) => void = () => {}
   const open = vi.fn(async (_project: string, file: string) => ({ id: file, kind: 'html', src: `about:blank#${file}` }))
+  const openRunning = vi.fn(async (run: string) => ({ id: run, src: `about:blank#${run}` }))
   const close = vi.fn(async () => {})
 
   let stop = () => {}
@@ -81,13 +84,19 @@ describe('the Preview window', () => {
     $chat.set('one')
     $visible.set(true)
     Object.assign(sdk.host, {
-      onEvent: (_type: string, listener: (event: { payload: PreviewState }) => void) => {
-        sendEngine = payload => act(() => listener({ payload }))
+      onEvent: (type: string, listener: (event: { payload: unknown }) => void) => {
+        if (type === 'spqr.run') {
+          sendRun = run => act(() => listener({ payload: { run } }))
+        } else {
+          sendEngine = payload => act(() => listener({ payload }))
+        }
 
         return () => {}
       },
       paneVisibility: () => $visible,
-      request: vi.fn(async (_method: string, { session_id }: { session_id: string }) => engine[session_id]),
+      request: vi.fn(async (method: string, { session_id }: { session_id: string }) =>
+        method === 'spqr.preview' ? engine[session_id] : { run: null }
+      ),
       revealPane,
       state: { focusedSessionId: $chat, gateway: atom('open') }
     })
@@ -100,7 +109,8 @@ describe('the Preview window', () => {
 
             return () => {}
           },
-          open
+          open,
+          openRunning
         }
       }
     })
@@ -186,5 +196,32 @@ describe('the Preview window', () => {
     expect(screen.getByText('This file is no longer there')).toBeTruthy()
     sendEngine(chat('one', [], { needs_build: true }))
     expect(screen.getByText('There is no page that opens on its own')).toBeTruthy()
+  })
+
+  it('starts the project, shows it while it runs, says why it failed, and stops it', async () => {
+    const run: RunState = { id: 'run', log: '', project: '/projects/one', status: 'starting' }
+
+    render(<PreviewPane />)
+    await waitFor(() => expect(shownFile()).toBe('new.html'))
+    sendEngine(chat('one', ['new.html'], { starts: true }))
+    fireEvent.click(await screen.findByText('Start'))
+    expect(sdk.host.request).toHaveBeenCalledWith('spqr.run.start', { session_id: 'one' })
+
+    sendRun({ ...run, log: 'npm install' })
+    expect(screen.getByText('Starting')).toBeTruthy()
+    expect(screen.getByText('npm install')).toBeTruthy()
+    expect(shownFile()).toBeUndefined()
+
+    sendRun({ ...run, status: 'running' })
+    await waitFor(() => expect(shownFile()).toBe('run'))
+    expect(document.querySelector('webview')?.getAttribute('partition')).toBe('spqr-run')
+    fireEvent.click(screen.getByText('Stop'))
+    expect(sdk.host.request).toHaveBeenCalledWith('spqr.run.stop', { session_id: 'one' })
+
+    sendRun({ ...run, log: 'no such thing', status: 'failed' })
+    expect(screen.getByText('no such thing')).toBeTruthy()
+
+    sendRun({ ...run, project: '/projects/other', status: 'running' })
+    await waitFor(() => expect(shownFile()).toBe('new.html'))
   })
 })

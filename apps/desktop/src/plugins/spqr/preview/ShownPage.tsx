@@ -5,11 +5,15 @@ import type { ShownRefusal } from './shown-api'
 
 type Trouble = 'crashed' | ShownRefusal
 
+type ShownPageProps = { onUpdated?: () => void } & ({ file: string; project: string } | { run: string })
+
 /**
- * One file of the project, in the locked page the main process keeps for it. The page reloads by
- * itself when the file, or anything it loaded, changes.
+ * One file of the project, or the project while it runs, in the locked page the main process keeps
+ * for it. A file's page reloads by itself when the file, or anything it loaded, changes.
  */
-export function ShownPage({ file, onUpdated, project }: { file: string; onUpdated?: () => void; project: string }) {
+export function ShownPage({ onUpdated, ...source }: ShownPageProps) {
+  const run = 'run' in source ? source.run : null
+  const { file, project } = 'run' in source ? { file: '', project: '' } : source
   const t = usePreviewText()
   const stage = useRef<HTMLDivElement>(null)
   const updated = useRef(onUpdated)
@@ -22,6 +26,11 @@ export function ShownPage({ file, onUpdated, project }: { file: string; onUpdate
 
   useEffect(() => {
     const api = window.spqrDesktop?.shown
+
+    if (!api) {
+      return
+    }
+
     let id = ''
     let closed = false
     let view: HTMLElement | null = null
@@ -30,7 +39,7 @@ export function ShownPage({ file, onUpdated, project }: { file: string; onUpdate
     setBlocked([])
     setLink(false)
 
-    const stop = api?.onEvent(event => {
+    const stop = api.onEvent(event => {
       if (event.id !== id) {
         return
       }
@@ -49,7 +58,7 @@ export function ShownPage({ file, onUpdated, project }: { file: string; onUpdate
       }
     })
 
-    void api?.open(project, file).then(page => {
+    void (run ? api.openRunning(run) : api.open(project, file)).then(page => {
       if ('error' in page) {
         return closed || setTrouble(page.error)
       }
@@ -60,7 +69,7 @@ export function ShownPage({ file, onUpdated, project }: { file: string; onUpdate
 
       id = page.id
       view = document.createElement('webview')
-      view.setAttribute('partition', 'spqr-show')
+      view.setAttribute('partition', run ? 'spqr-run' : 'spqr-show')
       view.setAttribute('src', page.src)
       view.className = 'spqr-preview-page'
       stage.current?.append(view)
@@ -68,14 +77,14 @@ export function ShownPage({ file, onUpdated, project }: { file: string; onUpdate
 
     return () => {
       closed = true
-      stop?.()
+      stop()
       view?.remove()
 
       if (id) {
-        void api?.close(id)
+        void api.close(id)
       }
     }
-  }, [attempt, file, project])
+  }, [attempt, file, project, run])
 
   return (
     <div className="spqr-preview-stage">

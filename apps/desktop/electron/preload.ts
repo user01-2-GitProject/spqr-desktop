@@ -47,6 +47,7 @@ const spqrLibrary = {
 // The files an agent shows in the Preview window, each in a locked page of its own.
 const spqrShown = {
   open: (project: string, file: string) => ipcRenderer.invoke('spqr:shown:open', project, file),
+  openRunning: (run: string) => ipcRenderer.invoke('spqr:shown:open-running', run),
   close: (id: string) => ipcRenderer.invoke('spqr:shown:close', id),
   onEvent: (callback: (event: unknown) => void) => {
     const listener = (_event: unknown, payload: unknown) => callback(payload)

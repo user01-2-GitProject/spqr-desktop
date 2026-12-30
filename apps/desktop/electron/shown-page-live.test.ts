@@ -38,6 +38,14 @@ test.skipIf(process.platform !== 'linux' || !xvfb)(
       put('note.md', `# Hi\n\n${ran}\n<img src="http://picture.spqr-hostile.example/" onerror="fetch('http://ran.spqr-hostile.example/')">\n`)
       put('paper.pdf', '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 99 99]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF')
 
+      const site = path.join(root, 'site')
+
+      fs.mkdirSync(site)
+      fs.mkdirSync(path.join(root, 'engine'))
+      fs.copyFileSync(path.join(fixture, 'server.mjs'), path.join(site, 'server.mjs'))
+      fs.writeFileSync(path.join(site, 'own.js'), 'window.own = (window.own || 0) + 1')
+      fs.writeFileSync(path.join(site, 'package.json'), '{"scripts":{"dev":"node server.mjs"}}')
+
       const bin = path.join(root, 'bin')
 
       fs.mkdirSync(bin)

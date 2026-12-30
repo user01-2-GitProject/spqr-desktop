@@ -2,7 +2,7 @@ import './preview.css'
 
 import { cn, host, icons } from '@hermes/plugin-sdk'
 import { useStore } from '@nanostores/react'
-import { useEffect, useState } from 'react'
+import { type ReactNode, useEffect, useState } from 'react'
 
 import { $forumBoard, type ForumBoard } from './chat/board'
 import { $forumActiveEntityId, $forumEntities, forumRoomIdAt } from './game/entities'
@@ -12,7 +12,7 @@ import { $forumCurrentRoom } from './game/navigation'
 import { usePreviewText } from './preview/i18n'
 import type { ShownKind } from './preview/shown-api'
 import { ShownPage } from './preview/ShownPage'
-import { $preview, type PreviewResult, type PreviewTurn } from './preview/state'
+import { $preview, $run, type PreviewResult, type PreviewTurn, type RunState } from './preview/state'
 
 export type PreviewPost = {
   id: string
@@ -179,6 +179,71 @@ function Results({ project, results }: { project: string; results: PreviewResult
   )
 }
 
+/** Start and Stop for the project itself, and the project once it runs. */
+function Running({ children, run, session }: { children: ReactNode; run: null | RunState; session: string }) {
+  const t = usePreviewText()
+  const visible = useStore(host.paneVisibility('spqr:preview'))
+  const [refusal, setRefusal] = useState('')
+  const [reloads, setReloads] = useState(0)
+
+  const ask = (method: 'spqr.run.start' | 'spqr.run.stop') => {
+    setRefusal('')
+    void host.request(method, { session_id: session }).catch(error => setRefusal(String(error?.message ?? error)))
+  }
+
+  const failed = run?.status === 'failed'
+
+  return (
+    <>
+      <div className="spqr-preview-bar">
+        <icons.Globe aria-hidden className="size-3.5 shrink-0" />
+        <span aria-live="polite">{!run ? t('startTitle') : run.status === 'failed' ? t('runFailedTitle') : t(`run_${run.status}`)}</span>
+        {run?.status === 'running' && (
+          <button onClick={() => setReloads(reloads + 1)} type="button">
+            {t('reload')}
+          </button>
+        )}
+        {run && !failed ? (
+          <button onClick={() => ask('spqr.run.stop')} type="button">
+            {t('stop')}
+          </button>
+        ) : (
+          <button onClick={() => ask('spqr.run.start')} title={t('startBody')} type="button">
+            {t('start')}
+          </button>
+        )}
+      </div>
+      {refusal && (
+        <p className="spqr-preview-strip" role="alert">
+          {refusal}
+        </p>
+      )}
+      {!run ? (
+        children
+      ) : run.status !== 'running' ? (
+        <div className="spqr-preview-note">
+          {!failed && <span aria-hidden className="spqr-preview-mark" />}
+          <p>{t(failed ? 'runFailedBody' : 'startBody')}</p>
+          {run.log && (
+            <pre className="spqr-preview-log" dir="ltr">
+              {run.log.trim().split('\n').slice(-12).join('\n')}
+            </pre>
+          )}
+          {failed && (
+            <button onClick={() => ask('spqr.run.stop')} type="button">
+              {t('stop')}
+            </button>
+          )}
+        </div>
+      ) : visible ? (
+        <ShownPage key={`${run.id} ${reloads}`} run={run.id} />
+      ) : (
+        <div className="spqr-preview-stage" />
+      )}
+    </>
+  )
+}
+
 /** What the unit selected in the Colosseum posted in the Forum. Closed until asked for. */
 function ForumPosts() {
   const t = usePreviewText()
@@ -234,18 +299,34 @@ function ForumPosts() {
 export function PreviewPane() {
   const t = usePreviewText()
   const state = useStore($preview)
+  const run = useStore($run)
+
+  const content =
+    state?.project && state.results.length ? (
+      <Results key={`${state.session_id} ${state.project}`} project={state.project} results={state.results} />
+    ) : !state ? (
+      <Note body={t('noChatBody')} title={t('noChatTitle')} />
+    ) : state.starts ? (
+      <Note body={t('startBody')} title={t('startTitle')} />
+    ) : state.needs_build ? (
+      <Note body={t('needsBuildBody')} title={t('needsBuildTitle')} />
+    ) : (
+      <Note body={t('emptyBody')} title={t('emptyTitle')} />
+    )
 
   return (
     <section aria-label={t('window')} className="spqr-preview" data-slot="spqr_preview">
       <Work key={state?.session_id} turn={state?.turn ?? null} />
-      {state?.project && state.results.length ? (
-        <Results key={`${state.session_id} ${state.project}`} project={state.project} results={state.results} />
-      ) : !state ? (
-        <Note body={t('noChatBody')} title={t('noChatTitle')} />
-      ) : state.needs_build ? (
-        <Note body={t('needsBuildBody')} title={t('needsBuildTitle')} />
+      {state?.starts ? (
+        <Running
+          key={`${state.session_id} run`}
+          run={run?.project === state.project ? run : null}
+          session={state.session_id}
+        >
+          {content}
+        </Running>
       ) : (
-        <Note body={t('emptyBody')} title={t('emptyTitle')} />
+        content
       )}
       <ForumPosts />
     </section>

@@ -574,7 +574,7 @@ import {
   SESSION_WINDOW_MIN_WIDTH
 } from './session-windows'
 import { ensureLoginShellPath } from './shell-path'
-import { installShownPages, SHOWN_PARTITION, SHOWN_PRIVILEGES } from './shown-page'
+import { installShownPages, RUNNING_PARTITION, SHOWN_PARTITION, SHOWN_PRIVILEGES } from './shown-page'
 import { removeStaleSingletonLock } from './singleton-lock'
 import { createSourcePythonBackend, resolveSourceInstallationBackend, type SourceBackend } from './source-backend'
 import { resolveSourcePython } from './source-python'
@@ -18162,6 +18162,10 @@ app.whenReady().then(() => {
       app,
       ipcMain,
       preload: path.join(APP_ROOT, 'dist', 'shown-page-preload.cjs'),
+      running: {
+        page: id => spqrEngine?.runningPage(id) ?? null,
+        session: session.fromPartition(RUNNING_PARTITION)
+      },
       session: session.fromPartition(SHOWN_PARTITION),
       webContentsFromId: id => electronWebContents.fromId(id)
     })

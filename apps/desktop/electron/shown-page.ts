@@ -12,6 +12,10 @@
  *    process, and WebRTC, which is taken out of the frames before a script of the page runs.
  *  - No Node, nothing from the app, no permissions, no popups, no downloads, no leaving the project.
  *  - The session is in memory, and each opened page is an origin of its own, cleared on close.
+ *
+ * A project that is running (`spqr-engine/running.mjs`) gets a second session with the same locks,
+ * except that it loads `localhost`, and its proxy leads into the sandbox the project runs in. So
+ * `localhost` is never this computer there, and every other address is refused as above.
  */
 
 import { randomBytes } from 'node:crypto'
@@ -25,6 +29,7 @@ import { MAX_FILE_BYTES, openInside, visualKind } from '../spqr-engine/shown.mjs
 
 export const SHOWN_SCHEME = 'spqr-show'
 export const SHOWN_PARTITION = 'spqr-show'
+export const RUNNING_PARTITION = 'spqr-run'
 export const SHOWN_CHANNEL = 'spqr:shown:event'
 
 export const SHOWN_PRIVILEGES = {
@@ -73,6 +78,9 @@ const TYPES: Record<string, string> = {
 
 // `sandbox` also takes away dialogs and printing, which would open windows over the user's work.
 const PAGE_POLICY = "sandbox allow-scripts allow-same-origin allow-forms; form-action 'none'; base-uri 'self'"
+
+const RUNNING_POLICY = 'sandbox allow-scripts allow-same-origin allow-forms'
+const LOOPBACK = ['localhost', '127.0.0.1', '[::1]']
 
 const FRAME_POLICY =
   "sandbox allow-same-origin; default-src 'none'; form-action 'none'; style-src 'unsafe-inline'; " +
@@ -242,23 +250,43 @@ async function withoutWebRtc({ debugger: inspector }: WebContents) {
   await cover()
 }
 
-const isOwn = (url: string, id: string) => url.startsWith(`${SHOWN_SCHEME}://${id}/`)
+const isLoopback = (url: string) => /^(https?|wss?):/.test(url) && LOOPBACK.includes(hostOf(url))
+
+interface OpenPage {
+  guest?: WebContents
+  id: string
+  owner: WebContents
+  /** Whether the page, or a frame in it, may go to this address. */
+  owns: (url: string, isMainFrame: boolean) => boolean
+  password?: string
+  shown?: ShownPage
+  timer?: ReturnType<typeof setTimeout>
+  url: string
+}
 
 export interface ShownPagesDependencies {
   app: App
   ipcMain: IpcMain
   /** The built `shown-page-preload.ts`. */
   preload: string
+  /** The project that is running, and the session its pages get. */
+  running: { page: (id: string) => { password: string; proxyPort: number; url: string } | null; session: Session }
   session: Session
   webContentsFromId: (id: number) => WebContents | undefined
 }
 
 /** Wire the locked session, its pages and the three doors the app's own window has to them. */
-export function installShownPages({ app, ipcMain, preload, session, webContentsFromId }: ShownPagesDependencies) {
-  const pages = new Map<
-    string,
-    ShownPage & { guest?: WebContents; owner: WebContents; timer?: ReturnType<typeof setTimeout>; url: string }
-  >()
+export function installShownPages({
+  app,
+  ipcMain,
+  preload,
+  running,
+  session,
+  webContentsFromId
+}: ShownPagesDependencies) {
+  const pages = new Map<string, OpenPage>()
+  const idsOfGuests = new WeakMap<WebContents, string>()
+  const idOfGuest = (contents?: WebContents) => (contents && idsOfGuests.get(contents)) ?? ''
 
   const tell = (event: ShownEvent) => {
     const owner = pages.get(event.id)?.owner
@@ -273,44 +301,72 @@ export function installShownPages({ app, ipcMain, preload, session, webContentsF
 
     clearTimeout(page?.timer)
     pages.delete(id)
-    void session.clearStorageData({ origin: `${SHOWN_SCHEME}://${id}` })
+
+    if (page?.shown) {
+      void session.clearStorageData({ origin: `${SHOWN_SCHEME}://${id}` })
+    }
   }
 
   session.protocol.handle(SHOWN_SCHEME, async request => {
-    const page = pages.get(hostOf(request.url))
+    const page = pages.get(hostOf(request.url))?.shown
 
     return page ? shownResponse(page, request) : respond(null, 'text/plain', PAGE_POLICY, 404)
   })
 
-  session.webRequest.onBeforeRequest((details, callback) => {
-    const allowed = [`${SHOWN_SCHEME}://`, 'data:', 'blob:', PDF_VIEWER].some(start => details.url.startsWith(start))
+  const lock = (locked: Session, loads: (url: string) => boolean) => {
+    locked.webRequest.onBeforeRequest((details, callback) => {
+      const allowed = loads(details.url) || /^(data|blob):/.test(details.url)
 
-    callback({ cancel: !allowed })
+      callback({ cancel: !allowed })
 
-    if (!allowed && details.webContentsId !== undefined) {
-      const id = hostOf(webContentsFromId(details.webContentsId)?.getURL() ?? '')
+      if (!allowed && details.webContentsId !== undefined) {
+        tell({ host: hostOf(details.url), id: idOfGuest(webContentsFromId(details.webContentsId)), type: 'blocked' })
+      }
+    })
 
-      tell({ host: hostOf(details.url), id, type: 'blocked' })
-    }
+    locked.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
+    locked.setPermissionCheckHandler(() => false)
+    locked.setDevicePermissionHandler(() => false)
+    locked.setSpellCheckerEnabled(false)
+    locked.on('will-download', event => event.preventDefault())
+  }
+
+  lock(session, url => [`${SHOWN_SCHEME}://`, PDF_VIEWER].some(start => url.startsWith(start)))
+  lock(running.session, isLoopback)
+
+  running.session.webRequest.onHeadersReceived((details, callback) => {
+    const isPage = ['mainFrame', 'subFrame'].includes(details.resourceType)
+
+    callback({
+      responseHeaders: {
+        ...details.responseHeaders,
+        ...(isPage && {
+          'content-security-policy': [
+            ...Object.entries(details.responseHeaders ?? {}).flatMap(([name, values]) =>
+              name.toLowerCase() === 'content-security-policy' ? values : []
+            ),
+            RUNNING_POLICY
+          ]
+        })
+      }
+    })
   })
 
-  session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
-  session.setPermissionCheckHandler(() => false)
-  session.setDevicePermissionHandler(() => false)
-  session.setSpellCheckerEnabled(false)
-  session.on('will-download', event => event.preventDefault())
-
   const owners = new WeakSet<WebContents>()
-  const offline = session.setProxy({ proxyBypassRules: '<-loopback>', proxyRules: DEAD_PROXY })
+  const offline = Promise.all(
+    [session, running.session].map(locked => locked.setProxy({ proxyBypassRules: '<-loopback>', proxyRules: DEAD_PROXY }))
+  )
 
   app.on('web-contents-created', (_event, contents) => {
     if (contents.getType() === 'window') {
       contents.on('will-attach-webview', (event, webPreferences, params) => {
-        if (params.partition !== SHOWN_PARTITION) {
+        if (params.partition !== SHOWN_PARTITION && params.partition !== RUNNING_PARTITION) {
           return
         }
 
-        if (pages.get(idOf(params.src))?.owner !== contents) {
+        const page = pages.get(idOf(params.src))
+
+        if (page?.owner !== contents || Boolean(page.shown) !== (params.partition === SHOWN_PARTITION)) {
           event.preventDefault()
         }
 
@@ -335,7 +391,7 @@ export function installShownPages({ app, ipcMain, preload, session, webContentsF
       return
     }
 
-    if (contents.session !== session) {
+    if (contents.session !== session && contents.session !== running.session) {
       return
     }
 
@@ -344,10 +400,10 @@ export function installShownPages({ app, ipcMain, preload, session, webContentsF
     contents.on('will-prevent-unload', event => event.preventDefault())
 
     contents.on('will-frame-navigate', event => {
-      const id = hostOf(contents.getURL())
+      const id = idOfGuest(contents)
       const inFrame = !event.isMainFrame && /^(about|blob|data):/.test(event.url)
 
-      if (isOwn(event.url, id) || inFrame) {
+      if (pages.get(id)?.owns(event.url, event.isMainFrame) || inFrame) {
         return
       }
 
@@ -355,6 +411,18 @@ export function installShownPages({ app, ipcMain, preload, session, webContentsF
 
       if (event.isMainFrame) {
         tell({ host: hostOf(event.url), id, type: 'link' })
+      }
+    })
+
+    contents.on('login', (event, _details, { isProxy }, callback) => {
+      const password = isProxy && pages.get(idOfGuest(contents))?.password
+
+      event.preventDefault()
+
+      if (password) {
+        callback('spqr', password)
+      } else {
+        callback()
       }
     })
 
@@ -366,6 +434,7 @@ export function installShownPages({ app, ipcMain, preload, session, webContentsF
       }
 
       page.guest = contents
+      idsOfGuests.set(contents, page.id)
 
       try {
         await withoutWebRtc(contents)
@@ -378,20 +447,21 @@ export function installShownPages({ app, ipcMain, preload, session, webContentsF
       void contents.loadURL(page.url).catch(() => {})
     })
 
-    contents.on('render-process-gone', () => tell({ id: hostOf(contents.getURL()), type: 'crashed' }))
+    contents.on('render-process-gone', () => tell({ id: idOfGuest(contents), type: 'crashed' }))
   })
 
   // Waits until the files are quiet for one round, so a half-written page is not shown.
   const watch = (id: string, changing = '') => {
     const page = pages.get(id)
+    const shown = page?.shown
 
-    if (!page) {
+    if (!shown) {
       return
     }
 
     page.timer = setTimeout(async () => {
       const now = await Promise.all(
-        [...page.seen].map(async ([file, before]) => {
+        [...shown.seen].map(async ([file, before]) => {
           const state = await fs.stat(file).then(mark, () => '')
 
           return state === before ? '' : `${file}:${state}`
@@ -401,12 +471,12 @@ export function installShownPages({ app, ipcMain, preload, session, webContentsF
       const changed = now.join('')
 
       if (changed && changed === changing && page.guest && !page.guest.isDestroyed()) {
-        page.seen.clear()
+        shown.seen.clear()
 
-        const gone = await fs.stat(path.join(page.project, page.file)).then(() => false, () => true)
+        const gone = await fs.stat(path.join(shown.project, shown.file)).then(() => false, () => true)
 
         if (gone) {
-          page.seen.set(path.join(page.project, page.file), '')
+          shown.seen.set(path.join(shown.project, shown.file), '')
         } else {
           page.guest.reloadIgnoringCache()
         }
@@ -417,6 +487,19 @@ export function installShownPages({ app, ipcMain, preload, session, webContentsF
         watch(id, changed)
       }
     }, WATCH_MS)
+  }
+
+  const add = (page: OpenPage) => {
+    const { id, owner } = page
+
+    pages.set(id, page)
+
+    if (!owners.has(owner)) {
+      owners.add(owner)
+      owner.once('destroyed', () => [...pages.values()].filter(open => open.owner === owner).forEach(open => close(open.id)))
+    }
+
+    return `about:blank#${id}`
   }
 
   ipcMain.handle('spqr:shown:open', async (event, project: unknown, named: unknown) => {
@@ -447,24 +530,56 @@ export function installShownPages({ app, ipcMain, preload, session, webContentsF
     const address = file.split(path.sep).map(encodeURIComponent).join('/')
     const view = kind === 'image' || kind === 'markdown' ? '?view' : ''
 
-    pages.set(id, {
-      file,
+    const src = add({
       id,
       owner: event.sender,
-      project: root,
-      seen: new Map(),
+      owns: url => url.startsWith(`${SHOWN_SCHEME}://${id}/`),
+      shown: { file, id, project: root, seen: new Map() },
       url: `${SHOWN_SCHEME}://${id}/${address}${view}`
     })
+
     watch(id)
 
-    if (!owners.has(event.sender)) {
-      owners.add(event.sender)
-      event.sender.once('destroyed', () =>
-        [...pages.values()].filter(page => page.owner === event.sender).forEach(page => close(page.id))
-      )
+    return { id, kind, src }
+  })
+
+  let lastRun = ''
+
+  ipcMain.handle('spqr:shown:open-running', async (event, run: unknown) => {
+    await offline
+
+    const page = running.page(String(run))
+
+    if (!page) {
+      return { error: 'missing' }
     }
 
-    return { id, kind, src: `about:blank#${id}` }
+    // One project runs at a time, and what the one before it kept is not for this one.
+    if (lastRun !== run) {
+      lastRun = String(run)
+      await running.session.clearStorageData()
+      await running.session.clearAuthCache()
+      await running.session.setProxy({
+        proxyBypassRules: '<-loopback>',
+        proxyRules: `http://127.0.0.1:${page.proxyPort}`
+      })
+      await running.session.closeAllConnections()
+    }
+
+    const id = randomBytes(16).toString('hex')
+    const { port } = new URL(page.url)
+
+    return {
+      id,
+      src: add({
+        id,
+        owner: event.sender,
+        // Only the page itself is kept on its own port: a frame from another one is the project's too.
+        owns: (url, isMainFrame) => isLoopback(url) && (!isMainFrame || new URL(url).port === port),
+        password: page.password,
+        url: page.url
+      })
+    }
   })
   ipcMain.handle('spqr:shown:close', (event, id: unknown) => {
     if (pages.get(String(id))?.owner === event.sender) {

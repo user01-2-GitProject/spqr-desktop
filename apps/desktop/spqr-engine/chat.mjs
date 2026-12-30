@@ -10,6 +10,7 @@ import path from 'node:path'
 import { storeBase64, storeCopy } from './attachments.mjs'
 import { accessRefusal, makeBrain, SPECS } from './brains/cli.mjs'
 import { clearPlaceholders, isWithin, projectRefusal } from './brains/process.mjs'
+import { startScript } from './running.mjs'
 import { followTurn, projectNeedsBuild, resultsOf, showFilter, withoutShown } from './shown.mjs'
 import { loadSessions, saveSessions } from './store.mjs'
 
@@ -277,6 +278,7 @@ export function chatRpc({ broadcast, defaultCwd, getDefaultCwd, childEnv = proce
       project,
       turn: works.at(-1) ?? null,
       results,
+      starts: Boolean(project && startScript(project)),
       needs_build: Boolean(project && !results.length && (await projectNeedsBuild(project)))
     }
   }
