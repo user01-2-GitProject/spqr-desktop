@@ -7,6 +7,8 @@ import path from 'node:path'
 
 import { ipcMain, shell } from 'electron'
 
+import { standIns } from '../spqr-engine/brains/process.mjs'
+
 import { installDesktopPluginFromGit, probePluginRepo } from './desktop-plugin-install'
 import { removeDesktopPlugin } from './desktop-plugin-remove'
 import {
@@ -36,7 +38,12 @@ export function registerFsIpc({
   directoryExists,
   resolveGitBinary
 }: FsIpcDeps) {
-  ipcMain.handle('hermes:fs:readDir', async (_event, dirPath) => readDirForIpc(dirPath))
+  ipcMain.handle('hermes:fs:readDir', async (_event, dirPath) => {
+    const listing = await readDirForIpc(dirPath)
+    const own = new Set(standIns())
+
+    return { ...listing, entries: listing.entries.filter(entry => !own.has(entry.path)) }
+  })
 
   ipcMain.handle('hermes:fs:gitRoot', async (_event, startPath) => gitRootForIpc(startPath))
 

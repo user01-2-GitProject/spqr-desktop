@@ -512,6 +512,44 @@ describe('useProjectTree', () => {
     expect(readDir).toHaveBeenCalledTimes(2)
   })
 
+  it('shows a file that appears in the root or an open folder, and stops watching on close', async () => {
+    const files: Record<string, string[]> = { '/p': ['src'], '/p/src': [] }
+    const stopPreviewFileWatch = vi.fn(async () => true)
+    let changed: (payload: { id: string }) => void = () => {}
+
+    $connection.set({ baseUrl: 'spqr', localFiles: true, mode: 'remote', profile: 'default' } as never)
+    readDir.mockImplementation(async dir =>
+      ok(files[dir].map(name => ({ isDirectory: name === 'src', name, path: `${dir}/${name}` })))
+    )
+    ;(window as unknown as { hermesDesktop: unknown }).hermesDesktop = {
+      onPreviewFileChanged: (callback: typeof changed) => {
+        changed = callback
+
+        return () => {}
+      },
+      readDir,
+      stopPreviewFileWatch,
+      watchDirectory: vi.fn(async (dir: string) => ({ id: `watch ${dir}` }))
+    }
+
+    const { result, unmount } = renderHook(() => useProjectTree('/p'))
+
+    await waitFor(() => expect(result.current.data.map(node => node.name)).toEqual(['src']))
+    await act(async () => result.current.loadChildren('/p/src'))
+    await waitFor(() => expect(window.hermesDesktop.watchDirectory).toHaveBeenLastCalledWith('/p/src'))
+
+    files['/p'].push('new.txt')
+    files['/p/src'].push('inner.txt')
+    await act(async () => changed({ id: 'watch /p' }))
+    await act(async () => changed({ id: 'watch /p/src' }))
+    await waitFor(() => expect(result.current.data.map(node => node.name)).toEqual(['src', 'new.txt']))
+    await waitFor(() => expect(result.current.data[0].children?.map(node => node.name)).toEqual(['inner.txt']))
+
+    unmount()
+    expect(stopPreviewFileWatch).toHaveBeenCalledWith('watch /p')
+    expect(stopPreviewFileWatch).toHaveBeenCalledWith('watch /p/src')
+  })
+
   it('reloads when cwd changes', async () => {
     readDir.mockResolvedValueOnce(ok([{ name: 'one', path: '/a/one', isDirectory: false }]))
     readDir.mockResolvedValueOnce(ok([{ name: 'two', path: '/b/two', isDirectory: false }]))
