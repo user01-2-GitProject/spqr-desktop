@@ -65,6 +65,9 @@ export function setHistoryHome(engineHome) {
   }
 }
 
+// An undo that stopped may have made the folder for a file it did not get to restore.
+const hasNoFiles = dir => fs.readdirSync(dir, { recursive: true, withFileTypes: true }).every(entry => entry.isDirectory())
+
 // An undo works in a folder of its own inside the project, because only there a file can be put in
 // place in one step. This ends it, also one that a crash cut off: what was set aside goes back to
 // where it was, unless something has come there, and the working folder goes.
@@ -86,7 +89,10 @@ function settle(store, folder) {
       if (entry.isDirectory()) continue
 
       try {
-        if (fs.lstatSync(back, { throwIfNoEntry: false })) continue
+        const there = fs.lstatSync(back, { throwIfNoEntry: false })
+
+        if (there && !(there.isDirectory() && hasNoFiles(back))) continue
+        if (there) fs.rmSync(back, { recursive: true })
         fs.mkdirSync(path.dirname(back), { recursive: true })
         fs.renameSync(from, back)
       } catch (error) {

@@ -581,9 +581,10 @@ test('an undo cut off by a crash loses nothing, and after the next start a secon
 
     killed = spawnSync(process.execPath, ['--input-type=module', '-e', script, engine, folder, String(stop)]).signal === 'SIGKILL'
     setHistoryHome(engine)
-    assertNothingLost(work)
 
     if (killed) {
+      assertNothingLost(work)
+      assert.equal(read('new.txt'), 'new\n')
       assert.deepEqual(await undoAll(), { ok: true })
     }
 
