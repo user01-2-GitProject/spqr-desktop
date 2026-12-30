@@ -1,6 +1,6 @@
 import {
   host,
-  raiseSpqrWindow,
+  openSpqrWindow,
   SETTINGS_SECTIONS,
   SettingsView,
   type SettingsViewId,
@@ -127,7 +127,7 @@ export function setSettingsWindowVisible(id: string, visible: boolean) {
 
   if (visible) {
     host.revealPane(id)
-    raiseSpqrWindow(id)
+    openSpqrWindow(id)
   }
 }
 

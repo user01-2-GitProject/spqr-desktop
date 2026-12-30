@@ -1,6 +1,6 @@
 import './bridge.css'
 
-import { Button, host, Input, raiseSpqrWindow, Textarea, Tip } from '@hermes/plugin-sdk'
+import { Button, host, Input, openSpqrWindow, Textarea, Tip } from '@hermes/plugin-sdk'
 import { useStore } from '@nanostores/react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
@@ -262,7 +262,7 @@ export function Praetorium({ api = window.spqrDesktop?.bridge }: { api?: BridgeA
 
   const reveal = (paneId: string) => {
     host.revealPane(paneId)
-    raiseSpqrWindow(paneId)
+    openSpqrWindow(paneId)
   }
 
   const chooseSignature = (option: EmperorOption) => {

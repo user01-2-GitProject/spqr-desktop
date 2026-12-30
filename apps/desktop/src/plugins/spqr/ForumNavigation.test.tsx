@@ -13,13 +13,13 @@ import { $forumStation, editForumStation, resetForumStation } from './game/model
 import { $forumCurrentRoom, $forumGameState, $forumNavigationRequest, $forumSelectedDestination, $forumTaskRoom, forumDestinationPoint, resetForumGame, routeForumTo } from './game/navigation'
 import { HomeView } from './HomeView'
 
-const partyMocks = vi.hoisted(() => ({ revealPane: vi.fn(), raiseSpqrWindow: vi.fn() }))
+const partyMocks = vi.hoisted(() => ({ revealPane: vi.fn(), openSpqrWindow: vi.fn() }))
 
 vi.mock('@hermes/plugin-sdk', async importOriginal => {
   const original = await importOriginal<typeof PluginSdk>()
   return { ...original, host: { ...original.host, revealPane: partyMocks.revealPane } }
 })
-vi.mock('@/components/pane-shell/tree/spqr-floating-state', () => ({ raiseSpqrWindow: partyMocks.raiseSpqrWindow }))
+vi.mock('@/components/pane-shell/tree/spqr-floating-state', () => ({ openSpqrWindow: partyMocks.openSpqrWindow }))
 
 afterEach(() => {
   cleanup()
@@ -31,7 +31,7 @@ afterEach(() => {
   window.localStorage.clear()
   $bridgeBotCreateRequested.set(false)
   partyMocks.revealPane.mockClear()
-  partyMocks.raiseSpqrWindow.mockClear()
+  partyMocks.openSpqrWindow.mockClear()
   vi.useRealTimers()
 })
 
@@ -132,7 +132,7 @@ test('the Party reveals the provider-neutral SPQR bot creator', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Create bot' }))
 
   expect(partyMocks.revealPane).toHaveBeenCalledWith('spqr:bridge')
-  expect(partyMocks.raiseSpqrWindow).toHaveBeenCalledWith('spqr:bridge')
+  expect(partyMocks.openSpqrWindow).toHaveBeenCalledWith('spqr:bridge')
   expect($bridgeBotCreateRequested.get()).toBe(true)
 })
 

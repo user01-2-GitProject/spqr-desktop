@@ -1741,7 +1741,7 @@ export { Wordmark } from '@/components/chat/wordmark'
 export type { FloatingAnchor } from '@/components/pane-shell/tree/renderer/floating-rect'
 /** SPQR window visibility: raise one, hide one until the user shows it again,
  *  or flip a pane without recording it as the user's choice. */
-export { raiseSpqrWindow } from '@/components/pane-shell/tree/spqr-floating-state'
+export { $spqrFloatingVisible, $spqrFloatingWindowIds, foldSpqrWindows, openSpqrWindow, raiseSpqrWindow } from '@/components/pane-shell/tree/spqr-floating-state'
 export { setSpqrWindowHidden, setTreePaneHidden, showAllHiddenSpqrWindows } from '@/components/pane-shell/tree/store'
 // SPQR: wraps a surface that only works while Hermes is connected (inactive notice otherwise).
 export { HermesOnly } from '@/components/spqr/hermes-only'

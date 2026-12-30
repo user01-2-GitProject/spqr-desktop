@@ -47,8 +47,8 @@ import {
 } from './model'
 import { isTreePaneParked } from './parked-panes'
 import { FLOATING_PLACEMENT } from './renderer/floating-rect'
-import { $spqrFloatingVisible, activateSpqrWindow } from './spqr-floating-state'
 import { tabStripVisibleForZone } from './renderer/strip-visibility'
+import { $spqrFloatingVisible, $spqrFloatingWindowIds, activateSpqrWindow } from './spqr-floating-state'
 
 // v2: v1 trees were saved against placeholder panes with index-order zone
 // assignment (chat could land in a corner cell). Retire them wholesale.
@@ -1308,7 +1308,7 @@ export function revealTreePane(paneId: string) {
 
   // Routing and session focus reveal `workspace` on their own at startup, so
   // this is a soft raise. The explicit doors (titlebar buttons, the Windows
-  // menu) follow it with a full raiseSpqrWindow of their own.
+  // menu) follow it with a full openSpqrWindow of their own.
   if (window.hermesDesktop?.deepLinkSchemes?.includes('spqr')) {
     activateSpqrWindow(paneId)
   }
@@ -2086,8 +2086,8 @@ export function $paneVisible(paneId: string): ReadableAtom<boolean> {
   let cached = paneVisibleCache.get(paneId)
 
   if (!cached) {
-    cached = computed([$layoutTree, $dismissedPanes, $hiddenTreePanes, $spqrFloatingVisible], () =>
-      $spqrFloatingVisible.get().has(paneId) || isPaneVisible(paneId)
+    cached = computed([$layoutTree, $dismissedPanes, $hiddenTreePanes, $spqrFloatingVisible, $spqrFloatingWindowIds], () =>
+      $spqrFloatingWindowIds.get().has(paneId) ? $spqrFloatingVisible.get().has(paneId) : isPaneVisible(paneId)
     )
     paneVisibleCache.set(paneId, cached)
   }

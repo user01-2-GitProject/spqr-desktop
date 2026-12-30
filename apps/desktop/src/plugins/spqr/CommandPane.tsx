@@ -1,6 +1,6 @@
 import './command.css'
 
-import { Button, host, raiseSpqrWindow } from '@hermes/plugin-sdk'
+import { Button, host, openSpqrWindow } from '@hermes/plugin-sdk'
 import { useStore } from '@nanostores/react'
 import { useEffect, useRef } from 'react'
 
@@ -29,7 +29,7 @@ export function PartyPane() {
   }, [roster.agents, roster.status])
   const createBot = () => {
     host.revealPane('spqr:bridge')
-    raiseSpqrWindow('spqr:bridge')
+    openSpqrWindow('spqr:bridge')
     requestBridgeBotCreation()
   }
 

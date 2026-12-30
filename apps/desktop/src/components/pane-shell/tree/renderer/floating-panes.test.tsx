@@ -216,6 +216,7 @@ describe('FloatingPanes (live DOM)', () => {
     let mounts = 0
     disposers.push(registry.register({ area: 'panes', data: { lifecycleKeepAlive: true, placement: 'main' }, id: 'hud', title: 'HUD', render: () => {
       mounts += 1
+
       return <p>kept</p>
     }}))
     mount.render(<KeepAlivePanes><FloatingPanes treePaneIds={['hud']} /></KeepAlivePanes>)
@@ -320,6 +321,7 @@ describe('FloatingPanes (live DOM)', () => {
     const header = files.querySelector('header')!
     const { onPersistenceEvent } = await import('@/lib/storage')
     const writes: string[] = []
+
     const unlisten = onPersistenceEvent(event => {
       if (event.op === 'write' && event.key.includes('floatingPanes')) {writes.push(event.key)}
     })
@@ -356,6 +358,30 @@ describe('FloatingPanes (live DOM)', () => {
     expect(graph.style.width).toBe('400px')
     expect(Number.parseFloat(graph.style.left) + 400).toBeGreaterThan(1500)
     expect(Number(graph.style.zIndex)).toBeGreaterThan(Number(sessions.style.zIndex))
+  })
+
+  it('folds and unfolds every window at once without fixing their size, and opening one unfolds it', async () => {
+    const { $spqrFloatingVisible, foldSpqrWindows, openSpqrWindow } = await import('../spqr-floating-state')
+    const register = (id: string) => disposers.push(registry.register({ area: 'panes', data: { placement: 'main' }, id, render: () => <p>{id} body</p>, title: id }))
+    const { $layoutTree, $paneVisible } = await import('../store')
+    const { group } = await import('../model')
+    register('workspace')
+    register('files')
+    act(() => $layoutTree.set(group(['files'])))
+    mount.render(<FloatingPanes treePaneIds={['workspace', 'files']} />)
+    expect([...$spqrFloatingVisible.get()].sort()).toEqual(['files', 'workspace'])
+
+    act(() => foldSpqrWindows(true))
+    expect($spqrFloatingVisible.get().size).toBe(0)
+    expect($paneVisible('files').get()).toBe(false)
+    expect(document.body.textContent).not.toContain('files body')
+    expect(window.localStorage.getItem('hermes.desktop.floatingPanes.v1')).not.toContain('"width"')
+
+    act(() => openSpqrWindow('files'))
+    expect([...$spqrFloatingVisible.get()]).toEqual(['files'])
+
+    act(() => foldSpqrWindows(false))
+    expect([...$spqrFloatingVisible.get()].sort()).toEqual(['files', 'workspace'])
   })
 
   it('uses the live tab title for window chrome', () => {
@@ -491,11 +517,13 @@ describe('SPQR raise ordering', () => {
 
       // Windows elsewhere in the user's arrangement keep their exact place.
       expect(files).toEqual({ left: 1100, top: 34, width: 300, height: 400 })
+
       // The two re-tiled windows never draw over each other…
       const overlaps = library.left < feynman.left + feynman.width &&
         feynman.left < library.left + library.width &&
         library.top < feynman.top + feynman.height &&
         feynman.top < library.top + library.height
+
       expect(overlaps).toBe(false)
       // …and both sit in the column BELOW the saved Files window.
       expect(library.top).toBeGreaterThanOrEqual(files.top + files.height)

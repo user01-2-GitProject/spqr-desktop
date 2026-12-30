@@ -34,3 +34,6 @@ export const activateSpqrWindow = (paneId: string) => window.dispatchEvent(new C
 
 /** Unfold a window and raise it, for a control that must always end with the window in view. */
 export const openSpqrWindow = (paneId: string) => window.dispatchEvent(new CustomEvent('spqr:floating-open', { detail: paneId }))
+
+/** Fold every window to its title bar, or unfold them all. */
+export const foldSpqrWindows = (folded: boolean) => window.dispatchEvent(new CustomEvent('spqr:floating-fold', { detail: folded }))

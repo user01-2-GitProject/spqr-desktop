@@ -15,7 +15,7 @@ import { Praetorium } from './Praetorium'
 import { loadSpqrRoster } from './roster'
 import type { BridgeApi, StoredJob } from './types'
 
-const hostMocks = vi.hoisted(() => ({ revealPane: vi.fn(), raiseSpqrWindow: vi.fn() }))
+const hostMocks = vi.hoisted(() => ({ revealPane: vi.fn(), openSpqrWindow: vi.fn() }))
 
 vi.mock('@hermes/plugin-sdk', async () => {
   const button = await vi.importActual('@/components/ui/button')
@@ -23,13 +23,13 @@ vi.mock('@hermes/plugin-sdk', async () => {
   const textarea = await vi.importActual('@/components/ui/textarea')
   const i18n = await vi.importActual('@/i18n/plugin-i18n')
 
-  return { ...button, ...input, ...textarea, ...i18n, Tip: ({ children }: { children: unknown }) => children, host: { revealPane: hostMocks.revealPane }, raiseSpqrWindow: hostMocks.raiseSpqrWindow }
+  return { ...button, ...input, ...textarea, ...i18n, Tip: ({ children }: { children: unknown }) => children, host: { revealPane: hostMocks.revealPane }, openSpqrWindow: hostMocks.openSpqrWindow }
 })
 
 let dispose: () => void
 beforeEach(async () => {
   hostMocks.revealPane.mockClear()
-  hostMocks.raiseSpqrWindow.mockClear()
+  hostMocks.openSpqrWindow.mockClear()
   $everyoneChatDraft.set('')
   $bridgeBotCreateRequested.set(false)
   $workflowDelegations.set([])
@@ -319,7 +319,7 @@ describe('Praetorium', () => {
       }
       if (item.reveal) {
         expect(hostMocks.revealPane).toHaveBeenCalledWith(item.reveal)
-        expect(hostMocks.raiseSpqrWindow).toHaveBeenCalledWith(item.reveal)
+        expect(hostMocks.openSpqrWindow).toHaveBeenCalledWith(item.reveal)
       }
       if (item.action === 'group-address') {expect($everyoneChatDraft.get()).toContain('Address the Forum')}
       if (item.jobs) {

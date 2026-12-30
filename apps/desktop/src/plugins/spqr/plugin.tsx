@@ -9,12 +9,15 @@
 import './command.css'
 
 import {
+  $spqrFloatingVisible,
+  $spqrFloatingWindowIds,
+  foldSpqrWindows,
   type HermesPlugin,
   host,
   isSpqrProduct,
   ObsidianGraph,
   openFolderAsProject,
-  raiseSpqrWindow,
+  openSpqrWindow,
   ROUTES_AREA,
   setSpqrWindowHidden,
   SettingsView,
@@ -93,7 +96,7 @@ function WindowMenu({ label, paneId, badge = 0 }: { label: string; paneId: strin
     } else {
       host.revealPane(paneId)
       setTreePaneHidden(paneId, false)
-      raiseSpqrWindow(paneId)
+      openSpqrWindow(paneId)
     }
   }
 
@@ -137,12 +140,23 @@ const SHOW_ALL_PANE_IDS = [
   'spqr:everyone', 'spqr:chats', 'spqr:feynman', 'spqr:preview', 'spqr:spqr:graph', 'files', 'hermes-bots:pane'
 ] as const
 
-/** One click brings every SPQR window back and clears the remembered hides. */
+/** One click opens every SPQR window; once they are all open, the next folds them to their title bars. */
 function ShowAllButton() {
+  const known = useStore($spqrFloatingWindowIds)
+  const open = useStore($spqrFloatingVisible)
+  const doors = SHOW_ALL_PANE_IDS.filter(id => known.has(id))
+  const allOpen = doors.length > 0 && doors.every(id => open.has(id))
+
   return (
     <button
       className="shrink-0 whitespace-nowrap rounded px-2 py-0.5 text-[0.75rem] max-[1000px]:px-1 text-(--ui-text-secondary) hover:bg-(--ui-bg-tertiary) hover:text-(--ui-text-primary) [-webkit-app-region:no-drag]"
       onClick={() => {
+        foldSpqrWindows(allOpen)
+
+        if (allOpen) {
+          return
+        }
+
         showAllHiddenSpqrWindows()
         SHOW_ALL_PANE_IDS.forEach(id => {
           host.revealPane(id)
@@ -151,7 +165,7 @@ function ShowAllButton() {
       }}
       type="button"
     >
-      Show all
+      {allOpen ? 'Collapse all' : 'Show all'}
     </button>
   )
 }
@@ -424,8 +438,8 @@ const plugin: HermesPlugin = {
       data: {
         placement: 'floating',
         anchor: 'top-right',
-        width: 700,
-        height: 500,
+        width: 480,
+        height: 360,
         lifecycleKeepAlive: true
       },
       render: () => <ObsidianGraph />

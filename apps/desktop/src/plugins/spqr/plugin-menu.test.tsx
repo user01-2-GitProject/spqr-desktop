@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 
 import type * as PluginSdk from '@hermes/plugin-sdk'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { $spqrFloatingVisible, $spqrFloatingWindowIds } from '@hermes/plugin-sdk'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { atom } from 'nanostores'
 import { describe, expect, it, vi } from 'vitest'
+
 
 const setSpqrWindowHidden = vi.hoisted(() => vi.fn())
 const openFolderAsProject = vi.hoisted(() => vi.fn())
@@ -244,6 +246,44 @@ describe('SPQR functional navigation', () => {
     expect(hostMocks.revealPane).toHaveBeenCalledWith('spqr:command')
     expect(hostMocks.revealPane).toHaveBeenCalledWith('spqr:spqr:graph')
     expect(hostMocks.revealPane).not.toHaveBeenCalledWith('spqr:settings')
+  })
+
+  it('Show all becomes Collapse all once every window is open, and back', () => {
+    const folds: unknown[] = []
+    const onFold = (event: Event) => folds.push((event as CustomEvent).detail)
+    window.addEventListener('spqr:floating-fold', onFold)
+
+    try {
+      render(registerPlugin().find(item => item.id === 'show-all-button')?.render?.())
+      act(() => {
+        $spqrFloatingWindowIds.set(new Set(['workspace', 'files', 'spqr:settings']))
+        $spqrFloatingVisible.set(new Set(['workspace']))
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'Show all' }))
+      expect(folds).toEqual([false])
+
+      act(() => $spqrFloatingVisible.set(new Set(['workspace', 'files'])))
+      hostMocks.revealPane.mockClear()
+      fireEvent.click(screen.getByRole('button', { name: 'Collapse all' }))
+      expect(folds).toEqual([false, true])
+      expect(hostMocks.revealPane).not.toHaveBeenCalled()
+
+      act(() => $spqrFloatingVisible.set(new Set()))
+      expect(screen.getByRole('button', { name: 'Show all' })).toBeTruthy()
+    } finally {
+      window.removeEventListener('spqr:floating-fold', onFold)
+      $spqrFloatingWindowIds.set(new Set())
+      $spqrFloatingVisible.set(new Set())
+    }
+  })
+
+  it('unfolds a folded window from its door', () => {
+    const opened = vi.fn()
+    window.addEventListener('spqr:floating-open', opened)
+    render(registerPlugin().find(item => item.id === 'files-button')?.render?.())
+    fireEvent.click(screen.getByRole('button', { name: 'Files' }))
+    window.removeEventListener('spqr:floating-open', opened)
+    expect(opened).toHaveBeenCalledTimes(1)
   })
 
   it('does not register a Windows dropdown menu (all tiles are individual buttons)', () => {

@@ -331,10 +331,6 @@ function FloatingPane({ pane, rect, otherRects, spqr, viewport, windowIds, overl
   useEffect(() => {
     const onRaise = (event: Event) => {
       if ((event as CustomEvent).detail === pane.id) {
-        if (event.type === 'spqr:floating-open' && collapsed) {
-          update(rect, { collapsed: false })
-        }
-
         raise(event.type === 'spqr:floating-activate')
       }
     }
@@ -348,7 +344,7 @@ function FloatingPane({ pane, rect, otherRects, spqr, viewport, windowIds, overl
       window.removeEventListener('spqr:floating-activate', onRaise)
       window.removeEventListener('spqr:floating-open', onRaise)
     }
-  }, [collapsed, pane.id, raise, rect, update])
+  }, [pane.id, raise])
 
   const begin = (event: ReactPointerEvent<HTMLElement>, edges?: readonly ResizeEdge[]) => {
     if (!edges && (event.target as HTMLElement).closest('[data-floating-no-drag]')) {
@@ -651,6 +647,40 @@ export function FloatingPanes({ treePaneIds }: { treePaneIds?: readonly string[]
 
     return () => window.removeEventListener('spqr:floating-reset', reset)
   }, [spqr])
+
+  useEffect(() => {
+    if (!spqr) {
+      return
+    }
+
+    const fold = (ids: readonly string[], collapsed: boolean) => {
+      const current = $floatingState.get().rects
+      const next = { version: 4 as const, rects: { ...current, ...Object.fromEntries(ids.map(id => [id, { ...current[id], collapsed }])) } }
+      $floatingState.set(next)
+      persistFloatingState(next)
+    }
+
+    const onFold = (event: Event) => {
+      const folded = (event as CustomEvent<boolean>).detail
+      fold(folded ? windowIds : Object.keys($floatingState.get().rects), folded)
+    }
+
+    const onOpen = (event: Event) => {
+      const id = (event as CustomEvent<string>).detail
+
+      if ($floatingState.get().rects[id]?.collapsed) {
+        fold([id], false)
+      }
+    }
+
+    window.addEventListener('spqr:floating-fold', onFold)
+    window.addEventListener('spqr:floating-open', onOpen)
+
+    return () => {
+      window.removeEventListener('spqr:floating-fold', onFold)
+      window.removeEventListener('spqr:floating-open', onOpen)
+    }
+  }, [spqr, windowIds])
 
   if (floating.length === 0) {
     return null
