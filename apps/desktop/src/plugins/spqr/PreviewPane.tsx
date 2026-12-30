@@ -1,6 +1,6 @@
 import './preview.css'
 
-import { cn, host, icons } from '@hermes/plugin-sdk'
+import { cn, host, icons, Tip } from '@hermes/plugin-sdk'
 import { useStore } from '@nanostores/react'
 import { type ReactNode, useEffect, useState } from 'react'
 
@@ -158,19 +158,19 @@ function Results({ project, results }: { project: string; results: PreviewResult
             const Kind = KIND_ICONS[result.kind]
 
             return (
+              <Tip key={result.path} label={result.path}>
               <button
                 aria-pressed={result === shown}
-                key={result.path}
                 onClick={() => {
                   setPicked(result === newest ? null : { at: newest.at, path: result.path })
                   setUpdates(0)
                 }}
-                title={result.path}
                 type="button"
               >
                 <Kind aria-hidden className="size-3 shrink-0" />
                 <span data-spqr-arabic>{nameOf(result.path)}</span>
               </button>
+              </Tip>
             )
           })}
         </nav>
@@ -208,7 +208,7 @@ function Running({ children, run, session }: { children: ReactNode; run: null | 
             {t('stop')}
           </button>
         ) : (
-          <button onClick={() => ask('spqr.run.start')} title={t('startBody')} type="button">
+          <button onClick={() => ask('spqr.run.start')} type="button">
             {t('start')}
           </button>
         )}
