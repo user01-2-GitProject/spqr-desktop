@@ -647,10 +647,6 @@ export function FloatingPanes({ treePaneIds }: { treePaneIds?: readonly string[]
   }, [spqr])
 
   useEffect(() => {
-    if (!spqr) {
-      return
-    }
-
     const fold = (ids: readonly string[], collapsed: boolean) => {
       const current = $floatingState.get().rects
       const next = { version: 4 as const, rects: { ...current, ...Object.fromEntries(ids.map(id => [id, { ...current[id], collapsed }])) } }
@@ -681,7 +677,7 @@ export function FloatingPanes({ treePaneIds }: { treePaneIds?: readonly string[]
       window.removeEventListener('spqr:floating-fold', onFold)
       window.removeEventListener('spqr:floating-open', onOpen)
     }
-  }, [overlays, spqr, windowIds])
+  }, [overlays, windowIds])
 
   if (floating.length === 0) {
     return null

@@ -414,6 +414,16 @@ describe('FloatingPanes (live DOM)', () => {
     expect(card()!.style.width).not.toBe(width)
   })
 
+  it('unfolds a classic floating card when its door opens it', async () => {
+    const { openSpqrWindow } = await import('../spqr-floating-state')
+    registerHud({ placement: 'floating' })
+    mount.render(<FloatingPanes />)
+    act(() => card()!.querySelector<HTMLElement>('[aria-label="Collapse HUD"]')!.click())
+    expect(document.querySelector('[data-testid="hud-body"]')).toBeNull()
+    act(() => openSpqrWindow('hud'))
+    expect(document.querySelector('[data-testid="hud-body"]')).not.toBeNull()
+  })
+
   it('uses the live tab title for window chrome', () => {
     disposers.push(registry.register({
       area: 'panes',
