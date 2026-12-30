@@ -5,6 +5,8 @@ export interface BridgeStatus {
   daemonRunning: boolean
   scriptFound: boolean
   slots: string[]
+  /** Slots that have a token but that Rubicon does not know yet. */
+  waitingSlots?: string[]
   defaultWorkspace?: string
   forumWorkspace?: string
 }

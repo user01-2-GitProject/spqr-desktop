@@ -372,11 +372,12 @@ export function Praetorium({ api = window.spqrDesktop?.bridge }: { api?: BridgeA
           <h1>{t('title')}</h1>
           <p>{t('subtitle')}</p>
         </div>
-        {status && status.slots.length > 1 && (
+        {status && status.slots.length + (status.waitingSlots?.length ?? 0) > 1 && (
           <label className="praetorium-slot">
             <span>Speaking as</span>
             <select aria-label="Speaking as" onChange={event => void setSpqrSlot(api, event.target.value)} value={roster.slot}>
               {status.slots.map(slot => <option key={slot} value={slot}>{slot}</option>)}
+              {status.waitingSlots?.map(slot => <option disabled key={slot} value={slot}>{slot} (not connected yet)</option>)}
             </select>
           </label>
         )}

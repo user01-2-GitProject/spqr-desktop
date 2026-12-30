@@ -56,6 +56,8 @@ export interface BridgeStatus {
   daemonRunning: boolean
   scriptFound: boolean
   slots: string[]
+  /** Slots that have a token but that Rubicon does not know yet. */
+  waitingSlots: string[]
   /** Where tasks run by default: the SPQR project's workspaces folder, next to the bridge repo. */
   defaultWorkspace: string
   forumWorkspace: string
@@ -145,7 +147,14 @@ export class BridgeService {
     return path.join(this.paths.configDir, 'bridge.sock')
   }
 
+  /** The slots Rubicon lets in. */
   slots(): string[] {
+    const known = this.registeredSlots()
+
+    return this.slotTokens().filter(name => !known || known.has(name))
+  }
+
+  private slotTokens(): string[] {
     let entries: string[]
 
     try {
@@ -157,12 +166,10 @@ export class BridgeService {
       throw readFailure('SPQR slot list could not be read', error)
     }
 
-    const known = this.registeredSlots()
-
     return entries
       .filter(name => name.endsWith('.token'))
       .map(name => name.slice(0, -'.token'.length))
-      .filter(name => SLOT_RE.test(name) && (!known || known.has(name)))
+      .filter(name => SLOT_RE.test(name))
       .sort()
   }
 
@@ -178,6 +185,7 @@ export class BridgeService {
   }
 
   async status(): Promise<BridgeStatus> {
+    const slots = this.slots()
     let serviceActive: boolean | null = null
 
     if (process.platform === 'linux') {
@@ -196,7 +204,8 @@ export class BridgeService {
       // during startup or if the daemon's socket has gone stale.
       daemonRunning: serviceActive ?? existsSync(this.socket),
       scriptFound: existsSync(this.script),
-      slots: this.slots(),
+      slots,
+      waitingSlots: this.slotTokens().filter(name => !slots.includes(name)),
       defaultWorkspace: this.defaultWorkspace(),
       forumWorkspace: this.forumWorkspace()
     }

@@ -216,7 +216,7 @@ test('refuses to turn an unreadable room roster into an empty roster', () => {
   expect(() => service.forumRoomTeams()).toThrow(/not an object/)
 })
 
-test('lists slots, treating only a missing config dir as no slots', () => {
+test('lists slots, treating only a missing config dir as no slots', async () => {
   const { configDir, root, service } = sandbox()
 
   writeFileSync(path.join(configDir, 'codex.token'), '')
@@ -226,6 +226,7 @@ test('lists slots, treating only a missing config dir as no slots', () => {
 
   writeFileSync(path.join(configDir, 'registry.toml'), '[principals.codex]\nagents = ["claude"]\n')
   expect(service.slots()).toEqual(['codex'])
+  expect(await service.status()).toMatchObject({ slots: ['codex'], waitingSlots: ['caesar'] })
 
   writeFileSync(path.join(configDir, 'registry.toml'), 'not a registry')
   expect(service.slots()).toEqual(['caesar', 'codex'])
