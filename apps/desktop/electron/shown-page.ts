@@ -9,9 +9,7 @@
  *  - `onBeforeRequest` refuses every other address. What does not pass there (preconnect,
  *    WebTransport) meets a proxy that can not be reached.
  *  - Two things look up names without either: DNS prefetch, which is switched off in the page's
- *    process, and WebRTC, which is taken out of the frames before a script of the page runs. KNOWN
- *    GAP: a `javascript:` frame inside a sandboxed frame still has WebRTC. It can not connect (dead
- *    proxy, no UDP), but the name of a server it asks for is looked up.
+ *    process, and WebRTC, which is taken out of the frames before a script of the page runs.
  *  - No Node, nothing from the app, no permissions, no popups, no downloads, no leaving the project.
  *  - The session is in memory, and each opened page is an origin of its own, cleared on close.
  */
@@ -215,11 +213,33 @@ const hostOf = (url: string) => {
 }
 
 // The preload takes WebRTC out of every frame that loads. An instant blank frame gets no preload, and
-// its parent can reach into it at once; this covers those.
+// its parent can reach into it at once; this covers those. A sandboxed frame has a process of its
+// own, which waits until it is covered too.
 async function withoutWebRtc({ debugger: inspector }: WebContents) {
+  const cover = async (process?: string) => {
+    await inspector.sendCommand('Page.enable', {}, process)
+    await inspector.sendCommand(
+      'Page.addScriptToEvaluateOnNewDocument',
+      { runImmediately: true, source: NO_WEBRTC },
+      process
+    )
+    await inspector.sendCommand(
+      'Target.setAutoAttach',
+      { autoAttach: true, filter: [{ type: 'iframe' }], flatten: true, waitForDebuggerOnStart: true },
+      process
+    )
+  }
+
   inspector.attach('1.3')
-  await inspector.sendCommand('Page.enable')
-  await inspector.sendCommand('Page.addScriptToEvaluateOnNewDocument', { runImmediately: true, source: NO_WEBRTC })
+  inspector.on('message', (_event, method, { sessionId }) => {
+    if (method === 'Target.attachedToTarget') {
+      // A frame that could not be covered, or is gone already, is never started.
+      void cover(sessionId)
+        .then(() => inspector.sendCommand('Runtime.runIfWaitingForDebugger', {}, sessionId))
+        .catch(() => {})
+    }
+  })
+  await cover()
 }
 
 const isOwn = (url: string, id: string) => url.startsWith(`${SHOWN_SCHEME}://${id}/`)
