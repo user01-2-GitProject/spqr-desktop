@@ -10,6 +10,7 @@ import './command.css'
 
 import {
   $hermesConnected,
+  $hiddenSpqrWindows,
   $spqrFloatingVisible,
   $spqrFloatingWindowIds,
   foldSpqrWindows,
@@ -146,9 +147,11 @@ const SHOW_ALL_PANE_IDS = [
 function ShowAllButton() {
   const known = useStore($spqrFloatingWindowIds)
   const open = useStore($spqrFloatingVisible)
+  const hidden = useStore($hiddenSpqrWindows)
   const hermes = useStore($hermesConnected)
   const doors = [...SHOW_ALL_PANE_IDS, ...(hermes ? ['hermes-bots:pane'] : [])].filter(id => known.has(id))
-  const allOpen = doors.length > 0 && doors.every(id => open.has(id))
+  const allOpen = doors.length > 0 && doors.every(id => open.has(id)) &&
+    ![...hidden].some(id => id.startsWith('session-tile:') && known.has(id))
 
   return (
     <button

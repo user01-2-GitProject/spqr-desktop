@@ -19,7 +19,8 @@ export function BotsDrawer({ agents, bots, slot, onChange, ref }: {
     return agent ? agentProblem(agent) : ''
   }
   const blank = (): BridgeBot => ({ id: '', name: '', slot, agentId: '', notes: '', defaultAccess: 'read_only' })
-  const [form, setForm] = useState<BridgeBot | null>(null)
+  const [draft, setForm] = useState<BridgeBot | null>(null)
+  const form = draft?.id && !bots.some(bot => bot.id === draft.id) ? null : draft
 
   const save = () => {
     if (!form || !form.name.trim() || !form.slot || !form.agentId) {return}

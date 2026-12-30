@@ -1742,7 +1742,7 @@ export type { FloatingAnchor } from '@/components/pane-shell/tree/renderer/float
 /** SPQR window visibility: raise one, hide one until the user shows it again,
  *  or flip a pane without recording it as the user's choice. */
 export { $spqrFloatingVisible, $spqrFloatingWindowIds, foldSpqrWindows, hideSpqrWindows, openSpqrWindow, raiseSpqrWindow } from '@/components/pane-shell/tree/spqr-floating-state'
-export { setSpqrWindowHidden, setTreePaneHidden, showAllHiddenSpqrWindows } from '@/components/pane-shell/tree/store'
+export { $hiddenSpqrWindows, setSpqrWindowHidden, setTreePaneHidden, showAllHiddenSpqrWindows } from '@/components/pane-shell/tree/store'
 // SPQR: wraps a surface that only works while Hermes is connected (inactive notice otherwise).
 export { HermesOnly } from '@/components/spqr/hermes-only'
 export { StatusDot, type StatusTone } from '@/components/status-dot'

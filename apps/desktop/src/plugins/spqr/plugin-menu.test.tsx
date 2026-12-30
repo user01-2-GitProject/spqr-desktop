@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import type * as PluginSdk from '@hermes/plugin-sdk'
-import { $hermesConnected, $spqrFloatingVisible, $spqrFloatingWindowIds } from '@hermes/plugin-sdk'
+import { $hermesConnected, $hiddenSpqrWindows, $spqrFloatingVisible, $spqrFloatingWindowIds } from '@hermes/plugin-sdk'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { atom } from 'nanostores'
 import { describe, expect, it, vi } from 'vitest'
@@ -307,6 +307,27 @@ describe('SPQR functional navigation', () => {
     } finally {
       $hermesConnected.set(false)
       window.removeEventListener('spqr:floating-fold', onFold)
+      $spqrFloatingWindowIds.set(new Set())
+      $spqrFloatingVisible.set(new Set())
+    }
+  })
+
+  it('keeps offering Show all while an extra chat window is still hidden', () => {
+    const chat = 'session-tile:extra'
+
+    try {
+      render(registerPlugin().find(item => item.id === 'show-all-button')?.render?.())
+      act(() => {
+        $spqrFloatingWindowIds.set(new Set(['workspace', chat]))
+        $spqrFloatingVisible.set(new Set(['workspace']))
+        $hiddenSpqrWindows.set(new Set([chat]))
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'Show all' }))
+
+      expect($hiddenSpqrWindows.get().has(chat)).toBe(false)
+      expect(screen.getByRole('button', { name: 'Collapse all' })).toBeTruthy()
+    } finally {
+      $hiddenSpqrWindows.set(new Set())
       $spqrFloatingWindowIds.set(new Set())
       $spqrFloatingVisible.set(new Set())
     }
