@@ -259,6 +259,15 @@ function isDynamicWindow(id: string) {
   return ['session-tile:', 'preview-tile:', 'route-tile:'].some(prefix => id.startsWith(prefix))
 }
 
+function hideSpqrWindow(id: string) {
+  // Remembered across launches: SPQR starts with the windows the user left.
+  setSpqrWindowHidden(id, true)
+
+  if (id.startsWith('spqr:settings-')) {
+    window.dispatchEvent(new CustomEvent('spqr:settings-window-hidden', { detail: id }))
+  }
+}
+
 type Interaction = {
   edges?: ReadonlySet<ResizeEdge>
   pointerX: number
@@ -397,14 +406,9 @@ function FloatingPane({ pane, rect, otherRects, spqr, viewport, windowIds, overl
     if (isDynamicWindow(pane.id)) {
       closeTreePane(pane.id)
     } else if (spqr) {
-      // Remembered across launches: SPQR starts with the windows the user left.
-      setSpqrWindowHidden(pane.id, true)
+      hideSpqrWindow(pane.id)
     } else {
       setTreePaneHidden(pane.id, true)
-    }
-
-    if (pane.id.startsWith('spqr:settings-')) {
-      window.dispatchEvent(new CustomEvent('spqr:settings-window-hidden', { detail: pane.id }))
     }
 
     persistFloatingState()
@@ -670,10 +674,14 @@ export function FloatingPanes({ treePaneIds }: { treePaneIds?: readonly string[]
       fold([id], false)
     }
 
+    const onHide = () => windowIds.forEach(hideSpqrWindow)
+
+    window.addEventListener('spqr:floating-hide', onHide)
     window.addEventListener('spqr:floating-fold', onFold)
     window.addEventListener('spqr:floating-open', onOpen)
 
     return () => {
+      window.removeEventListener('spqr:floating-hide', onHide)
       window.removeEventListener('spqr:floating-fold', onFold)
       window.removeEventListener('spqr:floating-open', onOpen)
     }

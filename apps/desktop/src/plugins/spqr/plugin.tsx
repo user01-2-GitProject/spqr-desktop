@@ -14,6 +14,7 @@ import {
   $spqrFloatingWindowIds,
   foldSpqrWindows,
   type HermesPlugin,
+  hideSpqrWindows,
   host,
   isSpqrProduct,
   ObsidianGraph,
@@ -172,6 +173,18 @@ function ShowAllButton() {
   )
 }
 
+function HideAllButton() {
+  return (
+    <button
+      className="shrink-0 whitespace-nowrap rounded px-2 py-0.5 text-[0.75rem] max-[1000px]:px-1 text-(--ui-text-secondary) hover:bg-(--ui-bg-tertiary) hover:text-(--ui-text-primary) [-webkit-app-region:no-drag]"
+      onClick={hideSpqrWindows}
+      type="button"
+    >
+      Hide all
+    </button>
+  )
+}
+
 /** Windows that open over the Colosseum start closed once, until asked for. */
 const INTRODUCED_KEYS = {
   'spqr:atrium': 'spqr:atrium-introduced:v1',
@@ -303,6 +316,12 @@ const plugin: HermesPlugin = {
       area: TITLEBAR_AREAS.left,
       order: 20.9,
       render: () => <ShowAllButton />
+    })
+    ctx.register({
+      id: 'hide-all-button',
+      area: TITLEBAR_AREAS.left,
+      order: 20.95,
+      render: () => <HideAllButton />
     })
 
     // The Praetorium (chain of command, orders, jobs) as its own window. It

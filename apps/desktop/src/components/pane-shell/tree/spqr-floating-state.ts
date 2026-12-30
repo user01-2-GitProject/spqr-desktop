@@ -38,3 +38,6 @@ export const openSpqrWindow = (paneId: string) => window.dispatchEvent(new Custo
 
 /** Fold every window to its title bar, or unfold them all. */
 export const foldSpqrWindows = (folded: boolean) => window.dispatchEvent(new CustomEvent('spqr:floating-fold', { detail: folded }))
+
+/** Hide every open window. Show all brings them back. */
+export const hideSpqrWindows = () => window.dispatchEvent(new Event('spqr:floating-hide'))

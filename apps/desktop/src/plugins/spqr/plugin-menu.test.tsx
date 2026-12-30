@@ -312,6 +312,15 @@ describe('SPQR functional navigation', () => {
     }
   })
 
+  it('Hide all clears the canvas from the header', () => {
+    const hide = vi.fn()
+    window.addEventListener('spqr:floating-hide', hide)
+    render(registerPlugin().find(item => item.id === 'hide-all-button')?.render?.())
+    fireEvent.click(screen.getByRole('button', { name: 'Hide all' }))
+    window.removeEventListener('spqr:floating-hide', hide)
+    expect(hide).toHaveBeenCalledTimes(1)
+  })
+
   it('unfolds a folded window from its door', () => {
     const opened = vi.fn()
     window.addEventListener('spqr:floating-open', opened)
@@ -340,7 +349,8 @@ describe('SPQR functional navigation', () => {
       'library-button',
       'feynman-button',
       'settings-button',
-      'show-all-button'
+      'show-all-button',
+      'hide-all-button'
     ])
     // None of them may be a dropdown/menu contribution
     const menus = contributions.filter(item => item.id === 'windows-menu')

@@ -384,6 +384,26 @@ describe('FloatingPanes (live DOM)', () => {
     expect([...$spqrFloatingVisible.get()].sort()).toEqual(['files', 'workspace'])
   })
 
+  it('hides every open window at once, keeps chats open, and Show all brings them back', async () => {
+    const { hideSpqrWindows } = await import('../spqr-floating-state')
+    const { $hiddenSpqrWindows, showAllHiddenSpqrWindows } = await import('../store')
+    const settingsHidden = vi.fn()
+    window.addEventListener('spqr:settings-window-hidden', settingsHidden)
+    const ids = ['workspace', 'session-tile:a', 'spqr:settings-keybinds']
+    ids.forEach(id => disposers.push(registry.register({ area: 'panes', data: { placement: 'main' }, id, render: () => null, title: id })))
+    mount.render(<FloatingPanes treePaneIds={ids} />)
+
+    act(() => hideSpqrWindows())
+    window.removeEventListener('spqr:settings-window-hidden', settingsHidden)
+    expect(document.querySelectorAll('[data-floating-pane]')).toHaveLength(0)
+    expect([...$hiddenSpqrWindows.get()].sort()).toEqual(['session-tile:a', 'workspace'])
+    expect(settingsHidden).toHaveBeenCalledTimes(1)
+
+    act(() => showAllHiddenSpqrWindows())
+    expect(document.querySelector('[data-floating-pane="workspace"]')).not.toBeNull()
+    expect(document.querySelector('[data-floating-pane="session-tile:a"]')).not.toBeNull()
+  })
+
   it('brings a reopened window in front of the one that would cover it', async () => {
     const { openSpqrWindow, raiseSpqrWindow } = await import('../spqr-floating-state')
     const { setTreePaneHidden } = await import('../store')
