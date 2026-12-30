@@ -440,6 +440,14 @@ describe('SPQR raise ordering', () => {
     expect(raisedRanks(['workspace', 'workflow', 'party'], { workspace: { z: 0 }, workflow: { z: 1 }, party: { z: 2 } }, 'party')).toBeNull()
   })
 
+  it('raises a reopened window even when its old rank looks like the top one', async () => {
+    const { raisedRanks } = await import('./floating-panes')
+    const rects = { 'spqr:preview': { z: 1 }, 'spqr:forum': { z: 2 }, sessions: { z: 0 } }
+    const next = raisedRanks(['spqr:forum'], rects, 'spqr:preview')
+
+    expect(next!['spqr:preview']!.z).toBeGreaterThan(next!['spqr:forum']!.z!)
+  })
+
   it('opens a window with no saved rank in front of every ranked window', async () => {
     const { raisedRanks, stackingOrder } = await import('./floating-panes')
     // `bridge` did not exist when this arrangement was saved.

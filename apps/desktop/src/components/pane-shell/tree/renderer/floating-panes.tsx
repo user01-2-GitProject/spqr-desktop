@@ -137,7 +137,7 @@ export function raisedRanks(
     .filter(id => id !== paneId && !untouched.has(id))
     .concat(paneId)
 
-  if (ordered.at(-1) === paneId && rects[paneId]?.z === ordered.length - 1) {
+  if (ordered.every((id, z) => rects[id]?.z === z)) {
     return null
   }
 
