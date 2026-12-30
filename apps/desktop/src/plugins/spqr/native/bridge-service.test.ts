@@ -224,6 +224,9 @@ test('lists slots, treating only a missing config dir as no slots', () => {
   writeFileSync(path.join(configDir, 'notes.txt'), '')
   expect(service.slots()).toEqual(['caesar', 'codex'])
 
+  writeFileSync(path.join(configDir, 'registry.toml'), '[principals.codex]\nagents = ["claude"]\n')
+  expect(service.slots()).toEqual(['codex'])
+
   const missing = new BridgeService({ configDir: path.join(root, 'nope'), repo: root }, path.join(root, 'state'))
   expect(missing.slots()).toEqual([])
 

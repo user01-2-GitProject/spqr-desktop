@@ -157,11 +157,22 @@ export class BridgeService {
       throw readFailure('SPQR slot list could not be read', error)
     }
 
+    const known = this.registeredSlots()
+
     return entries
       .filter(name => name.endsWith('.token'))
       .map(name => name.slice(0, -'.token'.length))
-      .filter(name => SLOT_RE.test(name))
+      .filter(name => SLOT_RE.test(name) && (!known || known.has(name)))
       .sort()
+  }
+
+  /** Rubicon refuses a token whose slot is not in its registry. Null when the registry can not be read. */
+  private registeredSlots(): Set<string> | null {
+    try {
+      return new Set(Object.keys(parseRegistryPrincipals(readFileSync(path.join(this.paths.configDir, 'registry.toml'), 'utf8'))))
+    } catch {
+      return null
+    }
   }
 
   async status(): Promise<BridgeStatus> {
