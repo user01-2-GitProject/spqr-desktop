@@ -100,6 +100,10 @@ function settle(store, folder) {
       if (entry.isDirectory()) continue
 
       try {
+        const above = path.relative(folder, back).split('/').slice(0, -1).map((_, i, all) => path.join(folder, ...all.slice(0, i + 1)))
+
+        // A link that came in place of a folder must not lead a file out of the project.
+        if (above.some(dir => fs.lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink())) continue
         removeMade(path.join(folder, name, 'made', path.relative(aside, from)), back)
 
         if (fs.lstatSync(back, { throwIfNoEntry: false })) continue

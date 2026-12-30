@@ -572,7 +572,12 @@ test('an undo cut off by a crash loses nothing, and after the next start a secon
     await undoChanges(history, null, created, seen)
   `
 
+  const elsewhere = path.join(root, 'elsewhere')
+  const kept = () => ['a.txt', 'b.txt', 'dir/inner.txt', 'file.txt', 'sub/deep/c.txt'].map(read)
   let keptMine = false
+  let linked = false
+
+  fs.mkdirSync(elsewhere)
 
   for (let stop = 1, killed = true; killed; stop++) {
     fs.rmSync(folder, { force: true, recursive: true })
@@ -590,7 +595,23 @@ test('an undo cut off by a crash loses nothing, and after the next start a secon
       fs.mkdirSync(at('dir/mine'), { recursive: true })
       setHistoryHome(engine)
       assert.ok(fs.existsSync(at('dir/mine')))
+      assert.deepEqual(await undoAll(), { ok: true })
+      assert.ok(fs.existsSync(at('dir/mine')))
+      fs.rmdirSync(at('dir/mine'))
+      fs.chmodSync(at('dir'), 0o755)
+      assert.deepEqual(kept(), work.kept.map(name => `${name} before\n`))
       keptMine = true
+
+      continue
+    }
+
+    // Or a link to a folder elsewhere, where the folder of a set-aside file was.
+    if (undoing && fs.existsSync(at(`${undoing}/aside/file.txt/made.txt`)) && !fs.existsSync(at('file.txt/made.txt')) && !linked) {
+      fs.rmSync(at('file.txt'), { force: true, recursive: true })
+      fs.symlinkSync(elsewhere, at('file.txt'))
+      setHistoryHome(engine)
+      assert.deepEqual(fs.readdirSync(elsewhere), [])
+      linked = true
 
       continue
     }
@@ -607,7 +628,7 @@ test('an undo cut off by a crash loses nothing, and after the next start a secon
     assert.ok(stop > 5 || killed)
   }
 
-  assert.ok(keptMine)
+  assert.ok(keptMine && linked)
 
   fs.writeFileSync(path.join(store(), stores()[0], 'undoing'), '')
   setHistoryHome(engine)
