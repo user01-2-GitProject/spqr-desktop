@@ -1,20 +1,20 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { Praetorium } from './Praetorium'
-import { registerBridgeLocales } from './i18n'
-import type { BridgeApi, StoredJob } from './types'
+import { $everyoneChatDraft } from '../chat/everyone-draft'
+import { $forumRoomTeams, resetForumRoomTeams } from '../game/room-policy'
+import { $workflowDelegations } from '../workflow/delegation'
 import { assignWorkflowOccupant, createWorkflowLayout, plugWorkflowVine } from '../workflow/layout'
 import { $workflowLayout, updateWorkflowLayout } from '../workflow/store'
-import { $workflowDelegations } from '../workflow/delegation'
-import { EMPEROR_PERSONAS, type EmperorAction } from './emperors'
-import { $everyoneChatDraft } from '../chat/everyone-draft'
-import { $bridgeBotCreateRequested, requestBridgeBotCreation } from './bots'
-import { loadSpqrRoster } from './roster'
-import { RoomTaskPanel } from '../game/RoomTaskPanel'
-import { $forumRoomTeams, resetForumRoomTeams, setForumRoomTeamMember } from '../game/room-policy'
 
-const hostMocks = vi.hoisted(() => ({ revealPane: vi.fn(), raiseSpqrWindow: vi.fn() }))
+import { BotsDrawer } from './BotsDrawer'
+import { EMPEROR_PERSONAS, type EmperorAction } from './emperors'
+import { registerBridgeLocales } from './i18n'
+import { Praetorium } from './Praetorium'
+import { loadSpqrRoster } from './roster'
+import type { BridgeApi, StoredJob } from './types'
+
+const hostMocks = vi.hoisted(() => ({ revealPane: vi.fn(), openSpqrWindow: vi.fn() }))
 
 vi.mock('@hermes/plugin-sdk', async () => {
   const button = await vi.importActual('@/components/ui/button')
@@ -22,16 +22,14 @@ vi.mock('@hermes/plugin-sdk', async () => {
   const textarea = await vi.importActual('@/components/ui/textarea')
   const i18n = await vi.importActual('@/i18n/plugin-i18n')
 
-  return { ...button, ...input, ...textarea, ...i18n, Tip: ({ children }: { children: unknown }) => children, host: { revealPane: hostMocks.revealPane } }
+  return { ...button, ...input, ...textarea, ...i18n, Tip: ({ children }: { children: unknown }) => children, host: { revealPane: hostMocks.revealPane }, openSpqrWindow: hostMocks.openSpqrWindow }
 })
-vi.mock('@/components/pane-shell/tree/spqr-floating-state', () => ({ raiseSpqrWindow: hostMocks.raiseSpqrWindow }))
 
 let dispose: () => void
 beforeEach(async () => {
   hostMocks.revealPane.mockClear()
-  hostMocks.raiseSpqrWindow.mockClear()
+  hostMocks.openSpqrWindow.mockClear()
   $everyoneChatDraft.set('')
-  $bridgeBotCreateRequested.set(false)
   $workflowDelegations.set([])
   updateWorkflowLayout(() => createWorkflowLayout())
   const { registerPluginLocales } = await vi.importActual<{
@@ -118,6 +116,25 @@ describe('Praetorium', () => {
     expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull()
   })
 
+  it('says in the job list that it could not be read, instead of looking like no jobs', async () => {
+    const api = fake()
+    api.unreadJobSlots = vi.fn(async () => ['caesar'])
+    render(<Praetorium api={api} />)
+    const jobs = screen.getByRole('region', { name: 'Jobs' })
+
+    expect((await within(jobs).findByRole('alert')).textContent).toBe('SPQR could not read the job list from Rubicon. The jobs shown may be out of date.')
+    expect(within(jobs).queryByText('Orders you give show up here.')).toBeNull()
+  })
+
+  it('does not claim to be connecting when Rubicon refuses the slot', async () => {
+    const api = fake()
+    vi.mocked(api.agents).mockRejectedValue(new Error('expired token'))
+    render(<Praetorium api={api} />)
+
+    expect(await screen.findByText(/Rubicon does not accept the token of this slot/)).toBeTruthy()
+    expect(screen.queryByText('Connecting…')).toBeNull()
+  })
+
   it('assigns an agent from a tile and adds or removes Adiutors', async () => {
     render(<Praetorium api={fake()} />)
     await screen.findAllByRole('option', { name: 'omp (unavailable)' })
@@ -137,6 +154,23 @@ describe('Praetorium', () => {
     send()
     // omp is unavailable, so its step fails; codex is asked first.
     await waitFor(() => expect(api.start).toHaveBeenCalledWith(expect.objectContaining({ agent_id: 'codex', task: expect.stringContaining('Plan it'), workspace: '/r/workspaces', access: 'read_only' })))
+  })
+
+  it('says which agent on the chart is off and where to turn it on', async () => {
+    const api = fake()
+    const answer = await api.agents('caesar')
+    vi.mocked(api.agents).mockResolvedValue({ ...answer, agents: answer.agents.map(item => item.enabled ? item : { ...item, status: 'off' as const }) })
+    render(<Praetorium api={api} />)
+
+    expect(await screen.findByText(/^omp is off\. Turn it on in Party\. Goes first to Adiutor II/)).toBeTruthy()
+    expect(screen.getAllByRole('option', { name: 'omp (off)' }).length).toBeGreaterThan(0)
+  })
+
+  it('says that a bot stands on an agent that is off', () => {
+    const puq = { ...agent('puq', false), slot: 'caesar', status: 'off' as const }
+    render(<BotsDrawer agents={[puq]} bots={[{ id: 'b', name: 'Scribe', agentId: 'puq', slot: 'caesar', notes: '', defaultAccess: 'read_only' }]} onChange={vi.fn()} slot="caesar" />)
+
+    expect(screen.getByText('puq is off. Turn it on in Party.')).toBeTruthy()
   })
 
   it('a clicked tile becomes the order target; the order goes to that agent', async () => {
@@ -176,13 +210,13 @@ describe('Praetorium', () => {
     const api = fake()
     render(<Praetorium api={api} />)
     await screen.findByRole('option', { name: 'Adiutor II · codex' })
-    fireEvent.click(screen.getByRole('button', { name: 'Bots' }))
-    fireEvent.click(screen.getByRole('button', { name: 'New bot' }))
-    fireEvent.change(screen.getByLabelText('Bot name'), { target: { value: 'Careful Scribe' } })
-    fireEvent.change(screen.getByLabelText('Bot base agent'), { target: { value: 'caesar\0codex' } })
-    fireEvent.change(screen.getByLabelText('Bot default access'), { target: { value: 'write' } })
-    fireEvent.change(screen.getByLabelText('Bot notes'), { target: { value: 'Keep the audit trail concise.' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save bot' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Recruits' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Create recruit' }))
+    fireEvent.change(screen.getByLabelText('Recruit name'), { target: { value: 'Careful Scribe' } })
+    fireEvent.change(screen.getByLabelText('Recruit base agent'), { target: { value: 'caesar\0codex' } })
+    fireEvent.change(screen.getByLabelText('Recruit default access'), { target: { value: 'write' } })
+    fireEvent.change(screen.getByLabelText('Recruit notes'), { target: { value: 'Keep the audit trail concise.' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save recruit' }))
 
     const botId = JSON.parse(localStorage.getItem('spqr-bridge:bots:v1')!)[0].id as string
     fireEvent.change(await screen.findByRole('combobox', { name: 'Adiutor II agent' }), { target: { value: `bot\0${botId}` } })
@@ -200,11 +234,11 @@ describe('Praetorium', () => {
   it('clears every tile occupied by a deleted bot', async () => {
     render(<Praetorium api={fake()} />)
     await screen.findByRole('option', { name: 'Adiutor II · codex' })
-    fireEvent.click(screen.getByRole('button', { name: 'Bots' }))
-    fireEvent.click(screen.getByRole('button', { name: 'New bot' }))
-    fireEvent.change(screen.getByLabelText('Bot name'), { target: { value: 'Temporary Bot' } })
-    fireEvent.change(screen.getByLabelText('Bot base agent'), { target: { value: 'caesar\0codex' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save bot' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Recruits' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Create recruit' }))
+    fireEvent.change(screen.getByLabelText('Recruit name'), { target: { value: 'Temporary Bot' } })
+    fireEvent.change(screen.getByLabelText('Recruit base agent'), { target: { value: 'caesar\0codex' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save recruit' }))
 
     const botId = JSON.parse(localStorage.getItem('spqr-bridge:bots:v1')!)[0].id as string
     fireEvent.change(screen.getByRole('combobox', { name: 'Legatus agent' }), { target: { value: `bot\0${botId}` } })
@@ -220,11 +254,11 @@ describe('Praetorium', () => {
     const api = fake()
     render(<Praetorium api={api} />)
     await screen.findByRole('option', { name: 'Adiutor II · codex' })
-    fireEvent.click(screen.getByRole('button', { name: 'Bots' }))
-    fireEvent.click(screen.getByRole('button', { name: 'New bot' }))
-    fireEvent.change(screen.getByLabelText('Bot name'), { target: { value: 'Read Bot' } })
-    fireEvent.change(screen.getByLabelText('Bot base agent'), { target: { value: 'caesar\0codex' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save bot' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Recruits' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Create recruit' }))
+    fireEvent.change(screen.getByLabelText('Recruit name'), { target: { value: 'Read Bot' } })
+    fireEvent.change(screen.getByLabelText('Recruit base agent'), { target: { value: 'caesar\0codex' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save recruit' }))
 
     const botId = JSON.parse(localStorage.getItem('spqr-bridge:bots:v1')!)[0].id as string
     fireEvent.change(screen.getByRole('combobox', { name: 'Adiutor II agent' }), { target: { value: `bot\0${botId}` } })
@@ -241,14 +275,6 @@ describe('Praetorium', () => {
     })
 
     expect(write.checked).toBe(true)
-  })
-
-  it('opens the bot form when Party asked for one before the window mounted', async () => {
-    requestBridgeBotCreation()
-    render(<Praetorium api={fake()} />)
-
-    expect(await screen.findByLabelText('Bot name')).toBeTruthy()
-    expect($bridgeBotCreateRequested.get()).toBe(false)
   })
 
   it('maps every emperor suggestion to its honest preparation or reveal', async () => {
@@ -283,13 +309,29 @@ describe('Praetorium', () => {
       }
       if (item.reveal) {
         expect(hostMocks.revealPane).toHaveBeenCalledWith(item.reveal)
-        expect(hostMocks.raiseSpqrWindow).toHaveBeenCalledWith(item.reveal)
+        expect(hostMocks.openSpqrWindow).toHaveBeenCalledWith(item.reveal)
       }
       if (item.action === 'group-address') {expect($everyoneChatDraft.get()).toContain('Address the Forum')}
       if (item.jobs) {
         await waitFor(() => expect(document.querySelector('.bridge-jobs li[data-emperor-focus]')?.textContent).toContain('in progress'))
         expect(within(document.querySelector('.bridge-jobs li')!).getByRole('button', { name: 'Cancel' })).toBeTruthy()
       }
+    }
+  })
+
+  it('picks up a job started outside SPQR while it is open, without claiming its task or access', async () => {
+    vi.useFakeTimers()
+
+    try {
+      const jobs: StoredJob[] = []
+      render(<Praetorium api={fake(jobs)} />)
+      await act(() => vi.advanceTimersByTimeAsync(100))
+      jobs.push({ slot: 'caesar', task_id: 'outside', agent_id: 'codex', task: '', workspace: '', access: 'unknown', created_at: Date.now(), state: 'succeeded', terminal: true })
+      await act(() => vi.advanceTimersByTimeAsync(15_000))
+
+      expect(within(screen.getByRole('region', { name: 'Jobs' })).getByText('Started outside SPQR Desktop · access unknown')).toBeTruthy()
+    } finally {
+      vi.useRealTimers()
     }
   })
 

@@ -28,6 +28,7 @@ import { useI18n } from '@/i18n'
 import { comboTokens } from '@/lib/keybinds/combo'
 import { sessionMatchesSearch } from '@/lib/session-search'
 import { normalizeSessionSource, sessionSourceLabel } from '@/lib/session-source'
+import { isSpqrDesktop } from '@/lib/spqr-desktop'
 import { cn } from '@/lib/utils'
 import { $connectionsRegistry } from '@/store/connection-registry-state'
 import { $activeConnectionId } from '@/store/connections'
@@ -98,6 +99,7 @@ import {
   $reposScanning,
   enterProject,
   followEnteredProjectCwd,
+  openFolderAsProject,
   openProjectCreate,
   refreshProjects,
   refreshProjectTree,
@@ -137,7 +139,7 @@ import { markSessionUnread } from '@/store/session-unread-remote'
 import { $archivedSessions, loadArchivedSessions } from '@/store/sidebar-archive'
 import { applySidebarNavPrefs, SIDEBAR_NAV_PREFS_AREA } from '@/store/sidebar-nav'
 import { $sidebarSessionRankIds } from '@/store/sidebar-sort'
-import { $hermesConnected, HERMES_ONLY_NAV } from '@/store/spqr-engine'
+import { $hermesConnected, $hermesFeatures, HERMES_ONLY_NAV } from '@/store/spqr-engine'
 
 import {
   type AppView,
@@ -593,7 +595,8 @@ export function ChatSidebar({
   }, [])
 
   const activeSidebarSessionId = currentView === 'chat' ? selectedSessionId : null
-  const profileRailVisible = useStore($profileRailVisible)
+  const hermesFeatures = useStore($hermesFeatures)
+  const profileRailVisible = useStore($profileRailVisible) && hermesFeatures
 
   const dndSensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -1096,10 +1099,17 @@ export function ChatSidebar({
     )
   }, [overviewEnteredProject, enteredProjectTree, orderRepos, isHiddenFromProjects])
 
-  const enteredProjectOverlaySessions = useMemo(
-    () => reconcileEnteredProjectSessions(agentSessions, overviewEnteredProject?.previewSessions),
-    [agentSessions, overviewEnteredProject?.previewSessions]
-  )
+  const enteredProjectOverlaySessions = useMemo(() => {
+    const live = reconcileEnteredProjectSessions(agentSessions, overviewEnteredProject?.previewSessions)
+
+    return isSpqrDesktop()
+      ? live.filter(session => {
+          const owner = sessionBucketId(session, projects, projectOwners)
+
+          return !owner || owner === overviewEnteredProject?.id
+        })
+      : live
+  }, [agentSessions, overviewEnteredProject, projects, projectOwners])
 
   // Overlay live `$sessions` onto the entered project so a just-created session
   // (which the backend snapshot hasn't folded in yet) counts as content and
@@ -1568,6 +1578,9 @@ export function ChatSidebar({
       })
     )
 
+  const spqr = isSpqrDesktop()
+  const newProject = spqr ? () => void openFolderAsProject() : openProjectCreate
+
   return (
     <Sidebar
       className={cn(
@@ -1886,7 +1899,9 @@ export function ChatSidebar({
                     )}
                     {inProject && enteredProject ? (
                       <div className="group/workspace flex shrink-0 items-center gap-0.5">
-                        {enteredProject.path && <StartWorkButton repoPath={enteredProject.path} />}
+                        {enteredProject.path && !spqr && (
+                          <StartWorkButton repoPath={enteredProject.path} />
+                        )}
                         {/* Home has no folder and no record to rename, theme, or delete. */}
                         {!enteredProject.isNoProject && (
                           <ProjectMenu
@@ -1924,9 +1939,15 @@ export function ChatSidebar({
                             project dialog, and the created project starts at
                             the dropped spot. */}
                         <SidebarSectionAddButton
-                          ariaLabel={agentsGrouped ? s.projects.newButton : s.nav['new-session']}
-                          onNewProjectDrag={
+                          ariaLabel={
                             agentsGrouped
+                              ? spqr
+                                ? t.rightSidebar.openFolder
+                                : s.projects.newButton
+                              : s.nav['new-session']
+                          }
+                          onNewProjectDrag={
+                            agentsGrouped && !spqr
                               ? {
                                   // Dragging the "New project" + arms WHERE the
                                   // project should start; the dialog flow consumes
@@ -1938,7 +1959,7 @@ export function ChatSidebar({
                           onNewSessionSplit={agentsGrouped ? undefined : onNewSessionSplit}
                           onPlainClick={() => {
                             if (agentsGrouped) {
-                              openProjectCreate()
+                              newProject()
                             } else {
                               onNewSessionInWorkspace(null)
                             }
@@ -1965,7 +1986,7 @@ export function ChatSidebar({
                 onBranchSession={onBranchSession}
                 onDeleteSession={onDeleteSession}
                 onEnterProject={onEnterProject}
-                onNewSessionInWorkspace={onNewSessionInWorkspace}
+                onNewSessionInWorkspace={enteredProject?.unusable ? undefined : onNewSessionInWorkspace}
                 onNewSessionSplit={onNewSessionSplit}
                 onReorderProjects={showAllProfiles ? undefined : reorderProjects}
                 onReorderSessions={showAllProfiles ? undefined : reorderSessions}
@@ -1976,7 +1997,16 @@ export function ChatSidebar({
                 open={agentsOpen}
                 pinned={false}
                 projectBackRow={
-                  inProject ? <ProjectBackRow label={s.projects.back} onClick={exitProjectScope} /> : undefined
+                  inProject ? (
+                    <>
+                      <ProjectBackRow label={s.projects.back} onClick={exitProjectScope} />
+                      {enteredProject?.unusable && (
+                        <p className="px-2 py-1 text-xs text-destructive">
+                          {enteredProject.unusable === 'missing' ? s.projects.folderMissing : enteredProject.unusable}
+                        </p>
+                      )}
+                    </>
+                  ) : undefined
                 }
                 projectContent={inProject ? enteredProjectContent : undefined}
                 projectOverview={projectOverview}
@@ -2066,7 +2096,7 @@ export function ChatSidebar({
           </div>
         )}
 
-        {!showSessionSections && <SidebarBlankState onNewProject={openProjectCreate} />}
+        {!showSessionSections && <SidebarBlankState onNewProject={newProject} />}
 
         {/* Off, the statusbar's profile dropdown (beside the gateway switcher)
             takes over — the rail is a duplicate door for bot-only setups. */}

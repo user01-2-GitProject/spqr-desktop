@@ -112,17 +112,43 @@ describe('SPQR snapped window geometry', () => {
     expect(rect.height).toBeGreaterThanOrEqual(180)
   })
 
-  it.each([[1920, 1080], [1280, 720]])('tiles the default %ix%i viewport without overlap or internal gaps', (width, height) => {
-    const ids = ['sessions', 'spqr:command', 'workspace', 'spqr:everyone', 'hermes-bots:pane', 'spqr:forum', 'files', 'spqr:chats']
+  it.each([[1920, 1080], [1280, 720], [900, 700]])('tiles the default %ix%i viewport without overlap, in columns that touch', (width, height) => {
+    const ids = ['sessions', 'spqr:rooms', 'spqr:command', 'workspace', 'spqr:everyone', 'spqr:forum', 'files', 'spqr:chats']
     const rects = Object.values(defaultSpqrRects(ids, { width, height, top: 34, bottom: 20 }))
-    for (let a = 0; a < rects.length; a++) for (let b = a + 1; b < rects.length; b++) {
+
+    for (let a = 0; a < rects.length; a++) {for (let b = a + 1; b < rects.length; b++) {
       const x = Math.min(rects[a]!.x + rects[a]!.width, rects[b]!.x + rects[b]!.width) - Math.max(rects[a]!.x, rects[b]!.x)
       const y = Math.min(rects[a]!.y + rects[a]!.height, rects[b]!.y + rects[b]!.height) - Math.max(rects[a]!.y, rects[b]!.y)
       expect(x > 0 && y > 0).toBe(false)
-    }
-    const minX = Math.min(...rects.map(rect => rect.x)); const maxX = Math.max(...rects.map(rect => rect.x + rect.width))
-    const minY = Math.min(...rects.map(rect => rect.y)); const maxY = Math.max(...rects.map(rect => rect.y + rect.height))
-    expect(rects.reduce((sum, rect) => sum + rect.width * rect.height, 0)).toBe((maxX - minX) * (maxY - minY))
+    }}
+
+    const starts = [...new Set(rects.map(rect => rect.x))].sort((a, b) => a - b)
+    expect(starts[0]).toBe(0)
+    starts.slice(1).forEach(start => expect(rects.some(rect => rect.x + rect.width === start)).toBe(true))
+    expect(Math.max(...rects.map(rect => rect.x + rect.width))).toBe(width)
+    expect(Math.max(...rects.map(rect => rect.y + rect.height))).toBeLessThanOrEqual(height - 20)
+  })
+
+  // Jimmy (2026-12-29): "the windows dont need to expand past their natural size".
+  it('opens no window past the size its content needs, however big the screen', () => {
+    const ids = ['sessions', 'spqr:rooms', 'spqr:command', 'workspace', 'spqr:everyone', 'spqr:forum', 'spqr:preview', 'files', 'spqr:chats', 'spqr:feynman', 'spqr:bridge', 'spqr:settings']
+    const big = defaultSpqrRects(ids, { width: 2560, height: 1440, top: 34, bottom: 20 })
+    const huge = defaultSpqrRects(ids, { width: 5120, height: 2880, top: 34, bottom: 20 })
+
+    ids.forEach(id => {
+      expect(huge[id]!.width).toBeLessThanOrEqual(1232)
+      expect(huge[id]!.height).toBeLessThanOrEqual(960)
+      expect(big[id]!.height).toBeLessThanOrEqual(huge[id]!.height)
+    })
+    expect(huge.files!.height).toBeLessThan(500)
+    expect(huge['spqr:rooms']!.y).toBe(huge.sessions!.y + huge.sessions!.height)
+  })
+
+  it('gives the height a short window leaves over to the ones below it that need it', () => {
+    const rects = defaultSpqrRects(['sessions', 'spqr:rooms', 'spqr:command'], { width: 1920, height: 1080, top: 34, bottom: 20 })
+
+    expect(rects['spqr:rooms']!.height).toBeGreaterThan(1026 * .2)
+    expect(rects['spqr:command']!.y + rects['spqr:command']!.height).toBe(1060)
   })
 
   it('clamps moving resize edges without moving the fixed edges', () => {
@@ -140,17 +166,47 @@ describe('SPQR snapped window geometry', () => {
     expect(rect).toEqual({ x: 0, y: 34, width: 200, height: 266 })
   })
 
-  it('gives the Forum the largest full-height default cell', () => {
+  it('opens an extra chat over the chat window, clear of the projects', () => {
+    const rects = defaultSpqrRects(['sessions', 'workspace', 'session-tile:a'], { width: 1600, height: 1000, top: 34, bottom: 20 })
+
+    expect(rects['session-tile:a']).toEqual(rects.workspace)
+  })
+
+  it('gives the projects window the most room in its column, and a readable width in a narrow app', () => {
+    const rects = defaultSpqrRects(['sessions', 'spqr:rooms', 'spqr:command', 'workspace'], { width: 900, height: 700, top: 34, bottom: 20 })
+
+    expect(rects.sessions!.width).toBeGreaterThanOrEqual(200)
+    expect(rects.sessions!.height).toBeGreaterThan(rects['spqr:rooms']!.height)
+    expect(rects.sessions!.height).toBeGreaterThan(rects['spqr:command']!.height)
+  })
+
+  it('opens the Atrium beside the chat, never over it', () => {
+    const rects = defaultSpqrRects(['workspace', 'spqr:forum', 'spqr:atrium'], { height: 1000, top: 34, width: 1600 })
+
+    expect(rects['spqr:atrium']!.x).toBe(rects.workspace!.x + rects.workspace!.width)
+    expect(rects['spqr:atrium']!.width).toBeLessThanOrEqual(640)
+    expect(rects['spqr:atrium']!.height).toBe(960)
+  })
+
+  it('opens the Preview beside the chat, in the place of the Colosseum', () => {
+    const rects = defaultSpqrRects(['sessions', 'workspace', 'spqr:forum', 'spqr:preview'], { height: 1000, top: 34, width: 1600 })
+
+    expect(rects['spqr:preview']).toEqual(rects['spqr:forum'])
+    expect(rects['spqr:preview']!.x).toBe(rects.workspace!.x + rects.workspace!.width)
+  })
+
+  it('gives the Colosseum the largest default cell, no taller than its map needs', () => {
     const rects = defaultSpqrRects(['sessions', 'spqr:forum', 'workspace', 'files'], viewport)
 
-    expect(rects['spqr:forum']!.height).toBe(viewport.height - viewport.top - 20)
+    expect(rects['spqr:forum']!.height).toBeLessThan(viewport.height - viewport.top - 20)
+    expect(rects['spqr:forum']!.height).toBeGreaterThan(rects['spqr:forum']!.width * .8)
     expect(rects['spqr:forum']!.width).toBeGreaterThan(rects.workspace!.width)
     expect(rects['spqr:forum']!.width).toBeGreaterThan(rects.files!.width)
   })
 
   it.each([1366, 1030])('uses exact usable outer bounds at %ipx', width => {
     const viewport = { width, height: 720, top: 34, bottom: 20 }
-    const ids = ['sessions', 'spqr:command', 'workspace', 'spqr:everyone', 'hermes-bots:pane', 'spqr:forum', 'files', 'spqr:chats']
+    const ids = ['sessions', 'spqr:rooms', 'spqr:command', 'workspace', 'spqr:everyone', 'spqr:forum', 'files', 'spqr:chats']
     const rects = Object.values(defaultSpqrRects(ids, viewport))
 
     expect(Math.min(...rects.map(rect => rect.x))).toBe(0)
@@ -163,13 +219,13 @@ describe('SPQR snapped window geometry', () => {
   // are hidden; every other window keeps exactly its default place.
   it.each([
     ['sessions'],
+    ['spqr:rooms'],
     ['spqr:command'],
     ['workspace'],
     ['spqr:everyone'],
-    ['hermes-bots:pane'],
     ['spqr:forum']
   ])('keeps every other window where it was when %s is hidden', missing => {
-    const all = ['sessions', 'spqr:command', 'workspace', 'spqr:everyone', 'hermes-bots:pane', 'spqr:forum', 'files', 'spqr:chats']
+    const all = ['sessions', 'spqr:rooms', 'spqr:command', 'workspace', 'spqr:everyone', 'spqr:forum', 'files', 'spqr:chats']
     const viewport = { width: 1920, height: 1054, top: 34, bottom: 20 }
     const full = defaultSpqrRects(all, viewport)
     const without = defaultSpqrRects(all.filter(id => id !== missing), viewport)
@@ -220,7 +276,7 @@ describe('SPQR snapped window geometry', () => {
 
   it.each([[1920, 1054], [1280, 720]])('opens the Bridge console centred over the tile at %ix%i without disturbing it', (width, height) => {
     const viewport = { width, height, top: 34, bottom: 20 }
-    const tile = ['sessions', 'spqr:command', 'workspace', 'spqr:everyone', 'hermes-bots:pane', 'spqr:forum', 'files', 'spqr:chats']
+    const tile = ['sessions', 'spqr:rooms', 'spqr:command', 'workspace', 'spqr:everyone', 'spqr:forum', 'files', 'spqr:chats']
     const without = defaultSpqrRects(tile, viewport)
     const withBridge = defaultSpqrRects([...tile, 'spqr:bridge'], viewport)
     const bridge = withBridge['spqr:bridge']!

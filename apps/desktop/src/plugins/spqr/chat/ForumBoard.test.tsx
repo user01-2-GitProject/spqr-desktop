@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 import type { BridgeApi } from '../bridge/types'
 import { resetForumEntities } from '../game/entities'
+
 import { $forumBoard, $forumSaveError, forumUnreadCount, JIMMY, updateForumBoard } from './board'
 import { $runningTopics } from './board-runner'
 import { ForumBoard } from './ForumBoard'
@@ -185,4 +186,24 @@ test('replies that land while SPQR is in the background stay unread until it is 
   focus.mockReturnValue(true)
   act(() => {window.dispatchEvent(new Event('focus'))})
   await waitFor(() => expect(forumUnreadCount($forumBoard.get())).toBe(0))
+})
+
+test('an agent that is picked or named while it is off is shown as off, and is not woken', async () => {
+  const { api } = bridge({})
+  const answer = await api.agents('spqr-desktop')
+  vi.mocked(api.agents).mockResolvedValue({ ...answer, agents: answer.agents.map(agent => agent.id === 'codex' ? { ...agent, enabled: false, status: 'off' } : agent) })
+  localStorage.setItem('spqr:forum:recipients:v1', JSON.stringify(['codex', 'omp']))
+  render(<ForumBoard api={api} />)
+  const off = 'codex is off. Turn it on in Party.'
+
+  expect((await screen.findByRole('note')).textContent).toBe(off)
+  fireEvent.click(screen.getByRole('button', { name: 'codex (off)' }))
+  expect(screen.queryByRole('note')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'codex (off)' })).toBeNull()
+
+  await type('@codex @puq hello')
+  expect(screen.getByRole('note').textContent).toBe(off)
+  expect(screen.getByRole('status').textContent).toBe('Will wake: puq')
+  await type('@everyone hello')
+  expect(screen.queryByRole('note')).toBeNull()
 })

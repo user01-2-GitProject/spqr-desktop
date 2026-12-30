@@ -2,9 +2,10 @@ import { isSessionNotOwnedError } from '@/app/session/hooks/use-prompt-actions/u
 import { runtimeTranslations, translateNow } from '@/i18n'
 import { textPart } from '@/lib/chat-messages'
 import { coerceGatewayText } from '@/lib/chat-runtime'
-import type { ErrorSurface } from '@/lib/error-surface'
+import { type ErrorSurface, parseErrorSurface } from '@/lib/error-surface'
 import { errorCardText } from '@/lib/error-surface-copy'
 import { isProviderSetupErrorCode, isProviderSetupErrorMessage } from '@/lib/provider-setup-errors'
+import { agentName } from '@/lib/spqr-desktop'
 import { type AgentNoticePayload, clearAgentNotice, nativeNoticeInput, showAgentNotice } from '@/store/agent-notices'
 import { clearSettledClarifyRequest } from '@/store/clarify'
 import { reconcileSessionCompacting, setSessionCompacting, takeCompressDeferred } from '@/store/compaction'
@@ -279,7 +280,7 @@ export function handleStatusEvent(ctx: GatewayEventContext): boolean {
   }
 
   if (event.type === 'error') {
-    const errorMessage = payload?.message || 'Hermes reported an error'
+    const errorMessage = payload?.message || `${agentName()} reported an error`
 
     // The gateway's own verdict when it sent one (agent init with no usable provider), else the
     // sentence: a blank install must reach onboarding, not a toast it cannot act on.
@@ -291,11 +292,16 @@ export function handleStatusEvent(ctx: GatewayEventContext): boolean {
     // as a classified turn: a live-owner refusal (SESSION_NOT_OWNED, #106217)
     // is deterministic — Retry hits the same wall, only a new chat helps —
     // and disk-full is a machine problem, not a provider one.
-    const surface: ErrorSurface | null = isSessionNotOwnedError(new Error(errorMessage))
-      ? { code: 'SESSION_NOT_OWNED', layer: 'gateway', retryable: false }
-      : isDiskFullErrorMessage(errorMessage)
-        ? { code: 'disk_full', layer: 'disk', retryable: false }
-        : null
+    const sent = parseErrorSurface(payload?.error_surface)
+    const refused = sent?.code === 'agent_refused'
+
+    const surface: ErrorSurface | null = refused
+      ? sent
+      : isSessionNotOwnedError(new Error(errorMessage))
+        ? { code: 'SESSION_NOT_OWNED', layer: 'gateway', retryable: false }
+        : isDiskFullErrorMessage(errorMessage)
+          ? { code: 'disk_full', layer: 'disk', retryable: false }
+          : sent
 
     // When a code was recovered, the glossed card sentence explains it better
     // than the raw refusal. When none was, the server's own text IS the plain
@@ -303,7 +309,12 @@ export function handleStatusEvent(ctx: GatewayEventContext): boolean {
     // pre-turn failures — agent init, resume, cancelled-before-ready), and
     // burying it under a generic "couldn't finish" gloss would hide the one
     // instruction the user needs.
-    const card = surface ? errorCardText(runtimeTranslations().assistant.thread, surface) : null
+    const agentCard =
+      refused || surface?.code === 'agent_failed'
+        ? errorCardText(runtimeTranslations().assistant.thread, surface)
+        : null
+
+    const card = surface && !agentCard ? errorCardText(runtimeTranslations().assistant.thread, surface) : null
     const toastMessage = card ? `${card.title}. ${card.body}` : errorMessage
 
     // A turn that errors out has also ended — drop any open blocking prompt
@@ -344,11 +355,11 @@ export function handleStatusEvent(ctx: GatewayEventContext): boolean {
       // No Retry action: assistant-ui's reload is per-thread, and for the
       // codes recovered above a retry would fail identically anyway.
       notify({
-        detail: surface ? errorMessage : undefined,
+        detail: card ? errorMessage : undefined,
         id: `gateway-error:${errorMessage}`,
         kind: 'error',
-        message: toastMessage,
-        title: translateNow('assistant.thread.errorToastTitle')
+        message: refused && agentCard ? agentCard.body : toastMessage,
+        title: agentCard?.title ?? translateNow('assistant.thread.errorToastTitle')
       })
     }
 

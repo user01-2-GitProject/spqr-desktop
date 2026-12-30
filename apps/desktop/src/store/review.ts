@@ -2,8 +2,9 @@ import { atom, computed } from 'nanostores'
 
 import { SIDEBAR_COLLAPSE_MEDIA_QUERY } from '@/app/layout-constants'
 import { PANE_TOGGLE_REVEAL_EVENT } from '@/components/pane-shell'
+import { openSpqrWindow } from '@/components/pane-shell/tree/spqr-floating-state'
 import { isPaneVisible, revealTreePane } from '@/components/pane-shell/tree/store'
-import type { HermesReviewFile, HermesReviewScope, HermesReviewShipInfo } from '@/global'
+import type { HermesPlainFolder, HermesReviewFile, HermesReviewScope, HermesReviewShipInfo } from '@/global'
 import { matchesQuery } from '@/hooks/use-media-query'
 import { desktopGit } from '@/lib/desktop-git'
 import { isExcludedPath } from '@/lib/excluded-paths'
@@ -119,6 +120,12 @@ function recordTurnBase(cwd: string, sha: string): void {
 }
 
 export const $reviewFiles = atom<HermesReviewFile[]>([])
+// Set for a folder without git that SPQR reviews against its own copy: no scopes, staging or commits.
+export const $reviewPlain = atom<HermesPlainFolder | null>(null)
+// Why the last Keep or Undo in such a folder left something alone, until the next one.
+export const $reviewRefused = atom<
+  'keepRefusedChanged' | 'keepRefusedWorking' | 'undoRefusedChanged' | 'undoRefusedWorking' | null
+>(null)
 export const $reviewLoading = atom(false)
 // False when the active session isn't in a local git repo (detached/fresh chat,
 // remote backend). Lets the pane say "not a repo" instead of stranding on a
@@ -212,6 +219,7 @@ export async function refreshReview(): Promise<boolean> {
   if (!$reviewOpen.get() || !ctx) {
     if (ownsList()) {
       $reviewFiles.set([])
+      $reviewPlain.set(null)
       $reviewIsRepo.set(Boolean(ctx))
 
       // Critical: clear loading on the no-cwd / not-a-repo path too. It's set
@@ -239,9 +247,13 @@ export async function refreshReview(): Promise<boolean> {
 
     // Hide dep/build/cache dirs and OS noise even when the repo tracks them —
     // .gitignored paths are already dropped upstream by `git status`.
-    const files = result.files.filter(file => !isExcludedPath(file.path))
+    // A folder without git has no such rules, and its undo covers these files too.
+    const files = result.files.filter(file => result.plain || !isExcludedPath(file.path))
+
+    const rewritten = Boolean(result.plain && result.plain.seen !== $reviewPlain.get()?.seen)
 
     $reviewFiles.set(files)
+    $reviewPlain.set(result.plain ?? null)
 
     // Drop the selection if the file is gone (staged away, reverted) so the diff
     // pane doesn't strand on a ghost; otherwise lazily fetch its diff so a
@@ -252,7 +264,7 @@ export async function refreshReview(): Promise<boolean> {
 
       if (selected && !selectedFile) {
         clearReviewSelection()
-      } else if (selectedFile && $reviewDiff.get() === null) {
+      } else if (selectedFile && (rewritten || $reviewDiff.get() === null)) {
         void selectReviewFile(selectedFile)
       }
     }
@@ -261,6 +273,7 @@ export async function refreshReview(): Promise<boolean> {
   } catch {
     if (ownsList()) {
       $reviewFiles.set([])
+      $reviewPlain.set(null)
     }
 
     return ownsList()
@@ -452,6 +465,15 @@ export function revealReview(scopeCwd: null | string = null, scopeTarget = 'main
   revealTreePane(REVIEW_PANE_ID)
 }
 
+/** Open the review pane in front of everything, however it was hidden or covered. Never closes it. */
+export function showReview(scopeCwd: null | string = null, scopeTarget = 'main'): void {
+  revealReview(scopeCwd, scopeTarget)
+  revealTreePane(REVIEW_PANE_ID)
+  void refreshReview()
+  // A window that was closed listens only after it is drawn.
+  requestAnimationFrame(() => setTimeout(() => openSpqrWindow(REVIEW_PANE_ID)))
+}
+
 /** The changed file matching a tool-reported path (absolute or repo-relative). */
 function matchReviewFile(files: readonly HermesReviewFile[], path: string): HermesReviewFile | undefined {
   const target = path.replace(/\\/g, '/').replace(/\/+$/, '')
@@ -526,12 +548,28 @@ export async function unstageReviewFile(path: null | string): Promise<void> {
   await afterMutation()
 }
 
-export async function revertReviewFile(path: null | string): Promise<void> {
-  if ($reviewScope.get() !== 'uncommitted') {
+export async function revertReviewFile(path: null | string, deletes?: string[], seen?: string): Promise<void> {
+  if ($reviewScope.get() !== 'uncommitted' && !$reviewPlain.get()) {
     return
   }
 
-  await desktopGit()?.review?.revert(repoCwd() ?? '', path)
+  const cwd = repoCwd()
+
+  $reviewRefused.set(null)
+
+  const result = await (seen === undefined
+    ? desktopGit()?.review?.revert(cwd ?? '', path, ...(deletes ? [deletes] : []))
+    : desktopGit()
+        ?.review?.revert(cwd ?? '', path, deletes ?? [], seen)
+        .catch(async error => {
+          await afterMutation()
+          throw error
+        }))
+
+  if (result?.refused && repoCwd() === cwd) {
+    $reviewRefused.set(result.refused === 'working' ? 'undoRefusedWorking' : 'undoRefusedChanged')
+  }
+
   await afterMutation()
 }
 
@@ -539,11 +577,35 @@ export async function revertReviewFile(path: null | string): Promise<void> {
 // routes through a confirm dialog. The target is `{ path }` where `path === null`
 // means "revert all"; `undefined` means no confirm is open. We wrap the path in
 // an object so the `null` ("all") case is distinguishable from "closed".
-export const $reviewRevertTarget = atom<{ path: null | string } | undefined>(undefined)
+// `deletes` names the new files that go too, `more` how many beyond those stay; only SPQR fills them.
+// `seen` stands for the changes on screen when the dialog opened, in a folder without git.
+interface RevertTarget {
+  deletes?: string[]
+  more?: number
+  path: null | string
+  seen?: string
+}
+
+export const $reviewRevertTarget = atom<RevertTarget | undefined>(undefined)
 
 /** Open the revert confirm for a single file, or `null` for all changes. */
 export function requestRevert(path: null | string): void {
-  $reviewRevertTarget.set({ path })
+  const untracked = desktopGit()?.review?.untracked
+
+  if (!untracked || !window.hermesDesktop?.deepLinkSchemes?.includes('spqr')) {
+    $reviewRevertTarget.set({ path })
+
+    return
+  }
+
+  const plain = $reviewPlain.get()
+  const seen = path === null ? plain?.seen : $reviewFiles.get().find(file => file.path === path)?.seen
+
+  void untracked(repoCwd() ?? '', path)
+    .catch(() => ({ files: null, more: 0 }))
+    .then(({ files, more }) => 
+      $reviewRevertTarget.set({ deletes: files ?? [], more, path, ...(plain ? { seen: seen ?? '' } : {}) })
+    )
 }
 
 export function cancelRevert(): void {
@@ -557,7 +619,7 @@ export async function confirmRevert(): Promise<void> {
   $reviewRevertTarget.set(undefined)
 
   if (target) {
-    await revertReviewFile(target.path)
+    await revertReviewFile(target.path, target.deletes, target.seen)
   }
 }
 
@@ -586,6 +648,25 @@ export async function commitChanges(message: string, opts: { push?: boolean } = 
     await refreshReview()
     void refreshRepoStatus(repoCwd())
     void refreshShipInfo()
+  })
+}
+
+/** Accept the changes on screen in a folder without git: the next undo goes back to this. */
+export async function keepChanges(): Promise<void> {
+  const ctx = reviewCtx()
+
+  if (!ctx) {
+    return
+  }
+
+  await runShip(async () => {
+    const { refused } = await ctx.review.commit(ctx.cwd, '', false, $reviewPlain.get()?.seen ?? undefined)
+
+    if (repoCwd() === ctx.cwd) {
+      $reviewRefused.set(refused ? (refused === 'working' ? 'keepRefusedWorking' : 'keepRefusedChanged') : null)
+    }
+
+    await afterMutation()
   })
 }
 
@@ -759,6 +840,8 @@ function onReviewRepoMoved(): void {
   if ($reviewOpen.get()) {
     clearReviewSelection()
     $reviewFiles.set([])
+    $reviewPlain.set(null)
+    $reviewRefused.set(null)
     $reviewLoading.set(true)
     scheduleReviewRefresh()
     void refreshShipInfo()

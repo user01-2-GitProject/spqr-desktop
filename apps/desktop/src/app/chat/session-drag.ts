@@ -50,7 +50,7 @@ import type { EngineZone, ZoneRect } from '@/components/pane-shell/tree/zones-en
 import { translateNow } from '@/i18n'
 import { notifyError } from '@/store/notifications'
 import { requestFreshSession } from '@/store/profile'
-import { moveSessionToProject, projectIdForCwd } from '@/store/projects'
+import { $projectTree, moveSessionToProject, projectIdForCwd } from '@/store/projects'
 import { $selectedStoredSessionId, $sessions, sessionMatchesStoredId } from '@/store/session'
 import { $sessionTiles, nextSessionTileForWorkspace, openSessionTile, type TileDock } from '@/store/session-states'
 
@@ -70,13 +70,15 @@ interface ProjectRowSnapshot {
 }
 
 function snapshotProjectRows(excludeId: null | string): ProjectRowSnapshot[] {
+  const unusable = new Set($projectTree.get().flatMap(project => (project.unusable ? [project.id] : [])))
+
   return (
     queryAllVisible<HTMLElement>('[data-sessions-project]')
       .map(el => ({ el, id: el.dataset.sessionsProject || '', rect: snapRect(el) }))
-      // Home (no folder to move into) and the session's own current project
-      // (nothing to move) aren't drop targets — same exclusion the row's
+      // Home (no folder to move into), a project whose folder can't be used and
+      // the session's own current project (nothing to move) aren't drop targets — same exclusion the row's
       // "Move to project" menu applies to its own list.
-      .filter(row => row.id !== NO_PROJECT_ID && row.id !== excludeId)
+      .filter(row => row.id !== NO_PROJECT_ID && row.id !== excludeId && !unusable.has(row.id))
   )
 }
 

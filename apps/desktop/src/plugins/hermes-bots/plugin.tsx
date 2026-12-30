@@ -16,10 +16,12 @@
  */
 
 import {
+  $hermesConnected,
   CHAT_EMPTY_AREA,
   COMPOSER_AREAS,
   HermesOnly,
   host,
+  isSpqrDesktop,
   LocalizedTabTitle,
   PALETTE_AREA,
   SIDEBAR_PROFILE_GROUP_HEADER_AREA,
@@ -86,7 +88,6 @@ import { startHideSweepScheduler } from './session-sweep'
 import { bumpBotOpenGeneration, getBotOpenGeneration, ID, setPluginCtx } from './shared'
 import type { GroupChat, RosterRow } from './types'
 import { loadBotSections } from './user-sections'
-import { SpqrBotsPane } from '@/plugins/spqr/bridge/SpqrBotsPane'
 
 // ── plugin ───────────────────────────────────────────────────────────────────
 
@@ -441,7 +442,7 @@ export default {
       area: SIDEBAR_PROFILE_GROUP_HEADER_AREA,
       data: { render: (route: ProfileGroupRoute) => <ProfileGroupScreenPortal route={route} /> }
     })
-    ctx.register({
+    const registerBotsPane = () => ctx.register({
       id: 'pane',
       area: 'panes',
       // `title` is sampled at register (module import, before the locale has
@@ -459,14 +460,32 @@ export default {
           enforce: true
         }
       },
-      // SPQR: with Hermes connected these are Hermes bots; without it the window
-      // manages SPQR's own bots, so it never sits there doing nothing.
       render: () => (
-        <HermesOnly fallback={<SpqrBotsPane />} what="Bots">
+        <HermesOnly what="Bots">
           <BotsPane />
         </HermesOnly>
       )
     })
+
+    // SPQR keeps its own bots in the Party; this window is for a connected Hermes.
+    if (isSpqrDesktop()) {
+      let unregisterBots: null | (() => void) = null
+
+      const stopHermesSync = $hermesConnected.subscribe(connected => {
+        if (connected) {
+          unregisterBots ??= registerBotsPane()
+        } else {
+          unregisterBots?.()
+          unregisterBots = null
+        }
+      })
+
+      ctx.onDispose(stopHermesSync)
+    } else {
+      registerBotsPane()
+    }
+
+    const spqrDesktop = isSpqrDesktop()
 
     // Routines — its OWN tiling pane splitting the workspace's right edge
     // (NOT the collapsible right sidebar; placement 'right' is that sidebar's
@@ -530,7 +549,7 @@ export default {
       let restoreDismissedOnRegister = true
 
       const syncRoutinesPane = () => {
-        if (botChatOwnsWorkspace()) {
+        if (!spqrDesktop && botChatOwnsWorkspace()) {
           if (!unregisterRoutines) {
             unregisterRoutines = registerRoutinesPane(restoreDismissedOnRegister)
             restoreDismissedOnRegister = false
@@ -703,7 +722,7 @@ export default {
           stopReclaimSync?.()
         })
       }
-    } else {
+    } else if (!spqrDesktop) {
       registerRoutinesPane(true)
     }
 

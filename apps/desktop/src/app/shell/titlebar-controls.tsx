@@ -277,7 +277,9 @@ export function TitlebarControls({ leftTools = [], tools = [], onOpenSettings }:
 
   const leftClusterClass = cn(
     titlebarToolClusterClass,
-    'left-(--titlebar-controls-left) top-(--titlebar-controls-top) translate-y-(--titlebar-controls-y-nudge)'
+    'left-(--titlebar-controls-left) top-(--titlebar-controls-top) translate-y-(--titlebar-controls-y-nudge)',
+    spqr &&
+      'max-w-[calc(100vw-var(--titlebar-controls-left)-var(--titlebar-tools-right)-5rem)] overflow-x-auto [&::-webkit-scrollbar]:h-[5px] [&::-webkit-scrollbar-thumb]:bg-[color-mix(in_srgb,var(--dt-scrollbar-thumb)_40%,transparent)]!'
   )
 
   // A contributed full page (`extension`) yields the fixed clusters only while

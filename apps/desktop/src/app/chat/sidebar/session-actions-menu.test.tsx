@@ -3,6 +3,7 @@ import { atom } from 'nanostores'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { refreshProjectTree } from '@/store/projects'
+import { noteBackendStatus } from '@/store/spqr-engine'
 
 import { SessionActionsMenu, SessionContextMenu } from './session-actions-menu'
 
@@ -143,6 +144,26 @@ describe('SessionActionsMenu', () => {
     expect(await screen.findByRole('menu')).toBeTruthy()
     expect(screen.getByRole('menuitem', { name: /rename/i })).toBeTruthy()
     expect(screen.getByRole('menuitem', { name: /archive/i })).toBeTruthy()
+  })
+
+  it('leaves out archive and unread in SPQR, whose engine has neither', async () => {
+    const desktop = window.hermesDesktop
+    window.hermesDesktop = { ...desktop, deepLinkSchemes: ['spqr'] } as Window['hermesDesktop']
+    noteBackendStatus({ engine: 'hermes' })
+    noteBackendStatus({ engine: 'spqr' })
+
+    try {
+      renderMenu()
+      fireEvent.pointerDown(screen.getByRole('button', { name: 'Session actions' }), { button: 0, pointerType: 'mouse' })
+
+      expect(await screen.findByRole('menuitem', { name: /rename/i })).toBeTruthy()
+      expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeTruthy()
+      expect(screen.queryByRole('menuitem', { name: /archive/i })).toBeNull()
+      expect(screen.queryByRole('menuitem', { name: /mark as/i })).toBeNull()
+    } finally {
+      window.hermesDesktop = desktop
+      noteBackendStatus({ engine: 'hermes' })
+    }
   })
 
   it('opens the rename dialog focused on its input, not the row trigger', async () => {

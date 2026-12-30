@@ -3149,6 +3149,21 @@ catalog: CatalogTranslations
       revertAll: string
       revertConfirm: string
       revertAllConfirm: string
+      revertDeletes: string
+      revertKeeps: (count: number) => string
+      keepChanges: string
+      keepRefusedChanged: string
+      keepRefusedWorking: string
+      undoRefusedChanged: string
+      undoRefusedWorking: string
+      notListed: (count: number) => string
+      undo: string
+      undoAll: string
+      undoConfirm: (since: string) => string
+      undoAllConfirm: (since: string) => string
+      noSavedCopy: string
+      cannotUndo: (problem: string) => string
+      notCovered: string
       staged: string
       noChanges: string
       notRepo: string

@@ -5,7 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NO_PROJECT_ID, type SidebarProjectTree } from '@/app/chat/sidebar/projects/workspace-groups'
 import { $sidebarAgentsGrouped, setSidebarAgentsGrouped } from '@/store/layout'
 import { $activeGatewayProfile, $profiles, $profileScope, ALL_PROFILES, setShowAllProfiles } from '@/store/profile'
-import { $currentCwd, $selectedStoredSessionId, $sessions, applyConfiguredDefaultProjectDir } from '@/store/session'
+import {
+  $connection,
+  $currentCwd,
+  $selectedStoredSessionId,
+  $sessions,
+  applyConfiguredDefaultProjectDir
+} from '@/store/session'
 import { deferred } from '@/test/deferred'
 import type { ProjectInfo } from '@/types/hermes'
 
@@ -15,6 +21,7 @@ import {
   $projects,
   $projectsRpcAvailable,
   $projectTree,
+  $startWorkSessionRequest,
   addProjectFolder,
   addProjectFolders,
   applyRenamedSessionTitle,
@@ -22,6 +29,7 @@ import {
   deleteProject,
   enterProject,
   fetchProjectSessions,
+  openFolderAsProject,
   openProjectCreate,
   pickProjectFolder,
   pickProjectFolders,
@@ -241,6 +249,30 @@ describe('projects RPC profile forwarding', () => {
 })
 
 describe('resolveNewSessionCwd', () => {
+  it("opens the remembered project in SPQR, where the engine runs a bare chat there anyway", () => {
+    applyConfiguredDefaultProjectDir(null)
+    $projects.set([{ id: 'p1', primary_path: '/work/demo' } as never])
+    $activeProjectId.set('p1')
+    $connection.set({ localFiles: true, mode: 'remote' } as never)
+    expect(resolveNewSessionCwd()).toBe('/work/demo')
+
+    $connection.set({ mode: 'remote' } as never)
+    expect(resolveNewSessionCwd()).toBe('')
+
+    $connection.set(null)
+    $projects.set([])
+    $activeProjectId.set(null)
+  })
+
+  it('never starts a chat in a project whose folder can not be used', () => {
+    $projectTree.set([
+      { id: 'p1', label: 'home', path: '/home/me', repos: [], sessionCount: 0, unusable: 'Open a project folder first' }
+    ])
+    $projectScope.set('p1')
+    expect(resolveNewSessionCwd()).toBe('/home/user/configured')
+    $projectTree.set([])
+  })
+
   beforeEach(() => {
     $projectScope.set(ALL_PROJECTS)
     applyConfiguredDefaultProjectDir('/home/user/configured')
@@ -650,6 +682,77 @@ describe('createProject', () => {
 
     await expect(result).rejects.toThrow('sidebar.projects.staleBackend')
     expect($projectsRpcAvailable.get()).toBe(true)
+  })
+})
+
+describe('openFolderAsProject in SPQR', () => {
+  const desktop = window.hermesDesktop
+  const outer = { id: 'p_outer', label: 'work', path: '/work', repos: [], sessionCount: 0 }
+  let request: ReturnType<typeof vi.fn>
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    window.hermesDesktop = { ...desktop, deepLinkSchemes: ['spqr'] } as Window['hermesDesktop']
+    request = vi.fn().mockResolvedValue({ project: { folders: [], id: 'p_new', name: 'site', primary_path: '/work/site' } })
+    activeGateway.mockReturnValue({ connectionState: 'open', request } as never)
+    vi.mocked(hermes.hermesApi).mockResolvedValue({ projects: [outer], active_id: null })
+    $projectsRpcAvailable.set(null)
+    $projects.set([])
+    $projectTree.set([outer])
+    $projectScope.set(ALL_PROJECTS)
+    $startWorkSessionRequest.set(null)
+  })
+
+  afterEach(() => {
+    window.hermesDesktop = desktop
+  })
+
+  it('makes a folder inside another project its own project', async () => {
+    selectDesktopPaths.mockResolvedValue(['/work/site'])
+
+    await expect(openFolderAsProject()).resolves.toBe(true)
+    expect(request).toHaveBeenCalledWith('projects.create', expect.objectContaining({ folders: ['/work/site'], name: 'site' }))
+    expect($projectScope.get()).toBe('p_new')
+    expect($startWorkSessionRequest.get()?.path).toBe('/work/site')
+  })
+
+  it('opens the existing project when its folder is picked through a link', async () => {
+    selectDesktopPaths.mockResolvedValue(['/links/work/'])
+    request.mockImplementation(async method =>
+      method === 'projects.for_cwd' ? { folder: '/work', project: { id: 'p_outer' } } : { active_id: 'p_outer' }
+    )
+
+    await expect(openFolderAsProject()).resolves.toBe(true)
+    expect(request).toHaveBeenCalledWith('projects.for_cwd', expect.objectContaining({ cwd: '/links/work/' }))
+    expect(request).not.toHaveBeenCalledWith('projects.create', expect.anything())
+    expect($projectScope.get()).toBe('p_outer')
+    expect($startWorkSessionRequest.get()?.path).toBe('/work')
+  })
+
+  it('starts the chat of a new project in the folder the engine saved, not in the picked link', async () => {
+    selectDesktopPaths.mockResolvedValue(['/links/site'])
+
+    await expect(openFolderAsProject()).resolves.toBe(true)
+    expect($startWorkSessionRequest.get()?.path).toBe('/work/site')
+  })
+
+  it('changes nothing when the folder picker is cancelled', async () => {
+    selectDesktopPaths.mockResolvedValue([])
+
+    await expect(openFolderAsProject()).resolves.toBe(false)
+    expect(request).not.toHaveBeenCalled()
+    expect($projectScope.get()).toBe(ALL_PROJECTS)
+    expect($startWorkSessionRequest.get()).toBeNull()
+  })
+
+  it('says why a folder is refused and starts no chat in it', async () => {
+    selectDesktopPaths.mockResolvedValue(['/home/me'])
+    request.mockRejectedValue(new Error('Open a project folder first'))
+
+    await expect(openFolderAsProject()).resolves.toBe(false)
+    expect(notify).toHaveBeenCalledWith(expect.objectContaining({ message: 'Open a project folder first' }))
+    expect($projectScope.get()).toBe(ALL_PROJECTS)
+    expect($startWorkSessionRequest.get()).toBeNull()
   })
 })
 

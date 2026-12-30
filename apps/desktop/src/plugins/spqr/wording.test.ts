@@ -1,8 +1,10 @@
-import { describe, expect, it } from 'vitest'
-
-import { resolveTranslations, TRANSLATIONS } from '@/i18n'
+import { resolveTranslations, TRANSLATIONS } from '@hermes/plugin-sdk'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { applySpqrWording, rewriteCatalog, spqrWordingAnyLocale, spqrWordingEnglish } from './wording'
+
+const render = (text: ((name: string) => string) | string, name: string) =>
+  typeof text === 'function' ? text(name) : text
 
 describe('spqrWordingEnglish', () => {
   it('renames the app', () => {
@@ -71,5 +73,86 @@ describe('applySpqrWording', () => {
     expect(flat).not.toContain('Hermes Desktop')
     expect(JSON.stringify(resolveTranslations('en'))).toContain('About SPQR')
     expect(flat).toContain('Hermes Cloud')
+  })
+})
+
+describe('the agent the chat hands work to', () => {
+  const spqrDesktop = window.spqrDesktop
+
+  afterEach(() => {
+    window.spqrDesktop = spqrDesktop
+    vi.resetModules()
+  })
+
+  const agentLabels = async () => {
+    vi.resetModules()
+    const i18n = await import('@/i18n')
+    const wording = await import('./wording')
+    wording.applySpqrWording()
+
+    return Object.values(i18n.TRANSLATIONS).map(catalog => [
+      catalog.statusStack.coding.agentShip,
+      ...catalog.composer.newSessionPlaceholders
+    ])
+  }
+
+  it('names SPQR, not Hermes, in the projects sidebar of the SPQR product', async () => {
+    window.spqrDesktop = { identity: 'spqr' } as Window['spqrDesktop']
+    await agentLabels()
+    const { TRANSLATIONS: catalogs } = await import('@/i18n')
+
+    expect(catalogs.en.sidebar.projects.deleteConfirm).toBe(
+      "This removes the saved project from SPQR. If its folder has no git, SPQR's own undo copy of it goes too, so changes made before now can no longer be undone. The files in the folder stay, and so do git repos and worktrees."
+    )
+    expect(Object.values(catalogs).filter(catalog => catalog.sidebar.projects.deleteConfirm.includes('Hermes'))).toEqual([])
+  })
+
+  it('never calls the agent Hermes in the chat, the sidebar and Review of the SPQR product', async () => {
+    window.spqrDesktop = { identity: 'spqr' } as Window['spqrDesktop']
+    await agentLabels()
+    const { TRANSLATIONS: catalogs } = await import('@/i18n')
+    const { errorLayers, errorLayerBodies } = catalogs.en.assistant.thread
+
+    expect(errorLayers.generic).toBe("SPQR couldn't finish this reply")
+    expect(errorLayerBodies.generic).toContain('while SPQR was replying')
+    expect(catalogs.en.composer.placeholderStarting).toBe('Starting SPQR...')
+    expect(catalogs.en.composer.commandDescs['/version']).toBe('Show Hermes Agent version')
+    expect(catalogs.en.assistant.catalogInstall.requiresHermes('>=1')).toBe('Hermes >=1')
+    expect(render(catalogs.en.assistant.thread.errorCodes.agent_refused.title, 'Hermes')).toBe('Hermes was not started')
+
+    for (const { assistant, preview, prompts, sidebar, statusStack } of Object.values(catalogs)) {
+      const texts = JSON.stringify([assistant, preview, prompts, sidebar, statusStack]).replace(/"\w+":/g, '')
+
+      expect(texts).not.toMatch(/Hermes(?! (Agent|Cloud))/)
+    }
+  })
+
+  it('calls chats outside every project "No project" in the SPQR product, in every locale', async () => {
+    window.spqrDesktop = { identity: 'spqr' } as Window['spqrDesktop']
+    await agentLabels()
+    const { TRANSLATIONS: catalogs } = await import('@/i18n')
+
+    expect(catalogs.en.sidebar.projects.home).toBe('No project')
+
+    for (const catalog of Object.values(catalogs)) {
+      expect(catalog.sidebar.projects.home).toBe(catalog.sidebar.projects.noProject)
+    }
+  })
+
+  it('is SPQR in the SPQR product, in every locale', async () => {
+    window.spqrDesktop = { identity: 'spqr' } as Window['spqrDesktop']
+    const labels = await agentLabels()
+
+    expect(labels[0]).toContain('Ask SPQR to open PR')
+    expect(labels[0]).toContain('Give SPQR a task')
+    expect(labels.flat().filter(label => label.includes('Hermes'))).toEqual([])
+  })
+
+  it('stays Hermes in the ordinary Hermes app', async () => {
+    window.spqrDesktop = undefined
+    const labels = await agentLabels()
+
+    expect(labels[0]).toContain('Ask Hermes to open PR')
+    expect(labels[0]).toContain('Give Hermes a task')
   })
 })

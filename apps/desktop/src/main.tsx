@@ -34,6 +34,7 @@ import { installClipboardShim } from './lib/clipboard'
 import { queryClient } from './lib/query-client'
 import { installRendererAnimationPauseState } from './lib/renderer-loop-pause'
 import { installSelectionCopyColorGuard } from './lib/selection-copy-colors'
+import { isSpqrDesktop } from './lib/spqr-desktop'
 import { ThemeProvider } from './themes/context'
 
 installClipboardShim()
@@ -52,9 +53,14 @@ if (import.meta.env.MODE !== 'production' || import.meta.env.VITE_PERF_PROBE ===
 
 const winParam = new URLSearchParams(window.location.search).get('win')
 
-// SPQR: the Bridge is the home screen. A main window that opens on the bare root
-// (no session or page in the hash) lands on the Bridge; New chat still works after.
-if (!winParam && (window.location.hash === '' || window.location.hash === '#' || window.location.hash === '#/')) {
+// The Atrium is the home screen: a main window that opens on the bare root (no
+// session or page in the hash) lands there. In the SPQR app the Atrium has its own
+// window, so the chat window opens on a new chat.
+if (isSpqrDesktop()) {
+  if (window.location.hash === '#/bridge') {
+    window.location.hash = '#/'
+  }
+} else if (!winParam && (window.location.hash === '' || window.location.hash === '#' || window.location.hash === '#/')) {
   window.location.hash = '#/bridge'
 }
 

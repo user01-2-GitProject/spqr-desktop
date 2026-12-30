@@ -301,6 +301,25 @@ describe('code-keyed error card copy and actions', () => {
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
   })
 
+  it('says why SPQR did not start the agent, in the card itself and without telling to retry', async () => {
+    const reason = 'The project folder /work/gone is missing'
+
+    render(
+      <Harness
+        assistant={failedMessage(
+          { code: 'agent_refused', layer: 'runtime', message: reason, providerLabel: 'Codex', retryable: false },
+          `Codex was not started. ${reason}`
+        )}
+      />
+    )
+
+    expect(await screen.findByText('Codex was not started')).toBeTruthy()
+    expect(screen.getByText(reason)).toBeTruthy()
+    expect(screen.queryByText(/pick another agent/)).toBeNull()
+    expect(screen.queryByText('Details')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+  })
+
   it('names the provider and keeps Retry for a rate limit', async () => {
     render(
       <Harness
@@ -326,6 +345,20 @@ describe('code-keyed error card copy and actions', () => {
 
     expect(await screen.findByText(en.assistant.thread.errorLayers.generic)).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy()
+  })
+
+  it('offers no diagnostics upload in SPQR, whose engine cannot send one', async () => {
+    const desktop = window.hermesDesktop
+    window.hermesDesktop = { ...desktop, deepLinkSchemes: ['spqr'] } as Window['hermesDesktop']
+
+    try {
+      render(<Harness assistant={failedMessage({})} />)
+
+      expect(await screen.findByRole('button', { name: en.assistant.thread.errorCopyDiagnostics })).toBeTruthy()
+      expect(screen.queryByRole('button', { name: en.assistant.thread.errorSendDiagnostics })).toBeNull()
+    } finally {
+      window.hermesDesktop = desktop
+    }
   })
 })
 

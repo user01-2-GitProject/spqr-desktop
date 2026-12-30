@@ -5,6 +5,8 @@ export interface BridgeStatus {
   daemonRunning: boolean
   scriptFound: boolean
   slots: string[]
+  /** Slots that have a token but that Rubicon does not know yet. */
+  waitingSlots?: string[]
   defaultWorkspace?: string
   forumWorkspace?: string
 }
@@ -17,6 +19,33 @@ export interface BridgeAgent {
   write_possible_with_grant: boolean
   description: string
   limitations: string[]
+  /** Missing from a Bridge that has no agent switches. */
+  status?: AgentState
+}
+
+export type AgentState = 'on' | 'off' | 'out_of_usage' | 'not_set_up'
+
+export interface AgentSwitch {
+  id: string
+  state: AgentState
+  /** False when the running Bridge could not be asked whether the agent has usage left. */
+  usageKnown: boolean
+  programMissing: boolean
+  /** Runs outside every sandbox, so turning it on asks the user first. */
+  unconfined: boolean
+}
+
+export interface AgentSwitches {
+  agents: AgentSwitch[]
+  /** Why there is nothing to switch. */
+  problem?: string
+  note?: string
+}
+
+export interface AgentSwitchApi {
+  list(): Promise<AgentSwitches>
+  /** Works only during the user's own click on that switch. */
+  set(agent: string, enabled: boolean): Promise<AgentSwitches>
 }
 
 export interface BridgeAgents {
@@ -91,5 +120,7 @@ export interface BridgeApi {
   get(input: { slot: string; task_id: string; wait_seconds?: number }): Promise<BridgeTask>
   cancel(input: { slot: string; task_id: string }): Promise<BridgeTask>
   jobs(): Promise<StoredJob[]>
+  /** Slots whose jobs could not be read in the last `jobs()` call. */
+  unreadJobSlots?(): Promise<string[]>
   writeForumTopic(input: { slug: string; markdown: string }): Promise<{ path: string }>
 }

@@ -5,11 +5,13 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
+import { cleanWork } from './shown.mjs'
+
 export const STORE_VERSION = 1
 export const MAX_SAVED_SESSIONS = 50
 
 // The fields worth keeping. Runtime-only state (running, the live id) is rebuilt on load.
-const KEPT = ['stored', 'cwd', 'brain', 'model', 'title', 'messages', 'resume', 'started', 'lastActive', 'access']
+const KEPT = ['stored', 'cwd', 'brain', 'model', 'title', 'messages', 'resume', 'started', 'lastActive', 'access', 'noUndo']
 
 function valid(s) {
   return s && typeof s === 'object' && typeof s.stored === 'string' && s.stored && Array.isArray(s.messages)
@@ -27,6 +29,11 @@ function cleanMessage(m) {
     at: Number.isFinite(m.at) ? m.at : 0
   }
   if (typeof m.access === 'string') out.access = m.access
+  if (Array.isArray(m.files)) out.files = m.files.filter(f => typeof f === 'string')
+
+  const work = cleanWork(m.work)
+
+  if (work) out.work = work
   return out
 }
 

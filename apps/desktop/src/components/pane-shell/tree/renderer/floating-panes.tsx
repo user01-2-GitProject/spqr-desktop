@@ -30,8 +30,9 @@ import { cn } from '@/lib/utils'
 import { modeLayout } from '@/store/interface-mode'
 
 import { hiddenPaneProps, PaneLifecycleContext, PaneVisibleContext } from '../../pane-visibility'
-import { $hiddenTreePanes, closeTreePane, setSpqrWindowHidden, setTreePaneHidden } from '../store'
 import { $spqrFloatingVisible, $spqrFloatingWindowIds, SPQR_OVERLAY_WINDOW_IDS, SPQR_STABLE_WINDOW_IDS } from '../spqr-floating-state'
+import { $hiddenTreePanes, closeTreePane, setSpqrWindowHidden, setTreePaneHidden } from '../store'
+
 import {
   anchoredRect,
   clampFloatingRect,
@@ -42,7 +43,6 @@ import {
   type FloatingRect,
   type FloatingViewport,
   moveFloatingRect,
-  reflowRect,
   type ResizeEdge,
   resizeFloatingRect
 } from './floating-rect'
@@ -61,7 +61,7 @@ interface StoredRect extends Partial<FloatingRect> {
 }
 
 interface FloatingState {
-  version: 3
+  version: 4
   rects: Record<string, StoredRect>
 }
 
@@ -69,6 +69,10 @@ interface FloatingState {
  *  `spqr:chats` is the OLD stacked column, which would land exactly on top of
  *  the new Feynman window; both are re-tiled once, together. */
 const SPLIT_WINDOWS: readonly string[] = ['spqr:chats', 'spqr:feynman']
+
+/** The left windows v4 re-tiled when the projects sidebar joined them: a v3 rect
+ *  for `sessions` is the old Rooms window, which left no place for its new one. */
+const LEFT_WINDOWS: readonly string[] = ['sessions', 'spqr:command']
 
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
 
@@ -128,11 +132,12 @@ export function raisedRanks(
   const untouched = soft && !overlays.has(paneId)
     ? new Set(windowIds.filter(id => overlays.has(id) && !finite(rects[id]?.z)))
     : new Set<string>()
+
   const ordered = stackingOrder(windowIds, rects, overlays)
     .filter(id => id !== paneId && !untouched.has(id))
     .concat(paneId)
 
-  if (ordered.at(-1) === paneId && rects[paneId]?.z === ordered.length - 1) {
+  if (ordered.every((id, z) => rects[id]?.z === z)) {
     return null
   }
 
@@ -147,9 +152,11 @@ export function raisedRanks(
 const floatingCodec: Codec<FloatingState> = {
   decode(raw) {
     const parsed = JSON.parse(raw) as unknown
+
     const described = parsed && typeof parsed === 'object' && !Array.isArray(parsed) && 'rects' in parsed
       ? parsed as { rects?: unknown, version?: unknown }
       : { rects: parsed }
+
     const source = described.rects
     const rects: Record<string, StoredRect> = {}
 
@@ -163,10 +170,15 @@ const floatingCodec: Codec<FloatingState> = {
         const rect: StoredRect = {}
 
         if (finite(entry.x)) {rect.x = entry.x}
+
         if (finite(entry.y)) {rect.y = entry.y}
+
         if (finite(entry.width) && entry.width > 0) {rect.width = entry.width}
+
         if (finite(entry.height) && entry.height > 0) {rect.height = entry.height}
+
         if (finite(entry.z)) {rect.z = entry.z}
+
         if (entry.collapsed === true) {rect.collapsed = true}
         rects[id] = rect
       }
@@ -178,27 +190,27 @@ const floatingCodec: Codec<FloatingState> = {
     // stacking rank and collapse state survive) and everything else keeps the
     // exact place the user left it. Bounded on the version, so a later drag is
     // never mistaken for legacy state.
-    if (!(finite(described.version) && described.version >= 3)) {
-      for (const id of SPLIT_WINDOWS) {
-        const rect = rects[id]
+    const version = finite(described.version) ? described.version : 0
 
-        if (rect) {
-          delete rect.x
-          delete rect.y
-          delete rect.width
-          delete rect.height
-        }
+    for (const id of [...(version < 3 ? SPLIT_WINDOWS : []), ...(version < 4 ? LEFT_WINDOWS : [])]) {
+      const rect = rects[id]
+
+      if (rect) {
+        delete rect.x
+        delete rect.y
+        delete rect.width
+        delete rect.height
       }
     }
 
-    return { version: 3, rects: normalizeRanks(rects) }
+    return { version: 4, rects: normalizeRanks(rects) }
   },
   encode: value => JSON.stringify(value)
 }
 
 const $floatingState = modeLayout.atom<FloatingState>(
   LAYOUT_KEYS.floating,
-  () => ({ version: 3, rects: {} }),
+  () => ({ version: 4, rects: {} }),
   floatingCodec,
   true
 )
@@ -247,6 +259,15 @@ function isDynamicWindow(id: string) {
   return ['session-tile:', 'preview-tile:', 'route-tile:'].some(prefix => id.startsWith(prefix))
 }
 
+function hideSpqrWindow(id: string) {
+  // Remembered across launches: SPQR starts with the windows the user left.
+  setSpqrWindowHidden(id, true)
+
+  if (id.startsWith('spqr:settings-')) {
+    window.dispatchEvent(new CustomEvent('spqr:settings-window-hidden', { detail: id }))
+  }
+}
+
 type Interaction = {
   edges?: ReadonlySet<ResizeEdge>
   pointerX: number
@@ -286,18 +307,19 @@ function FloatingPane({ pane, rect, otherRects, spqr, viewport, windowIds, overl
   const stableHosts = useStablePaneHosts()
   const title = chrome.tabTitle?.() ?? pane.title ?? pane.id
   const titleText = chrome.tabTitleText?.() ?? pane.title ?? pane.id
+
   const minimum = {
     width: floatingPx(chrome.minWidth, DEFAULT_MINIMUM.width),
     height: floatingPx(chrome.minHeight, DEFAULT_MINIMUM.height)
   }
 
-  const update = useCallback((next: FloatingRect, extra?: StoredRect) => {
+  const update = useCallback((next: StoredRect) => {
     const current = $floatingState.get()
     $floatingState.set({
-      version: 3,
+      version: 4,
       rects: {
         ...current.rects,
-        [pane.id]: { ...current.rects[pane.id], ...next, ...extra }
+        [pane.id]: { ...current.rects[pane.id], ...next }
       }
     })
   }, [pane.id])
@@ -310,7 +332,7 @@ function FloatingPane({ pane, rect, otherRects, spqr, viewport, windowIds, overl
       return
     }
 
-    const next = { version: 3 as const, rects }
+    const next = { version: 4 as const, rects }
     $floatingState.set(next)
     persistFloatingState(next)
   }, [overlays, pane.id, windowIds])
@@ -355,6 +377,7 @@ function FloatingPane({ pane, rect, otherRects, spqr, viewport, windowIds, overl
 
     const dx = event.clientX - active.pointerX
     const dy = event.clientY - active.pointerY
+
     const next = active.edges
       ? resizeFloatingRect(active.start, active.edges, dx, dy, minimum, viewport, otherRects, !event.altKey)
       : spqr
@@ -375,7 +398,7 @@ function FloatingPane({ pane, rect, otherRects, spqr, viewport, windowIds, overl
   }
 
   const toggleCollapsed = () => {
-    update(rect, { collapsed: !collapsed })
+    update({ collapsed: !collapsed })
     queueMicrotask(() => persistFloatingState())
   }
 
@@ -383,14 +406,9 @@ function FloatingPane({ pane, rect, otherRects, spqr, viewport, windowIds, overl
     if (isDynamicWindow(pane.id)) {
       closeTreePane(pane.id)
     } else if (spqr) {
-      // Remembered across launches: SPQR starts with the windows the user left.
-      setSpqrWindowHidden(pane.id, true)
+      hideSpqrWindow(pane.id)
     } else {
       setTreePaneHidden(pane.id, true)
-    }
-
-    if (pane.id.startsWith('spqr:settings-')) {
-      window.dispatchEvent(new CustomEvent('spqr:settings-window-hidden', { detail: pane.id }))
     }
 
     persistFloatingState()
@@ -491,6 +509,7 @@ export function FloatingPanes({ treePaneIds }: { treePaneIds?: readonly string[]
   const spqr = treePaneIds !== undefined
   const [viewport, setViewport] = useState(viewportNow)
   const treeIds = useMemo(() => new Set(treePaneIds), [treePaneIds])
+
   const floating = useMemo(
     () => panes.filter(pane =>
       // In SPQR every tree pane is a window, and so is a pane authored as a
@@ -501,7 +520,9 @@ export function FloatingPanes({ treePaneIds }: { treePaneIds?: readonly string[]
     ),
     [hidden, onboardingActive, panes, spqr, treeIds]
   )
+
   const windowIds = useMemo(() => floating.map(pane => pane.id), [floating])
+
   // Classic floating cards keep their authored corner + size (anchoredRect
   // below); only tree panes take part in the SPQR default arrangement.
   const defaults = useMemo(
@@ -510,6 +531,7 @@ export function FloatingPanes({ treePaneIds }: { treePaneIds?: readonly string[]
       : {},
     [floating, spqr, viewport]
   )
+
   const overlays = useMemo(
     () => new Set([
       ...SPQR_OVERLAY_WINDOW_IDS,
@@ -517,17 +539,22 @@ export function FloatingPanes({ treePaneIds }: { treePaneIds?: readonly string[]
     ]),
     [floating]
   )
+
   const ranks = useMemo(
     () => Object.fromEntries(stackingOrder(windowIds, state.rects, overlays).map((id, rank) => [id, rank])),
     [overlays, state.rects, windowIds]
   )
+
   const rects = useMemo(() => Object.fromEntries(floating.map(pane => {
     const chrome = paneChrome(pane)
+
     const authored = {
       width: floatingPx(chrome.width, DEFAULT_SIZE.width),
       height: floatingPx(chrome.height, DEFAULT_SIZE.height)
     }
+
     let fallback = defaults[pane.id] ?? anchoredRect(chrome.anchor ?? 'top-right', authored, viewport)
+
     if (pane.id.startsWith('spqr:settings-')) {
       const index = floating.filter(item => item.id.startsWith('spqr:settings-')).findIndex(item => item.id === pane.id)
       fallback = clampWindowRect({ ...fallback, x: fallback.x + index * 28, y: fallback.y + index * 28 }, viewport)
@@ -546,11 +573,13 @@ export function FloatingPanes({ treePaneIds }: { treePaneIds?: readonly string[]
       // app window shrinks, and growing it again could never undo that.
       if (!spqr) {
         const current = $floatingState.get()
+
         const nextRects = Object.fromEntries(Object.entries(current.rects).map(([id, rect]) => [
           id,
           hasStoredGeometry(rect) ? { ...rect, ...clampWindowRect(rect, nextViewport) } : rect
         ]))
-        const next = { version: 3 as const, rects: nextRects }
+
+        const next = { version: 4 as const, rects: nextRects }
 
         $floatingState.set(next)
         persistFloatingState(next)
@@ -560,6 +589,7 @@ export function FloatingPanes({ treePaneIds }: { treePaneIds?: readonly string[]
     }
 
     window.addEventListener('resize', resize)
+
     return () => window.removeEventListener('resize', resize)
   }, [spqr])
 
@@ -568,6 +598,7 @@ export function FloatingPanes({ treePaneIds }: { treePaneIds?: readonly string[]
     .map(pane => pane.id)
     .sort()
     .join('\0')
+
   const menuIds = useMemo(() => {
     const registered = new Set(panes.map(pane => pane.id))
 
@@ -577,6 +608,7 @@ export function FloatingPanes({ treePaneIds }: { treePaneIds?: readonly string[]
       ...panes.filter(pane => paneChrome(pane).placement === FLOATING_PLACEMENT).map(pane => pane.id)
     ])
   }, [panes, treePaneIds])
+
   const menuKey = [...menuIds].sort().join('\0')
 
   useEffect(() => {
@@ -608,14 +640,52 @@ export function FloatingPanes({ treePaneIds }: { treePaneIds?: readonly string[]
     }
 
     const reset = () => {
-      const next = { version: 3 as const, rects: {} }
+      const next = { version: 4 as const, rects: {} }
       $floatingState.set(next)
       persistFloatingState(next)
     }
 
     window.addEventListener('spqr:floating-reset', reset)
+
     return () => window.removeEventListener('spqr:floating-reset', reset)
   }, [spqr])
+
+  useEffect(() => {
+    const fold = (ids: readonly string[], collapsed: boolean) => {
+      const current = $floatingState.get().rects
+      const next = { version: 4 as const, rects: { ...current, ...Object.fromEntries(ids.map(id => [id, { ...current[id], collapsed }])) } }
+      $floatingState.set(next)
+      persistFloatingState(next)
+    }
+
+    const onFold = (event: Event) => {
+      const folded = (event as CustomEvent<boolean>).detail
+      fold(folded ? windowIds : Object.keys($floatingState.get().rects), folded)
+    }
+
+    const onOpen = (event: Event) => {
+      const id = (event as CustomEvent<string>).detail
+      const rects = raisedRanks(windowIds, $floatingState.get().rects, id, overlays)
+
+      if (rects) {
+        $floatingState.set({ version: 4, rects })
+      }
+
+      fold([id], false)
+    }
+
+    const onHide = () => windowIds.forEach(hideSpqrWindow)
+
+    window.addEventListener('spqr:floating-hide', onHide)
+    window.addEventListener('spqr:floating-fold', onFold)
+    window.addEventListener('spqr:floating-open', onOpen)
+
+    return () => {
+      window.removeEventListener('spqr:floating-hide', onHide)
+      window.removeEventListener('spqr:floating-fold', onFold)
+      window.removeEventListener('spqr:floating-open', onOpen)
+    }
+  }, [overlays, windowIds])
 
   if (floating.length === 0) {
     return null
@@ -634,11 +704,11 @@ export function FloatingPanes({ treePaneIds }: { treePaneIds?: readonly string[]
         <FloatingPane
           key={pane.id}
           otherRects={windowIds.filter(id => id !== pane.id).map(id => rects[id]!)}
+          overlays={overlays}
           pane={pane}
           rect={rects[pane.id]!}
           spqr={spqr}
           viewport={viewport}
-          overlays={overlays}
           windowIds={windowIds}
           z={ranks[pane.id] ?? 0}
         />

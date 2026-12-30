@@ -112,8 +112,15 @@
   min-height: 0;
   flex-direction: column;
   gap: 0.875rem;
-  color: #f1e5cc;
+  --spqr-level-ink: var(--ui-text-primary);
+  --spqr-level-muted: var(--ui-text-secondary);
+  color: var(--spqr-level-ink);
   overflow: hidden;
+}
+
+.spqr-home-viewport .spqr-game-level {
+  --spqr-level-ink: #f1e5cc;
+  --spqr-level-muted: #d7b46a;
 }
 
 .spqr-game-level-heading {
@@ -129,7 +136,7 @@
 }
 
 .spqr-game-level-heading span {
-  color: #f0c86e;
+  color: var(--spqr-level-muted);
   font: 700 0.625rem var(--spqr-display);
   letter-spacing: 0.16em;
 }
@@ -141,7 +148,7 @@
 .spqr-game-level-heading p {
   max-width: 28rem;
   margin: 0;
-  color: #d3c4a8;
+  color: var(--spqr-level-muted);
   font-size: 0.75rem;
   line-height: 1.5;
   text-align: right;
@@ -232,7 +239,7 @@
   display: flex;
   justify-content: space-between;
   gap: 1rem;
-  color: #d7b46a;
+  color: var(--spqr-level-muted);
   font: 600 0.625rem var(--spqr-display);
   letter-spacing: 0.1em;
 }

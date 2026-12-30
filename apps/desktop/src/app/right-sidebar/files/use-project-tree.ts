@@ -2,7 +2,7 @@ import { useStore } from '@nanostores/react'
 import { atom } from 'nanostores'
 import { useCallback, useEffect, useMemo } from 'react'
 
-import { desktopFsCacheKey } from '@/lib/desktop-fs'
+import { desktopFsCacheKey, isDesktopFsRemoteMode } from '@/lib/desktop-fs'
 import { $connection } from '@/store/session'
 import { $workspaceChangeTick, consumeWorkspaceChange } from '@/store/workspace-events'
 
@@ -393,6 +393,9 @@ async function revalidateTree(
   )
 }
 
+const loadedDirs = (nodes: TreeNode[]): string[] =>
+  nodes.flatMap(node => (node.children && !node.loading ? [node.id, ...loadedDirs(node.children)] : []))
+
 /**
  * Lazy-loads a directory tree rooted at `cwd`. Children are fetched on first
  * expand and cached in this feature-owned atom so unrelated chat rerenders or
@@ -563,6 +566,50 @@ export function useProjectTree(cwd: string): UseProjectTreeResult {
 
     return () => window.clearTimeout(timer)
   }, [connectionKey, cwd, state.cwd, state.requestId, state.rootError])
+
+  // Files also change without a tool event: by the user, a dev server, or an agent that reports none.
+  const watched =
+    state.cwd === cwd && state.loaded && !state.rootError && !isDesktopFsRemoteMode()
+      ? [effectiveCwd, ...loadedDirs(state.data)].join('\0')
+      : ''
+
+  useEffect(() => {
+    const desktop = window.hermesDesktop
+
+    if (!watched || !desktop?.watchDirectory) {
+      return
+    }
+
+    const dirs = new Map<string, string>()
+    let stopped = false
+
+    const unsubscribe = desktop.onPreviewFileChanged(({ id }) => {
+      const dir = dirs.get(id)
+
+      if (dir) {
+        void revalidateTree(cwd, { dirs: [dir], full: false }, connectionKey)
+      }
+    })
+
+    for (const dir of watched.split('\0')) {
+      void desktop
+        .watchDirectory(dir)
+        .then(({ id }) => {
+          if (stopped) {
+            void desktop.stopPreviewFileWatch(id)
+          } else {
+            dirs.set(id, dir)
+          }
+        })
+        .catch(() => undefined)
+    }
+
+    return () => {
+      stopped = true
+      unsubscribe()
+      dirs.forEach((_dir, id) => void desktop.stopPreviewFileWatch(id))
+    }
+  }, [connectionKey, cwd, watched])
 
   // While showing the fallback root, quietly re-probe the session's real cwd
   // (a worktree re-created, a checkout restored) and switch back when it

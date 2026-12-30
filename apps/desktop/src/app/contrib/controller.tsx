@@ -41,7 +41,6 @@ import { registry } from '@/contrib/registry'
 import { discoverRuntimePlugins } from '@/contrib/runtime-loader'
 import { LocalizedTabTitle, translateNow } from '@/i18n'
 import { NEW_SESSION_TITLE, sessionTitle as storedSessionTitle } from '@/lib/chat-runtime'
-import { ForumMenu } from '@/plugins/spqr/CommandPane'
 import {
   Download,
   FileText,
@@ -128,7 +127,7 @@ import { WorkspacePageHeaderHostContext } from './workspace-page-header'
 
 const SPQR_DESKTOP = window.hermesDesktop?.deepLinkSchemes?.includes('spqr') ?? false
 /** SPQR's name for the Home window when no conversation is loaded (Jimmy, 2026-11-19). */
-const SPQR_HOME_TITLE = 'Atrium'
+const SPQR_CHAT_TITLE = 'Chat'
 
 /**
  * Stripped-down app root (bb/contrib-areas) on the layout TREE model, mounting
@@ -201,7 +200,7 @@ registry.registerMany([
     area: 'panes',
     // String fallback only (menus, drag ghosts); the tab itself renders
     // `tabTitle` below so the strip follows `display.language` once it loads.
-    title: SPQR_DESKTOP ? 'ROOMS' : translateNow('sidebar.sessions'),
+    title: SPQR_DESKTOP ? 'PROJECTS' : translateNow('sidebar.sessions'),
     // Collapsible: leaves the grid on narrow viewports (edge overlay instead).
     // dock: where a RE-ADOPTED pane lands (healed from a stale dismissal) —
     // its default-ish spot beside main, not a random same-placement stack.
@@ -213,20 +212,20 @@ registry.registerMany([
       // Standing chrome: no close gestures at all — the tab is shown/hidden
       // (zone menu Show/Hide rows + the auto-registered ⌘K toggle below).
       hideOnly: true,
-      tabTitle: () => SPQR_DESKTOP ? 'ROOMS' : <LocalizedTabTitle select={t => t.sidebar.sessions} />,
-      tabTitleText: () => SPQR_DESKTOP ? 'ROOMS' : translateNow('sidebar.sessions'),
+      tabTitle: () => SPQR_DESKTOP ? 'PROJECTS' : <LocalizedTabTitle select={t => t.sidebar.sessions} />,
+      tabTitleText: () => SPQR_DESKTOP ? 'PROJECTS' : translateNow('sidebar.sessions'),
       width: `${SIDEBAR_DEFAULT_WIDTH}px`,
       minWidth: `${SIDEBAR_DEFAULT_WIDTH}px`,
       maxWidth: `${SIDEBAR_MAX_WIDTH}px`
     },
-    render: () => SPQR_DESKTOP ? <ForumMenu /> : <WiredPane part="sidebar" />
+    render: () => <WiredPane part="sidebar" />
   },
   {
     id: 'workspace',
     area: 'panes',
     // Live-retitled to the loaded session by syncWorkspaceTitle below. In SPQR
-    // the empty Home window is the Atrium, not a "New session".
-    title: SPQR_DESKTOP ? SPQR_HOME_TITLE : NEW_SESSION_TITLE,
+    // the empty chat window is the Chat, not a "New session".
+    title: SPQR_DESKTOP ? SPQR_CHAT_TITLE : NEW_SESSION_TITLE,
     data: {
       placement: 'main',
       minWidth: '22vw',
@@ -287,6 +286,7 @@ registry.registerMany([
       placement: 'right',
       collapsible: true,
       revealAliases: [REVIEW_PANE_ID],
+      ...(SPQR_DESKTOP ? { height: '560px', minHeight: '420px' } : {}),
       width: FILE_BROWSER_DEFAULT_WIDTH,
       minWidth: FILE_BROWSER_MIN_WIDTH,
       maxWidth: FILE_BROWSER_MAX_WIDTH,
@@ -508,7 +508,7 @@ const syncWorkspaceTitle = () => {
     // A bot chat reads as its BOT: every canonical Bot Chat is stored under
     // the same name, which told two open bots apart by nothing (#99152).
     title: workspaceOwnerTitle(
-      stored ? storedSessionTitle(stored) : SPQR_DESKTOP ? SPQR_HOME_TITLE : NEW_SESSION_TITLE,
+      stored ? storedSessionTitle(stored) : SPQR_DESKTOP ? SPQR_CHAT_TITLE : NEW_SESSION_TITLE,
       selected ? $botChatScopes.get()[selected] : undefined
     ),
     data: {

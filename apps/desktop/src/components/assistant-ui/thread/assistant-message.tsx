@@ -64,6 +64,7 @@ import {
 } from '@/lib/icons'
 import { extractPreviewTargets } from '@/lib/preview-targets'
 import { markAssistantIdSpoken } from '@/lib/spoken-reply'
+import { isSpqrDesktop } from '@/lib/spqr-desktop'
 import { useEnterAnimation } from '@/lib/use-enter-animation'
 import { cn } from '@/lib/utils'
 import { playSpeechText, stopVoicePlayback } from '@/lib/voice-playback'
@@ -611,7 +612,7 @@ const ErrorCardHeadline: FC = () => {
     <>
       <div className="font-medium">{title}</div>
       <div>{body}</div>
-      {errorText && (
+      {errorText && surface?.code !== 'agent_refused' && (
         <details className="mt-0.5 min-w-0 text-[0.72rem] opacity-70">
           <summary className="cursor-pointer select-none">{t.assistant.thread.errorDetails}</summary>
           <div className="wrap-anywhere mt-0.5 whitespace-pre-wrap font-mono">{errorText}</div>
@@ -1008,10 +1009,12 @@ const ErrorRecoveryActions: FC = () => {
           {remoteConnection ? copy.errorOpenDesktopLogs : copy.errorOpenLogs}
         </button>
       )}
-      <button className="aui-error-action" onClick={() => requestSendDiagnostics(diagnosticsText())} type="button">
-        <Upload className="size-3" />
-        {copy.errorSendDiagnostics}
-      </button>
+      {!isSpqrDesktop() && (
+        <button className="aui-error-action" onClick={() => requestSendDiagnostics(diagnosticsText())} type="button">
+          <Upload className="size-3" />
+          {copy.errorSendDiagnostics}
+        </button>
+      )}
       <CopyButton
         appearance="inline"
         className="aui-error-action"

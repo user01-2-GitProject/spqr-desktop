@@ -1,12 +1,5 @@
-import { atom } from 'nanostores'
-
 export const BRIDGE_BOTS_KEY = 'spqr-bridge:bots:v1'
 export const BRIDGE_BOTS_EVENT = 'spqr-bridge:bots-change'
-export const $bridgeBotCreateRequested = atom(false)
-
-export function requestBridgeBotCreation() {
-  $bridgeBotCreateRequested.set(true)
-}
 
 export interface BridgeBot {
   defaultAccess: 'read_only' | 'write'

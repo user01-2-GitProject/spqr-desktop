@@ -28,6 +28,7 @@ import {
 } from '@/lib/icons'
 import { isEditableTarget } from '@/lib/keybinds/combo'
 import { typeToFocusChar } from '@/lib/keybinds/composer-focus-keys'
+import { HERMES_ONLY_SETTINGS, isSpqrDesktop } from '@/lib/spqr-desktop'
 import { cn } from '@/lib/utils'
 import { $commandPaletteOpen, openCommandPalettePage } from '@/store/command-palette'
 import { confirm } from '@/store/confirm'
@@ -86,6 +87,10 @@ const SETTINGS_VIEWS: readonly SettingsViewId[] = [
   'about'
 ]
 
+const hiddenInSpqr = (view: string) => isSpqrDesktop() && HERMES_ONLY_SETTINGS.has(view)
+
+const ROUTED_VIEWS = SETTINGS_VIEWS.filter(view => !hiddenInSpqr(view))
+
 // Pages that take nothing but the resolved sub-page.
 const SUBPAGE_VIEWS: Partial<Record<SettingsViewId, ComponentType<{ subpage?: string }>>> = {
   'config:appearance': AppearanceSettings,
@@ -117,7 +122,7 @@ export function SettingsView({ onClose, onConfigSaved, onMainModelChanged, pinne
     }
   }, [navigate, search])
 
-  const [routedView] = useRouteEnumParam('tab', SETTINGS_VIEWS, 'config:model' as SettingsViewId)
+  const [routedView] = useRouteEnumParam('tab', ROUTED_VIEWS, 'config:model' as SettingsViewId)
   const activeView = pinnedView ?? routedView
 
   useEffect(() => recordFeatureUse(settingsArea(activeView)), [activeView])
@@ -581,7 +586,8 @@ export function SettingsView({ onClose, onConfigSaved, onMainModelChanged, pinne
   )
 
   const activeWindowId = `spqr:settings-${activeView.replaceAll(':', '-')}`
-  const navigation = pinnedView ? (activeGroup ? [activeGroup] : []) : navGroups
+  const listedGroups = navGroups.filter(group => !hiddenInSpqr(group.id))
+  const navigation = pinnedView ? (activeGroup ? [activeGroup] : []) : listedGroups
   const footer = !pinnedView || pinnedView === 'config:model' || pinnedView === 'config:advanced' ? navFooter : undefined
   const splitView = (
     <OverlaySplitLayout>

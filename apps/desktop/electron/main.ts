@@ -42,12 +42,12 @@ import {
 } from 'electron'
 import type { Session } from 'electron'
 
+import { startSpqrEngine } from '../spqr-engine/server.mjs'
 import { registerBridgeIpc } from '../src/plugins/spqr/native/bridge-ipc'
 import { BridgeService, defaultBridgePaths } from '../src/plugins/spqr/native/bridge-service'
+import { memoryRendererUrlMatches, registerMemoryIpc } from '../src/plugins/spqr/native/memory-ipc'
 import { registerSetupIpc } from '../src/plugins/spqr/native/setup-ipc'
 import { readSetupSettings } from '../src/plugins/spqr/native/setup-settings'
-import { memoryRendererUrlMatches, registerMemoryIpc } from '../src/plugins/spqr/native/memory-ipc'
-import { startSpqrEngine } from '../spqr-engine/server.mjs'
 
 import { type ActiveRuntimeState, classifyActiveRuntime } from './active-runtime-state'
 import { HERMES_API_EXPECTED_404 } from './api-expected-404'
@@ -62,6 +62,7 @@ import {
 } from './api-transport'
 import { appIconCandidates, resolveAppIcon, shouldOverrideDockIcon } from './app-icon'
 import { stageAppInstallerFile } from './app-installer-file'
+import { appProtocolConfig } from './app-protocol'
 import {
   appVersionInfo,
   type AppVersionInfo,
@@ -227,7 +228,6 @@ import { liveWindowState, overlayWindowState } from './connection-window-state'
 import { describeCrashReason, installCrashForensics } from './crash-forensics'
 import { adoptServedDashboardToken } from './dashboard-token'
 import { resolveDesktopHermesHome, resolveDesktopUserData } from './data-paths'
-import { appProtocolConfig } from './app-protocol'
 import { registerDeepLinkProtocol as registerDeepLinkProtocolWith } from './deep-link-protocol'
 import { loadOrCreateInstallationId, sshOwnershipId } from './desktop-installation'
 import { formatDesktopLogLine, formatLogStamp } from './desktop-log-line'
@@ -296,6 +296,7 @@ import { resolveGatewayVersion } from './gateway-version'
 import { probeGatewayWebSocket } from './gateway-ws-probe'
 import { windowsGitCandidates } from './git-binary-candidates'
 import { registerGitIpc } from './git-ipc'
+import { trustProjectGitConfig } from './git-trusted-config'
 import {
   assertExistingPathForOpen,
   ATTACHMENT_UPLOAD_DEFAULT_MAX_BYTES,
@@ -573,6 +574,7 @@ import {
   SESSION_WINDOW_MIN_WIDTH
 } from './session-windows'
 import { ensureLoginShellPath } from './shell-path'
+import { installShownPages, RUNNING_PARTITION, SHOWN_PARTITION, SHOWN_PRIVILEGES } from './shown-page'
 import { removeStaleSingletonLock } from './singleton-lock'
 import { createSourcePythonBackend, resolveSourceInstallationBackend, type SourceBackend } from './source-backend'
 import { resolveSourcePython } from './source-python'
@@ -1304,7 +1306,7 @@ function ensureSpqrEngine() {
   if (!PRODUCT_IDENTITY.spqr) {
     throw new Error('The SPQR engine can only be started by the SPQR product.')
   }
-  if (spqrEngine) return Promise.resolve(spqrEngine)
+  if (spqrEngine) {return Promise.resolve(spqrEngine)}
   if (!spqrEnginePromise) {
     spqrEnginePromise = startSpqrEngine({
       home: path.join(HERMES_HOME, 'engine'),
@@ -1892,7 +1894,8 @@ protocol.registerSchemesAsPrivileged([
       stream: true,
       supportFetchAPI: true
     }
-  }
+  },
+  ...(PRODUCT_IDENTITY.spqr ? [SHOWN_PRIVILEGES] : [])
 ])
 
 function registerMediaProtocol(): void {
@@ -6546,7 +6549,7 @@ function buildApplicationMenu() {
       // No accelerator: ⌘⇧N is a rebindable renderer keybind (session.newWindow);
       // a menu accelerator would fight the rebind panel and (on macOS) be
       // swallowed before the renderer sees it. Here purely for discoverability.
-      { click: () => createInstanceWindow(), label: 'New Window' },
+      ...(PRODUCT_IDENTITY.spqr ? [] : [{ click: () => createInstanceWindow(), label: 'New Window' }]),
       // Same no-accelerator rationale: ⌘O is the rebindable renderer keybind
       // (workspace.openFolder). Clicking runs the same open-folder-as-project
       // flow through the renderer.
@@ -12066,6 +12069,7 @@ async function startHermes(requestedProfile?: string) {
         baseUrl: engine.baseUrl,
         authMode: 'token',
         headers: {},
+        localFiles: true,
         remoteKind: 'url',
         source: 'SPQR engine',
         token: engine.token,
@@ -17377,7 +17381,7 @@ const spqrBridge = registerBridgeIpc(ipcMain, path.join(app.getPath('userData'),
   if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame) {return false}
 
   return memoryRendererUrlMatches(event.senderFrame.url, DEV_SERVER || pathToFileURL(resolveRendererIndex()).toString())
-}, new BridgeService(defaultBridgePaths(process.env, readSetupSettings(app.getPath('userData')).bridgeRepo), path.join(app.getPath('userData'), 'spqr-bridge')))
+}, { dialog, windowFor: event => BrowserWindow.fromWebContents(event.sender) }, new BridgeService(defaultBridgePaths(process.env, readSetupSettings(app.getPath('userData')).bridgeRepo), path.join(app.getPath('userData'), 'spqr-bridge')))
 
 // SPQR first-launch setup (Bridge install/start/connect, Library folder) and the read-only Library.
 registerSetupIpc(
@@ -17408,6 +17412,10 @@ registerFsIpc({
 })
 
 // Git-driven features (worktrees, review pane, repo scan) — see git-ipc.ts.
+if (!PRODUCT_IDENTITY.spqr) {
+  trustProjectGitConfig()
+}
+
 registerGitIpc({ resolveGitBinary, resolveGhBinary })
 
 // Client-side loopback callback for MCP OAuth against remote backends — see
@@ -18149,6 +18157,20 @@ app.whenReady().then(() => {
   installPreviewGuestEscapeHatch()
   installPreviewGuestPreload()
 
+  if (PRODUCT_IDENTITY.spqr) {
+    installShownPages({
+      app,
+      ipcMain,
+      preload: path.join(APP_ROOT, 'dist', 'shown-page-preload.cjs'),
+      running: {
+        page: id => spqrEngine?.runningPage(id) ?? null,
+        session: session.fromPartition(RUNNING_PARTITION)
+      },
+      session: session.fromPartition(SHOWN_PARTITION),
+      webContentsFromId: id => electronWebContents.fromId(id)
+    })
+  }
+
   ensureWslWindowsFonts()
   configureSpellChecker()
   registerPowerResumeListeners()
@@ -18468,7 +18490,7 @@ app.on('before-quit', event => {
     teardownTasks.push({
       run: async () => {
         const engine = spqrEngine || (spqrEnginePromise ? await spqrEnginePromise.catch(() => null) : null)
-        if (engine) await engine.close()
+        if (engine) {await engine.close()}
         spqrEngine = null
       },
       waitForCompletion: true

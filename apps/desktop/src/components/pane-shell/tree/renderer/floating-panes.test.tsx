@@ -216,6 +216,7 @@ describe('FloatingPanes (live DOM)', () => {
     let mounts = 0
     disposers.push(registry.register({ area: 'panes', data: { lifecycleKeepAlive: true, placement: 'main' }, id: 'hud', title: 'HUD', render: () => {
       mounts += 1
+
       return <p>kept</p>
     }}))
     mount.render(<KeepAlivePanes><FloatingPanes treePaneIds={['hud']} /></KeepAlivePanes>)
@@ -320,6 +321,7 @@ describe('FloatingPanes (live DOM)', () => {
     const header = files.querySelector('header')!
     const { onPersistenceEvent } = await import('@/lib/storage')
     const writes: string[] = []
+
     const unlisten = onPersistenceEvent(event => {
       if (event.op === 'write' && event.key.includes('floatingPanes')) {writes.push(event.key)}
     })
@@ -358,6 +360,90 @@ describe('FloatingPanes (live DOM)', () => {
     expect(Number(graph.style.zIndex)).toBeGreaterThan(Number(sessions.style.zIndex))
   })
 
+  it('folds and unfolds every window at once without fixing their size, and opening one unfolds it', async () => {
+    const { $spqrFloatingVisible, foldSpqrWindows, openSpqrWindow } = await import('../spqr-floating-state')
+    const register = (id: string) => disposers.push(registry.register({ area: 'panes', data: { placement: 'main' }, id, render: () => <p>{id} body</p>, title: id }))
+    const { $layoutTree, $paneVisible } = await import('../store')
+    const { group } = await import('../model')
+    register('workspace')
+    register('files')
+    act(() => $layoutTree.set(group(['files'])))
+    mount.render(<FloatingPanes treePaneIds={['workspace', 'files']} />)
+    expect([...$spqrFloatingVisible.get()].sort()).toEqual(['files', 'workspace'])
+
+    act(() => foldSpqrWindows(true))
+    expect($spqrFloatingVisible.get().size).toBe(0)
+    expect($paneVisible('files').get()).toBe(false)
+    expect(document.body.textContent).not.toContain('files body')
+    expect(window.localStorage.getItem('hermes.desktop.floatingPanes.v1')).not.toContain('"width"')
+
+    act(() => openSpqrWindow('files'))
+    expect([...$spqrFloatingVisible.get()]).toEqual(['files'])
+
+    act(() => foldSpqrWindows(false))
+    expect([...$spqrFloatingVisible.get()].sort()).toEqual(['files', 'workspace'])
+  })
+
+  it('hides every open window at once, keeps chats open, and Show all brings them back', async () => {
+    const { hideSpqrWindows } = await import('../spqr-floating-state')
+    const { $hiddenSpqrWindows, showAllHiddenSpqrWindows } = await import('../store')
+    const settingsHidden = vi.fn()
+    window.addEventListener('spqr:settings-window-hidden', settingsHidden)
+    const ids = ['workspace', 'session-tile:a', 'spqr:settings-keybinds']
+    ids.forEach(id => disposers.push(registry.register({ area: 'panes', data: { placement: 'main' }, id, render: () => null, title: id })))
+    mount.render(<FloatingPanes treePaneIds={ids} />)
+
+    act(() => hideSpqrWindows())
+    window.removeEventListener('spqr:settings-window-hidden', settingsHidden)
+    expect(document.querySelectorAll('[data-floating-pane]')).toHaveLength(0)
+    expect([...$hiddenSpqrWindows.get()].sort()).toEqual(['session-tile:a', 'workspace'])
+    expect(settingsHidden).toHaveBeenCalledTimes(1)
+
+    act(() => showAllHiddenSpqrWindows())
+    expect(document.querySelector('[data-floating-pane="workspace"]')).not.toBeNull()
+    expect(document.querySelector('[data-floating-pane="session-tile:a"]')).not.toBeNull()
+  })
+
+  it('brings a reopened window in front of the one that would cover it', async () => {
+    const { openSpqrWindow, raiseSpqrWindow } = await import('../spqr-floating-state')
+    const { setTreePaneHidden } = await import('../store')
+
+    for (const id of ['spqr:forum', 'spqr:preview']) {
+      disposers.push(registry.register({ area: 'panes', data: { placement: 'main' }, id, render: () => null, title: id }))
+    }
+
+    mount.render(<FloatingPanes treePaneIds={['spqr:forum', 'spqr:preview']} />)
+    const z = (id: string) => Number(document.querySelector<HTMLElement>(`[data-floating-pane="${id}"]`)!.style.zIndex)
+    act(() => raiseSpqrWindow('spqr:preview'))
+    act(() => raiseSpqrWindow('spqr:forum'))
+    act(() => setTreePaneHidden('spqr:preview', true))
+    act(() => {
+      setTreePaneHidden('spqr:preview', false)
+      openSpqrWindow('spqr:preview')
+    })
+    expect(z('spqr:preview')).toBeGreaterThan(z('spqr:forum'))
+  })
+
+  it('folding one window does not fix its size', () => {
+    registerHud({ placement: 'main' })
+    mount.render(<FloatingPanes treePaneIds={['hud']} />)
+    act(() => card()!.querySelector<HTMLElement>('[aria-label="Collapse HUD"]')!.click())
+    act(() => card()!.querySelector<HTMLElement>('[aria-label="Collapse HUD"]')!.click())
+    const width = card()!.style.width
+    resizeWindow(700, 500)
+    expect(card()!.style.width).not.toBe(width)
+  })
+
+  it('unfolds a classic floating card when its door opens it', async () => {
+    const { openSpqrWindow } = await import('../spqr-floating-state')
+    registerHud({ placement: 'floating' })
+    mount.render(<FloatingPanes />)
+    act(() => card()!.querySelector<HTMLElement>('[aria-label="Collapse HUD"]')!.click())
+    expect(document.querySelector('[data-testid="hud-body"]')).toBeNull()
+    act(() => openSpqrWindow('hud'))
+    expect(document.querySelector('[data-testid="hud-body"]')).not.toBeNull()
+  })
+
   it('uses the live tab title for window chrome', () => {
     disposers.push(registry.register({
       area: 'panes',
@@ -382,6 +468,14 @@ describe('SPQR raise ordering', () => {
       party: { z: 2 }
     })
     expect(raisedRanks(['workspace', 'workflow', 'party'], { workspace: { z: 0 }, workflow: { z: 1 }, party: { z: 2 } }, 'party')).toBeNull()
+  })
+
+  it('raises a reopened window even when its old rank looks like the top one', async () => {
+    const { raisedRanks } = await import('./floating-panes')
+    const rects = { 'spqr:preview': { z: 1 }, 'spqr:forum': { z: 2 }, sessions: { z: 0 } }
+    const next = raisedRanks(['spqr:forum'], rects, 'spqr:preview')
+
+    expect(next!['spqr:preview']!.z).toBeGreaterThan(next!['spqr:forum']!.z!)
   })
 
   it('opens a window with no saved rank in front of every ranked window', async () => {
@@ -446,12 +540,35 @@ describe('SPQR raise ordering', () => {
       const { registry: freshRegistry } = await import('@/contrib/registry')
       const { FloatingPanes: Fresh } = await import('./floating-panes')
 
-      for (const id of ['files', 'spqr:chats', 'spqr:feynman']) {
+      const ids = ['sessions', 'spqr:rooms', 'spqr:command', 'files', 'spqr:chats', 'spqr:feynman']
+
+      for (const id of ids) {
         disposers.push(freshRegistry.register({ area: 'panes', data: { placement: 'main' }, id, render: () => null, title: id }))
       }
 
-      mount.render(<Fresh treePaneIds={['files', 'spqr:chats', 'spqr:feynman']} />)
+      mount.render(<Fresh treePaneIds={ids} />)
     }
+
+    it('re-tiles the left column once, so the new Rooms window does not lie over a saved one', async () => {
+      const saved = {
+        files: { x: 1100, y: 34, width: 300, height: 400 },
+        sessions: { x: 0, y: 34, width: 240, height: 504 },
+        'spqr:command': { x: 0, y: 538, width: 240, height: 414 }
+      }
+
+      await mountSaved(saved, 3)
+
+      const [projects, rooms, party] = ['sessions', 'spqr:rooms', 'spqr:command'].map(rect)
+      expect(rooms!.top).toBe(projects!.top + projects!.height)
+      expect(party!.top).toBe(rooms!.top + rooms!.height)
+      expect(rect('files')).toEqual({ left: 1100, top: 34, width: 300, height: 400 })
+    })
+
+    it('honors a saved place in the left column once the state is v4', async () => {
+      await mountSaved({ sessions: { x: 400, y: 200, width: 280, height: 260 } }, 4)
+
+      expect(rect('sessions')).toEqual({ left: 400, top: 200, width: 280, height: 260 })
+    })
 
     it('re-tiles the two split windows instead of drawing the old stacked column over them', async () => {
       // A pre-split arrangement: `spqr:chats` was ONE tall window filling the
@@ -468,11 +585,13 @@ describe('SPQR raise ordering', () => {
 
       // Windows elsewhere in the user's arrangement keep their exact place.
       expect(files).toEqual({ left: 1100, top: 34, width: 300, height: 400 })
+
       // The two re-tiled windows never draw over each other…
       const overlaps = library.left < feynman.left + feynman.width &&
         feynman.left < library.left + library.width &&
         library.top < feynman.top + feynman.height &&
         feynman.top < library.top + library.height
+
       expect(overlaps).toBe(false)
       // …and both sit in the column BELOW the saved Files window.
       expect(library.top).toBeGreaterThanOrEqual(files.top + files.height)

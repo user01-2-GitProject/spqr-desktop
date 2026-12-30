@@ -269,7 +269,11 @@ export function selectForumEntity(id: string | null): void {
   $forumActiveEntityId.set(id)
 }
 
+/** The last duty each unit was sent on, shared by every open view of the Colosseum. */
+export const forumDutyKeys = new Map<string, string>()
+
 export function resetForumEntities(): void {
+  forumDutyKeys.clear()
   $forumEntities.set([])
   $forumActiveEntityId.set(null)
 }

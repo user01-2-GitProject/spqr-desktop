@@ -5,20 +5,28 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
+import { requireUserFilters, trustedGit } from './git-trusted-config'
 import { resolveRequestedPathForIpc } from './hardening'
 import { execGit } from './no-console-git'
 
-function runGit(gitBin, args, cwd): Promise<string> {
-  return execGit(gitBin, args, { cwd, timeoutMs: 30_000 }).then(result => {
-    if (result.code !== 0) {
-      const error = new Error(result.stderr || `git exited ${result.code}`) as Error & { stderr?: string }
+async function runGit(gitBin, args, cwd): Promise<string> {
+  const trusted = await trustedGit(cwd, gitBin)
 
-      error.stderr = result.stderr
-      throw error
-    }
+  if (args[0] === 'switch' || (args[0] === 'worktree' && args[1] === 'add')) {
+    requireUserFilters(trusted)
+  }
 
-    return result.stdout
-  })
+  const guardedArgs = trusted && args[0] === 'fetch' ? ['fetch', '--no-recurse-submodules', ...args.slice(1)] : args
+  const result = await execGit(gitBin, guardedArgs, { cwd, env: trusted?.env, timeoutMs: 30_000 })
+
+  if (result.code !== 0) {
+    const error = new Error(result.stderr || `git exited ${result.code}`) as Error & { stderr?: string }
+
+    error.stderr = result.stderr
+    throw error
+  }
+
+  return result.stdout
 }
 
 // Fetch `<remote>/<branch>` by explicit refspec; true when the remote has the

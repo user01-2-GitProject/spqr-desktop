@@ -8,40 +8,57 @@
 
 import './command.css'
 
-import { host, type HermesPlugin, ROUTES_AREA, SIDEBAR_NAV_AREA, STATUSBAR_AREAS, TITLEBAR_AREAS, Tip } from '@hermes/plugin-sdk'
+import {
+  $hermesConnected,
+  $hiddenSpqrWindows,
+  $spqrFloatingVisible,
+  $spqrFloatingWindowIds,
+  foldSpqrWindows,
+  type HermesPlugin,
+  hideSpqrWindows,
+  host,
+  isSpqrProduct,
+  ObsidianGraph,
+  openFolderAsProject,
+  openSpqrWindow,
+  ROUTES_AREA,
+  setSpqrWindowHidden,
+  SettingsView,
+  setTreePaneHidden,
+  showAllHiddenSpqrWindows,
+  SIDEBAR_NAV_AREA,
+  SIDEBAR_NAV_PREFS_AREA,
+  STATUSBAR_AREAS,
+  Tip,
+  TITLEBAR_AREAS,
+  translateNow
+} from '@hermes/plugin-sdk'
 import { useStore } from '@nanostores/react'
-import { raiseSpqrWindow } from '@/components/pane-shell/tree/spqr-floating-state'
-import { setSpqrWindowHidden, setTreePaneHidden, showAllHiddenSpqrWindows } from '@/components/pane-shell/tree/store'
-import { SettingsView } from '@/app/settings'
-import { runtimeTranslations } from '@/i18n'
-import { isSpqrProduct } from '@/store/spqr-launch-splash'
+import { Suspense } from 'react'
 
-import { Praetorium } from './bridge/Praetorium'
 import { registerBridgeLocales } from './bridge/i18n'
+import { Praetorium } from './bridge/Praetorium'
 import { $forumBoard, forumUnreadCount } from './chat/board'
 import { ForumBoard } from './chat/ForumBoard'
 import { FeynmanColumn, LibraryColumn } from './Columns'
-import { PartyPane } from './CommandPane'
-import { ObsidianGraph } from '@/app/graph/obsidian-graph'
-
-import { HomeView } from './HomeView'
+import { PartyPane, ForumMenu as RoomsPane } from './CommandPane'
 import { ForumLevelView } from './game/ForumLevelView'
+import { HomeView } from './HomeView'
 import { registerMemoryLocales } from './memory/i18n'
 import { LibrarySettings } from './memory/LibrarySettings'
-import { SpqrSetupSettings } from './onboarding/SpqrSetupSettings'
-import { LibraryPane } from './LibraryPane'
-import { AllSettingsPane } from './AllSettingsPane'
-import { ForumPane } from './ForumPane'
-
 import { MemoryView } from './memory/MemoryView'
 import { startRomanNumerals } from './numerals'
-import { applySpqrWording } from './wording'
+import { SpqrSetupSettings } from './onboarding/SpqrSetupSettings'
+import { registerPreviewLocales } from './preview/i18n'
+import { $unseenResults, followOpenChat } from './preview/state'
+import { PreviewPane } from './PreviewPane'
 import {
+  listenForSettingsWindowRequests,
   restoreSettingsWindowVisibility,
   SETTINGS_WINDOWS,
-  settingsWindowPaneId,
   SettingsWindow
 } from './settings-windows'
+import { applySpqrWording } from './wording'
 
 // Before the first render, so every screen reads SPQR from the start.
 applySpqrWording()
@@ -66,6 +83,11 @@ function ForumMenu() {
   return <WindowMenu badge={unread} label="Forum" paneId="spqr:everyone" />
 }
 
+/** Preview's door says when the open chat has a result the user has not looked at. */
+function PreviewMenu() {
+  return <WindowMenu badge={useStore($unseenResults)} label="Preview" paneId="spqr:preview" />
+}
+
 /** A titlebar door onto one SPQR window: one click shows it, the next hides it. */
 function WindowMenu({ label, paneId, badge = 0 }: { label: string; paneId: string; badge?: number }) {
   const shown = useStore(host.paneVisibility(paneId))
@@ -77,14 +99,14 @@ function WindowMenu({ label, paneId, badge = 0 }: { label: string; paneId: strin
     } else {
       host.revealPane(paneId)
       setTreePaneHidden(paneId, false)
-      raiseSpqrWindow(paneId)
+      openSpqrWindow(paneId)
     }
   }
 
   return (
     <button
       aria-pressed={shown}
-      className="rounded px-2 py-0.5 text-[0.75rem] text-(--ui-text-secondary) hover:bg-(--ui-bg-tertiary) hover:text-(--ui-text-primary) aria-pressed:text-(--ui-text-primary) [-webkit-app-region:no-drag]"
+      className="shrink-0 whitespace-nowrap rounded px-2 py-0.5 text-[0.75rem] max-[1000px]:px-1 text-(--ui-text-secondary) hover:bg-(--ui-bg-tertiary) hover:text-(--ui-text-primary) aria-pressed:text-(--ui-text-primary) [-webkit-app-region:no-drag]"
       onClick={toggle}
       title={shown ? `Hide ${label}` : `Show ${label}`}
       type="button"
@@ -94,19 +116,53 @@ function WindowMenu({ label, paneId, badge = 0 }: { label: string; paneId: strin
   )
 }
 
+/** Always in the header: picks a folder and makes it the current project. */
+function OpenFolderButton() {
+  const open = async () => {
+    if (await openFolderAsProject()) {
+      host.revealPane('sessions')
+    }
+  }
+
+  return (
+    <button
+      className="shrink-0 whitespace-nowrap rounded border border-(--ui-stroke-secondary) px-2 py-0.5 text-[0.75rem] max-[1000px]:px-1 text-(--ui-text-primary) hover:bg-(--ui-bg-tertiary) [-webkit-app-region:no-drag]"
+      onClick={() => void open()}
+      title="Open a project folder"
+      type="button"
+    >
+      Open folder
+    </button>
+  )
+}
+
 /** Every window door in the header, in order. Settings opens over the others,
  *  so Show all leaves it to its own door. */
 const SHOW_ALL_PANE_IDS = [
-  'workspace', 'sessions', 'spqr:command', 'spqr:forum', 'spqr:bridge',
-  'spqr:everyone', 'spqr:chats', 'spqr:feynman', 'spqr:spqr:graph', 'files', 'hermes-bots:pane'
+  'workspace', 'spqr:atrium', 'sessions', 'spqr:rooms', 'spqr:command', 'spqr:forum', 'spqr:bridge',
+  'spqr:everyone', 'spqr:chats', 'spqr:feynman', 'spqr:preview', 'spqr:spqr:graph', 'files'
 ] as const
 
-/** One click brings every SPQR window back and clears the remembered hides. */
+/** One click opens every SPQR window; once they are all open, the next folds them to their title bars. */
 function ShowAllButton() {
+  const known = useStore($spqrFloatingWindowIds)
+  const open = useStore($spqrFloatingVisible)
+  const hidden = useStore($hiddenSpqrWindows)
+  const hermes = useStore($hermesConnected)
+  const doors = [...SHOW_ALL_PANE_IDS, ...(hermes ? ['hermes-bots:pane'] : [])].filter(id => known.has(id))
+  const allOpen = doors.length > 0 && doors.every(id => open.has(id)) &&
+    ![...hidden].some(id => id.startsWith('session-tile:') && known.has(id))
+
   return (
     <button
-      className="rounded px-2 py-0.5 text-[0.75rem] text-(--ui-text-secondary) hover:bg-(--ui-bg-tertiary) hover:text-(--ui-text-primary) [-webkit-app-region:no-drag]"
+      className="shrink-0 whitespace-nowrap rounded px-2 py-0.5 text-[0.75rem] max-[1000px]:px-1 text-(--ui-text-secondary) hover:bg-(--ui-bg-tertiary) hover:text-(--ui-text-primary) [-webkit-app-region:no-drag]"
       onClick={() => {
+        foldSpqrWindows(allOpen)
+
+        if (allOpen) {
+          return
+        }
+
         showAllHiddenSpqrWindows()
         SHOW_ALL_PANE_IDS.forEach(id => {
           host.revealPane(id)
@@ -115,9 +171,27 @@ function ShowAllButton() {
       }}
       type="button"
     >
-      Show all
+      {allOpen ? 'Collapse all' : 'Show all'}
     </button>
   )
+}
+
+function HideAllButton() {
+  return (
+    <button
+      className="shrink-0 whitespace-nowrap rounded px-2 py-0.5 text-[0.75rem] max-[1000px]:px-1 text-(--ui-text-secondary) hover:bg-(--ui-bg-tertiary) hover:text-(--ui-text-primary) [-webkit-app-region:no-drag]"
+      onClick={hideSpqrWindows}
+      type="button"
+    >
+      Hide all
+    </button>
+  )
+}
+
+/** Windows that open over the Colosseum start closed once, until asked for. */
+const INTRODUCED_KEYS = {
+  'spqr:atrium': 'spqr:atrium-introduced:v1',
+  'spqr:preview': 'spqr:preview-introduced:v1'
 }
 
 const plugin: HermesPlugin = {
@@ -127,10 +201,40 @@ const plugin: HermesPlugin = {
   defaultEnabled: true,
   register(ctx) {
     registerMemoryLocales(ctx.i18n)
+    registerPreviewLocales(ctx.i18n)
     ctx.registerSettingsPage({ id: 'library', title: 'Library of Alexandria', icon: 'library', render: () => <LibrarySettings /> })
     ctx.registerSettingsPage({ id: 'setup', title: 'SPQR setup', icon: 'settings-gear', render: () => <SpqrSetupSettings /> })
     // Every number in the interface is a Roman numeral while the SPQR skin is on.
     startRomanNumerals(() => document.documentElement.dataset.hermesTheme === 'spqr')
+
+    if (isSpqrProduct()) {
+      ctx.register({
+        id: 'open-folder-button',
+        area: TITLEBAR_AREAS.left,
+        order: 18,
+        render: () => <OpenFolderButton />
+      })
+      // The header has a door to each of these; the sidebar keeps its room for chats.
+      ctx.register({
+        id: 'sidebar-nav',
+        area: SIDEBAR_NAV_PREFS_AREA,
+        data: { hide: ['spqr:shared-memory-nav', 'spqr:home-nav', 'spqr:bridge-nav'] }
+      })
+      ctx.register({
+        id: 'rooms',
+        area: 'panes',
+        title: 'ROOMS',
+        data: {
+          placement: 'left',
+          width: '300px',
+          collapsible: true,
+          hideOnly: true,
+          dock: { pane: 'sessions', pos: 'center', enforce: true }
+        },
+        render: () => <RoomsPane />
+      })
+    }
+
     // Party controls share the left strip with the Colosseum menu.
     ctx.register({
       id: 'command',
@@ -151,12 +255,20 @@ const plugin: HermesPlugin = {
     // Every SPQR window has its own door in the header, so a hidden window is
     // never lost: these are the ones the named buttons below do not cover.
     for (const door of [
-      { id: 'home-button', label: 'Atrium', paneId: 'workspace', order: 18.5 },
-      { id: 'rooms-button', label: 'Rooms', paneId: 'sessions', order: 18.7 },
+      ...(isSpqrProduct()
+        ? [
+            { id: 'talk-button', label: 'Chat', paneId: 'workspace', order: 18.4 },
+            { id: 'home-button', label: 'Atrium', paneId: 'spqr:atrium', order: 18.5 },
+            { id: 'projects-button', label: 'Projects', paneId: 'sessions', order: 18.6 },
+            { id: 'rooms-button', label: 'Rooms', paneId: 'spqr:rooms', order: 18.7 }
+          ]
+        : [
+            { id: 'home-button', label: 'Atrium', paneId: 'workspace', order: 18.5 },
+            { id: 'rooms-button', label: 'Rooms', paneId: 'sessions', order: 18.7 }
+          ]),
       { id: 'party-button', label: 'Party', paneId: 'spqr:command', order: 18.9 },
-      { id: 'graph-button', label: 'Graph', paneId: 'spqr:spqr:graph', order: 20.75 },
-      { id: 'files-button', label: 'Files', paneId: 'files', order: 20.76 },
-      { id: 'bots-button', label: 'Bots', paneId: 'hermes-bots:pane', order: 20.77 }
+      { id: 'graph-button', label: 'Graph', paneId: 'spqr:spqr:graph', order: 20.72 },
+      { id: 'files-button', label: 'Files', paneId: 'files', order: 20.76 }
     ]) {
       ctx.register({
         id: door.id,
@@ -208,6 +320,12 @@ const plugin: HermesPlugin = {
       order: 20.9,
       render: () => <ShowAllButton />
     })
+    ctx.register({
+      id: 'hide-all-button',
+      area: TITLEBAR_AREAS.left,
+      order: 20.95,
+      render: () => <HideAllButton />
+    })
 
     // The Praetorium (chain of command, orders, jobs) as its own window. It
     // replaced the separate Bridge and Workflow windows and keeps the old
@@ -242,13 +360,13 @@ const plugin: HermesPlugin = {
         render: () => <Praetorium />
       })
 
-      const copy = runtimeTranslations().settings
       SETTINGS_WINDOWS.forEach(window => {
-        const label = window.view.startsWith('config:')
-          ? copy.sections[window.view.slice('config:'.length)] ?? window.title
-          : window.labelKey
-            ? copy.nav[window.labelKey as keyof typeof copy.nav] ?? window.title
-            : window.title
+        const labelKey = window.view.startsWith('config:')
+          ? `settings.sections.${window.view.slice('config:'.length)}`
+          : `settings.nav.${window.labelKey}`
+
+        const translated = translateNow(labelKey)
+        const label = translated === labelKey ? window.title : translated
         ctx.register({
           id: window.id,
           area: 'panes',
@@ -265,7 +383,51 @@ const plugin: HermesPlugin = {
           render: () => <SettingsWindow plugin={window.plugin} view={window.view} />
         })
       })
+      ctx.onDispose(followOpenChat())
+
+      for (const [paneId, key] of Object.entries(INTRODUCED_KEYS)) {
+        if (!localStorage.getItem(key)) {
+          localStorage.setItem(key, '1')
+          setSpqrWindowHidden(paneId, true)
+        }
+      }
+
+      ctx.register({
+        id: 'atrium',
+        area: 'panes',
+        title: 'Atrium',
+        data: {
+          placement: 'main',
+          minWidth: '320px',
+          minHeight: '320px',
+          hideOnly: true,
+          dock: { pane: 'workspace', pos: 'right', enforce: true }
+        },
+        render: () => <HomeView />
+      })
+      ctx.register({
+        id: 'preview',
+        area: 'panes',
+        title: 'Preview',
+        data: {
+          placement: 'main',
+          width: '480px',
+          minWidth: '280px',
+          minHeight: '240px',
+          hideOnly: true,
+          lifecycleKeepAlive: true,
+          dock: { pane: 'workspace', pos: 'right', enforce: true }
+        },
+        render: () => <PreviewPane />
+      })
+      ctx.register({
+        id: 'preview-button',
+        area: TITLEBAR_AREAS.left,
+        order: 20.75,
+        render: () => <PreviewMenu />
+      })
       restoreSettingsWindowVisibility()
+      listenForSettingsWindowRequests()
     }
 
     ctx.register({
@@ -321,8 +483,8 @@ const plugin: HermesPlugin = {
       data: {
         placement: 'floating',
         anchor: 'top-right',
-        width: 700,
-        height: 500,
+        width: 480,
+        height: 360,
         lifecycleKeepAlive: true
       },
       render: () => <ObsidianGraph />
@@ -340,8 +502,13 @@ const plugin: HermesPlugin = {
         height: 600,
         hideOnly: true
       },
-      render: () => <SettingsView onClose={() => setTreePaneHidden('spqr:settings', true)} />
+      render: () => (
+        <Suspense fallback={null}>
+          <SettingsView onClose={() => setTreePaneHidden('spqr:settings', true)} />
+        </Suspense>
+      )
     })
+
     if (isSpqrProduct()) {
       setTreePaneHidden('spqr:settings', true)
     }
@@ -355,12 +522,16 @@ const plugin: HermesPlugin = {
     })
 
     registerBridgeLocales(ctx.i18n)
-    ctx.register({
-      id: 'home-page',
-      area: ROUTES_AREA,
-      data: { path: '/bridge' },
-      render: () => <HomeView />
-    })
+
+    if (!isSpqrProduct()) {
+      ctx.register({
+        id: 'home-page',
+        area: ROUTES_AREA,
+        data: { path: '/bridge' },
+        render: () => <HomeView />
+      })
+    }
+
     ctx.register({
       id: 'bridge-page',
       area: ROUTES_AREA,
@@ -375,12 +546,16 @@ const plugin: HermesPlugin = {
         order: 25,
         data: { codicon: 'references', label: ctx.i18n.t('title'), path: '/shared-memory' }
       })
-      ctx.register({
-        id: 'home-nav',
-        area: SIDEBAR_NAV_AREA,
-        order: 24,
-        data: { codicon: 'home', label: 'Atrium', path: '/bridge' }
-      })
+
+      if (!isSpqrProduct()) {
+        ctx.register({
+          id: 'home-nav',
+          area: SIDEBAR_NAV_AREA,
+          order: 24,
+          data: { codicon: 'home', label: 'Atrium', path: '/bridge' }
+        })
+      }
+
       ctx.register({
         id: 'bridge-nav',
         area: SIDEBAR_NAV_AREA,

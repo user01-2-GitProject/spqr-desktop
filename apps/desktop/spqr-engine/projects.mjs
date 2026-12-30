@@ -121,18 +121,26 @@ function pathExistsAsDir(dir) {
   }
 }
 
-function projectPayload(project) {
-  const folders = project.folders.filter(f => pathExistsAsDir(f.path))
-  const primary = folders.some(f => f.path === project.primary_path) ? project.primary_path : folders[0]?.path ?? null
-  return {
-    ...project,
-    primary_path: primary,
-    folders: folders.map(f => ({ ...f, is_primary: f.path === primary }))
-  }
-}
-
-export function createProjectStore(file) {
+/** `refusal` says why a folder may not be a project, or null when it may. */
+export function createProjectStore(file, refusal = () => null) {
   let data = { version: 1, active_id: null, projects: [] }
+
+  const folderProblem = dir => (pathExistsAsDir(dir) ? refusal(dir) : 'missing')
+
+  // The rule is asked again each time, so a folder that is gone or not allowed keeps its project and
+  // chats, and works again as soon as the reason is gone.
+  function projectPayload(project) {
+    const usable = project.folders.filter(f => !folderProblem(f.path))
+    const primary = usable.length === 0 || usable.some(f => f.path === project.primary_path)
+      ? project.primary_path
+      : usable[0].path
+    return {
+      ...project,
+      unusable: usable.length ? null : folderProblem(primary),
+      primary_path: primary,
+      folders: project.folders.map(f => ({ ...f, is_primary: f.path === primary }))
+    }
+  }
 
   function load() {
     let raw
@@ -166,16 +174,16 @@ export function createProjectStore(file) {
   }
 
   function listPayload() {
-    const projects = data.projects.map(projectPayload)
-    const active = projects.some(p => p.id === data.active_id) ? data.active_id : null
-    return { projects, active_id: active }
+    return { projects: data.projects.map(projectPayload), active_id: activeId() }
   }
 
   function get(id) {
     return data.projects.find(p => p.id === id) || null
   }
 
-  function ensureUniqueFolder(dir, exceptId = null) {
+  function ensureUsableFolder(dir, exceptId = null) {
+    const reason = refusal(dir)
+    if (reason) throw new Error(reason)
     for (const p of data.projects) {
       if (exceptId && p.id === exceptId) continue
       if (p.folders.some(f => f.path === dir)) {
@@ -193,14 +201,14 @@ export function createProjectStore(file) {
       const dir = realDir(entry)
       if (!dir) throw new Error('Project folder must be an existing directory')
       if (!dirs.includes(dir)) {
-        ensureUniqueFolder(dir)
+        ensureUsableFolder(dir)
         dirs.push(dir)
       }
     }
     if (dirs.length === 0 && primaryRaw != null) {
       const dir = realDir(primaryRaw)
       if (!dir) throw new Error('Project folder must be an existing directory')
-      ensureUniqueFolder(dir)
+      ensureUsableFolder(dir)
       dirs.push(dir)
     }
     if (dirs.length === 0) throw new Error('A project needs at least one folder')
@@ -254,7 +262,7 @@ export function createProjectStore(file) {
     const dir = realDir(input.path)
     if (!dir) throw new Error('Project folder must be an existing directory')
     if (project.folders.some(f => f.path === dir)) return projectPayload(project)
-    ensureUniqueFolder(dir, id)
+    ensureUsableFolder(dir, id)
     if (project.folders.length >= MAX_FOLDERS) throw new Error('Too many folders')
     const isPrimary = Boolean(input.is_primary ?? input.isPrimary)
     if (isPrimary) {
@@ -285,7 +293,7 @@ export function createProjectStore(file) {
     if (typeof id !== 'string' || !get(id)) throw new Error('Unknown project')
     data.active_id = id
     save()
-    return { active_id: id }
+    return { active_id: activeId() }
   }
 
   function resolvePathForChat(cwd) {
@@ -302,9 +310,22 @@ export function createProjectStore(file) {
     return best
   }
 
+  // `folder` is set when the path itself, through links too, is a folder of the project that can be used.
+  function ownerOf(cwd) {
+    const owner = resolvePathForChat(cwd)
+    if (!owner) return { project: null, folder: null }
+    const dir = owner.folder.path
+    return { project: projectPayload(owner.project), folder: realDir(cwd) === dir && !folderProblem(dir) ? dir : null }
+  }
+
   function activeProject() {
     const active = data.active_id ? get(data.active_id) : null
-    return active ? projectPayload(active) : null
+    const payload = active && projectPayload(active)
+    return payload && !payload.unusable ? payload : null
+  }
+
+  function activeId() {
+    return activeProject()?.id ?? null
   }
 
   load()
@@ -317,13 +338,14 @@ export function createProjectStore(file) {
       const p = get(id)
       return p ? projectPayload(p) : null
     },
-    activeId: () => (data.projects.some(p => p.id === data.active_id) ? data.active_id : null),
+    activeId,
     activeProject,
     create: addProject,
     update: updateProject,
     addFolder,
     delete: deleteProject,
     setActive,
+    ownerOf,
     resolvePathForChat
   }
 }

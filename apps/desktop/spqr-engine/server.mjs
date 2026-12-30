@@ -19,10 +19,15 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import { WebSocketServer } from 'ws'
 
+import { isWithin, projectRefusal } from './brains/process.mjs'
 import { chatRpc, initSessions, listSessions, modelInfo, modelOptions, sessionRest } from './chat.mjs'
+import { forgetHistories } from './history.mjs'
 import { createProjectStore } from './projects.mjs'
+import { projectRunner } from './running.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
+
+const logForget = error => console.error(`[spqr-engine] could not remove an undo copy: ${error?.message || error}`)
 
 const GIT_TIMEOUT_MS = 5000
 const GIT_MAX_OUTPUT = 1024 * 1024
@@ -303,30 +308,45 @@ function normalizePreviewLimit(value) {
   return Math.min(2000, Math.max(1, Math.trunc(n)))
 }
 
+const NO_PROJECT_ID = '__no_project__'
+
 function buildProjectTree(projects, sessions, previewLimit = 3) {
   const payload = projects.list()
   const limit = normalizePreviewLimit(previewLimit)
-  const scoped = new Set()
+  const byFolder = new Map()
+  const outside = []
+  for (const session of sessions) {
+    const folder = projects.resolvePathForChat(session.cwd)?.folder.path
+    if (!folder) outside.push(session)
+    else if (byFolder.has(folder)) byFolder.get(folder).push(session)
+    else byFolder.set(folder, [session])
+  }
+  const node = (fields, repos) => {
+    const chats = repos
+      .flatMap(repo => repo.groups.flatMap(group => group.sessions))
+      .sort((a, b) => (b.last_active || 0) - (a.last_active || 0))
+    return {
+      ...fields,
+      isAuto: false,
+      repos,
+      sessionCount: chats.length,
+      previewSessions: chats.slice(0, limit),
+      sessionIds: chats.map(s => s.id),
+      lastActive: chats[0]?.last_active || 0
+    }
+  }
   const items = payload.projects.map(project => {
-    const folders = project.folders || []
-    const repos = folders.map(folder => {
-      const folderPath = realOrResolved(folder.path) || folder.path
+    const repos = project.folders.map(folder => {
+      const folderPath = folder.path
       const groupsMap = new Map()
-      for (const session of sessions) {
+      for (const session of byFolder.get(folderPath) || []) {
         const cwd = realOrResolved(session.cwd)
-        if (!cwd) continue
-        const prefix = folderPath.endsWith(path.sep) ? folderPath : folderPath + path.sep
-        if (cwd !== folderPath && !cwd.startsWith(prefix)) continue
-        const key = cwd
-        if (!groupsMap.has(key)) {
+        if (!groupsMap.has(cwd)) {
           const isMain = cwd === folderPath
           const info = gitRepoInfo(cwd)
-          const label = isMain
-            ? (info.isGit ? (info.branch || 'main') : path.basename(cwd) || cwd)
-            : path.basename(cwd) || cwd
-          groupsMap.set(key, {
+          groupsMap.set(cwd, {
             id: `g:${project.id}:${folderPath}:${cwd}`,
-            label,
+            label: (isMain && info.isGit && (info.branch || 'main')) || path.basename(cwd) || cwd,
             path: cwd,
             sessions: [],
             isMain,
@@ -336,8 +356,7 @@ function buildProjectTree(projects, sessions, previewLimit = 3) {
             sourceId: project.id
           })
         }
-        groupsMap.get(key).sessions.push(session)
-        if (typeof session.id === 'string' && session.id) scoped.add(session.id)
+        groupsMap.get(cwd).sessions.push(session)
       }
       const groups = [...groupsMap.values()]
       return {
@@ -348,40 +367,33 @@ function buildProjectTree(projects, sessions, previewLimit = 3) {
         sessionCount: groups.reduce((n, g) => n + g.sessions.length, 0)
       }
     })
-    const previewSessions = []
-    const seen = new Set()
-    for (const repo of repos) {
-      for (const group of repo.groups) {
-        for (const s of group.sessions) {
-          if (seen.has(s.id)) continue
-          seen.add(s.id)
-          previewSessions.push(s)
-        }
-      }
-    }
-    previewSessions.sort((a, b) => (b.last_active || 0) - (a.last_active || 0))
-    return {
-      id: project.id,
-      label: project.name,
-      path: project.primary_path,
-      color: project.color,
-      icon: project.icon,
-      archived: project.archived,
-      isAuto: false,
-      repos,
-      sessionCount: repos.reduce((n, r) => n + r.sessionCount, 0),
-      previewSessions: previewSessions.slice(0, limit),
-      sessionIds: previewSessions.map(s => s.id),
-      lastActive: previewSessions[0]?.last_active || 0
-    }
+    const { id, name: label, primary_path, color, icon, archived, unusable } = project
+    return node({ id, label, path: primary_path, color, icon, archived, unusable }, repos)
   })
-  return { projects: items, active_id: payload.active_id, scoped_session_ids: [...scoped] }
+  const scoped = items.flatMap(item => item.sessionIds)
+  if (outside.length) {
+    const lane = { id: NO_PROJECT_ID, label: 'Home', path: null }
+    const repo = { ...lane, groups: [{ ...lane, sessions: outside }], sessionCount: outside.length }
+    items.push(node({ ...lane, isNoProject: true }, [repo]))
+  }
+  return { projects: items, active_id: payload.active_id, scoped_session_ids: scoped }
 }
 
 function projectSessionsPayload(projects, projectId, sessions) {
   const tree = buildProjectTree(projects, sessions)
   const project = tree.projects.find(p => p.id === projectId) || null
   return { project }
+}
+
+// One form field per default setting, as Hermes builds its own.
+function configFields(config, parents = []) {
+  return Object.assign({}, ...Object.entries(config).map(([key, value]) => {
+    const route = [...parents, key]
+    if (key === '_config_version') return {}
+    if (isPlainObject(value)) return configFields(value, route)
+    const type = Array.isArray(value) ? 'list' : ['boolean', 'number'].includes(typeof value) ? typeof value : 'string'
+    return { [route.join('.')]: { type, category: parents[0] ?? 'general' } }
+  }))
 }
 
 // GET routes the app calls at startup. Values follow upstream app defaults, with
@@ -392,6 +404,7 @@ const GET = (SPQR_HOME, CWD, configState, projectsState, sessionsProvider) => ({
   '/api/config': url =>
     url.searchParams.get('include_defaults') === 'false' ? configState.saved() : configState.current(),
   '/api/config/defaults': () => structuredClone(configState.defaults),
+  '/api/config/schema': () => ({ fields: configFields(configState.defaults) }),
   '/api/cron/jobs': () => fixture('cron_jobs', SPQR_HOME, CWD),
   '/api/fs/default-cwd': () => ({ cwd: CWD, branch: gitBranch(CWD) }),
   '/api/model/info': () => modelInfo(),
@@ -399,7 +412,8 @@ const GET = (SPQR_HOME, CWD, configState, projectsState, sessionsProvider) => ({
   '/api/profiles': () => fixture('profiles', SPQR_HOME, CWD),
   '/api/profiles/active': () => fixture('profiles_active', SPQR_HOME, CWD),
   '/api/profiles/sessions': url => {
-    const sessions = sessionsProvider(Number(url.searchParams.get('limit')) || 50)
+    const archivedOnly = url.searchParams.get('archived') === 'only'
+    const sessions = archivedOnly ? [] : sessionsProvider(Number(url.searchParams.get('limit')) || 50)
 
     return {
       ...fixture('profiles_sessions', SPQR_HOME, CWD),
@@ -487,7 +501,10 @@ export async function startSpqrEngine({
   fs.mkdirSync(SPQR_HOME, { recursive: true })
   initSessions(path.join(SPQR_HOME, 'sessions.json'))
 
-  const projects = createProjectStore(path.join(SPQR_HOME, 'projects.json'))
+  const projects = createProjectStore(path.join(SPQR_HOME, 'projects.json'), dir => projectRefusal(dir, SPQR_HOME))
+  const inProject = folder => Boolean(projects.resolvePathForChat(folder))
+  const chatFolders = new Set(listSessions(Infinity).map(s => fs.existsSync(s.cwd) ? fs.realpathSync(s.cwd) : s.cwd))
+  void forgetHistories(folder => inProject(folder) || chatFolders.has(folder)).catch(logForget)
   const configFile = path.join(SPQR_HOME, 'config.json')
   const defaults = fixture('config_defaults', SPQR_HOME, CWD)
   let config = loadConfig(configFile)
@@ -499,6 +516,38 @@ export async function startSpqrEngine({
       config = deepMerge(config, patch)
       saveConfig(configFile, config)
       return configState.current()
+    }
+  }
+
+  // Rename and delete from the sidebar. The app asks for a snapshot first; the wording of that 404
+  // is how it learns that this backend does not use them.
+  async function changeSavedChat(req, res, [, encoded, snapshot]) {
+    if (snapshot) {
+      req.resume()
+      return send(res, 404, { detail: 'No such API endpoint' })
+    }
+
+    try {
+      const session_id = decodeURIComponent(encoded)
+      const raw = await readBody(req, 16 * 1024)
+
+      if (req.method === 'DELETE') {
+        await chat['session.delete']({ session_id })
+        return send(res, 200, { ok: true })
+      }
+
+      const body = JSON.parse(raw)
+
+      if (!isPlainObject(body) || typeof body.title !== 'string') {
+        return send(res, 400, { detail: 'SPQR can rename a chat, but not archive, pin or mark it' })
+      }
+
+      return send(res, 200, { ok: true, title: chat['session.title']({ session_id, title: body.title }).title })
+    } catch (error) {
+      if (error?.status === 413) return send(res, 413, { detail: 'Request is too large' })
+      if (error instanceof SyntaxError || error instanceof URIError) return send(res, 400, { detail: 'Invalid request' })
+      if (/unknown session/.test(error?.message)) return send(res, 404, { detail: 'Session not found' })
+      return send(res, 500, { detail: String(error?.message || error) })
     }
   }
 
@@ -542,6 +591,12 @@ export async function startSpqrEngine({
         if (error instanceof SyntaxError) return send(res, 400, { detail: 'Invalid JSON' })
         return send(res, 500, { detail: String(error?.message || error) })
       }
+    }
+
+    const savedChat = url.pathname.match(/^\/api\/sessions\/([^/]+)(\/mutation-snapshot)?$/)
+
+    if (savedChat && (req.method === 'PATCH' || req.method === 'DELETE' || savedChat[2])) {
+      return changeSavedChat(req, res, savedChat)
     }
 
     if (req.method === 'GET') {
@@ -672,6 +727,28 @@ export async function startSpqrEngine({
 
   const asObject = value => (value && typeof value === 'object' && !Array.isArray(value) ? value : {})
 
+  const runner = projectRunner({
+    home: SPQR_HOME,
+    onChange: run =>
+      broadcast({ jsonrpc: '2.0', method: 'event', params: { type: 'spqr.run', session_id: '', payload: { run } } })
+  })
+
+  RPC['spqr.run'] = () => ({ run: runner.state() })
+
+  RPC['spqr.run.start'] = async params => {
+    const { project } = await chat['spqr.preview'](params)
+
+    if (!project) throw new Error('Open a project folder first')
+
+    return { run: await runner.start(project) }
+  }
+
+  RPC['spqr.run.stop'] = async () => {
+    await runner.stop()
+
+    return { run: null }
+  }
+
   RPC['projects.list'] = () => projects.list()
 
   RPC['projects.create'] = params => {
@@ -707,7 +784,10 @@ export async function startSpqrEngine({
   RPC['projects.delete'] = params => {
     const p = asObject(params)
     if (typeof p.id !== 'string' || !p.id) throw new Error('Project id is required')
-    return projects.delete(p.id)
+    const folders = projects.list().projects.find(project => project.id === p.id)?.folders ?? []
+    const result = projects.delete(p.id)
+    void forgetHistories(dir => inProject(dir) || !folders.some(f => isWithin(dir, f.path))).catch(logForget)
+    return result
   }
 
   RPC['projects.set_active'] = params => {
@@ -715,6 +795,8 @@ export async function startSpqrEngine({
     const id = p.id === null || p.id === undefined || p.id === '' ? null : p.id
     return projects.setActive(id)
   }
+
+  RPC['projects.for_cwd'] = params => projects.ownerOf(asObject(params).cwd)
 
   RPC['projects.project_sessions'] = params => {
     const p = asObject(params)
@@ -807,10 +889,12 @@ export async function startSpqrEngine({
     baseUrl: `http://127.0.0.1:${address.port}`,
     wsUrl: `ws://127.0.0.1:${address.port}/api/ws?token=${encodeURIComponent(TOKEN)}`,
     token: TOKEN,
+    runningPage: runner.page,
     async close() {
       if (closed) return
       closed = true
       for (const client of wss.clients) client.close(1001, 'SPQR is shutting down')
+      await runner.stop()
       await chat.close?.()
       await new Promise(resolve => server.close(() => resolve()))
       wss.close()

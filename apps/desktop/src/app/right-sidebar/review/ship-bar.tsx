@@ -16,6 +16,8 @@ import {
   $reviewCommitDefault,
   $reviewCommitMsgBusy,
   $reviewFiles,
+  $reviewPlain,
+  $reviewRefused,
   $reviewScope,
   $reviewScopeTarget,
   $reviewShipBusy,
@@ -24,7 +26,9 @@ import {
   type CommitAction,
   commitChanges,
   createOrOpenPr,
-  generateCommitMessage
+  generateCommitMessage,
+  keepChanges,
+  requestRevert
 } from '@/store/review'
 
 // One size for every glyph in the bar so the row reads as a set of peers.
@@ -37,6 +41,8 @@ export function ReviewShipBar() {
   const { t } = useI18n()
   const c = t.statusStack.coding
   const files = useStore($reviewFiles)
+  const plain = useStore($reviewPlain)
+  const refused = useStore($reviewRefused)
   const scope = useStore($reviewScope)
   const ship = useStore($reviewShipInfo)
   const scopeTarget = useStore($reviewScopeTarget)
@@ -49,6 +55,32 @@ export function ReviewShipBar() {
   const hasFiles = files.length > 0
   const canCommit = hasFiles && message.trim().length > 0 && !busy
   const canGenerate = hasFiles && !generating && !busy
+
+  if (plain) {
+    return hasFiles ? (
+      <div className="flex shrink-0 flex-col gap-1.5 p-2 text-[0.7rem]" data-suppress-pane-reveal-side="">
+        {plain.more > 0 && <p>{c.notListed(plain.more)}</p>}
+        {refused && (
+          <p className="text-foreground" role="alert">
+            {c[refused]}
+          </p>
+        )}
+        <div className="flex gap-1.5">
+          <Button className="flex-1" disabled={busy} onClick={() => requestRevert(null)} size="sm" variant="secondary">
+            {c.undoAll}
+          </Button>
+          <Button
+            className="flex-1"
+            disabled={busy}
+            onClick={() => void keepChanges().catch(err => notifyError(err, c.keepChanges))}
+            size="sm"
+          >
+            {c.keepChanges}
+          </Button>
+        </div>
+      </div>
+    ) : null
+  }
 
   // Commit / push / PR operate on the working tree, so they only make sense for
   // the uncommitted scope — the branch / last-turn scopes are read-only views.

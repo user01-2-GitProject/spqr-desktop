@@ -21,7 +21,33 @@ const spqrBridge = {
   get: (input: unknown) => ipcRenderer.invoke('spqr:bridge:get', input),
   cancel: (input: unknown) => ipcRenderer.invoke('spqr:bridge:cancel', input),
   jobs: () => ipcRenderer.invoke('spqr:bridge:jobs'),
+  unreadJobSlots: () => ipcRenderer.invoke('spqr:bridge:unread-job-slots'),
   writeForumTopic: (input: unknown) => ipcRenderer.invoke('spqr:bridge:forum-write', input)
+}
+
+let clickedSwitch = ''
+
+globalThis.addEventListener?.(
+  'click',
+  event => {
+    const button = event.isTrusted && event.target instanceof Element ? event.target.closest<HTMLElement>('[data-spqr-agent-switch]') : null
+    clickedSwitch = button?.dataset.spqrAgentSwitch ?? ''
+    setTimeout(() => {clickedSwitch = ''})
+  },
+  true
+)
+
+const spqrAgentSwitches = {
+  list: () => ipcRenderer.invoke('spqr:agents:list'),
+  set: async (agent: string, enabled: boolean) => {
+    if (clickedSwitch !== `${agent}:${enabled ? 'on' : 'off'}`) {
+      throw new Error('Only your own click on the switch can turn an agent on or off.')
+    }
+
+    clickedSwitch = ''
+
+    return ipcRenderer.invoke('spqr:agents:set', { agent, enabled })
+  }
 }
 
 // SPQR first-launch setup and the read-only Library of Alexandria folder.
@@ -43,6 +69,20 @@ const spqrLibrary = {
   list: () => ipcRenderer.invoke('spqr:library:list')
 }
 
+// The files an agent shows in the Preview window, each in a locked page of its own.
+const spqrShown = {
+  open: (project: string, file: string) => ipcRenderer.invoke('spqr:shown:open', project, file),
+  openRunning: (run: string) => ipcRenderer.invoke('spqr:shown:open-running', run),
+  close: (id: string) => ipcRenderer.invoke('spqr:shown:close', id),
+  onEvent: (callback: (event: unknown) => void) => {
+    const listener = (_event: unknown, payload: unknown) => callback(payload)
+
+    ipcRenderer.on('spqr:shown:event', listener)
+
+    return () => ipcRenderer.removeListener('spqr:shown:event', listener)
+  }
+}
+
 // Which product this artifact is. Resolved here, from the same synchronous
 // answer the renderer would read off `hermesDesktop`, so the identity travels
 // with the boundary that is published FIRST: a later Hermes-only setup failure
@@ -52,7 +92,7 @@ const spqrIdentity: 'hermes' | 'spqr' = Array.isArray(deepLinkSchemes) && deepLi
 
 // SPQR's local capabilities are published before the inherited desktop setup,
 // so a later Hermes-only initialization failure cannot take this boundary with it.
-contextBridge.exposeInMainWorld('spqrDesktop', { bridge: spqrBridge, identity: spqrIdentity, library: spqrLibrary, memory: sharedMemory, setup: spqrSetup })
+contextBridge.exposeInMainWorld('spqrDesktop', { agentSwitches: spqrAgentSwitches, bridge: spqrBridge, identity: spqrIdentity, library: spqrLibrary, memory: sharedMemory, setup: spqrSetup, shown: spqrShown })
 
 // Which translucency the OS can back. Asked synchronously because the renderer
 // needs it before its first paint, and answered by main because deciding it
@@ -548,9 +588,12 @@ contextBridge.exposeInMainWorld('hermesDesktop', {
         ipcRenderer.invoke('hermes:git:review:diff', repoPath, filePath, scope, baseRef, staged),
       stage: (repoPath, filePath) => ipcRenderer.invoke('hermes:git:review:stage', repoPath, filePath),
       unstage: (repoPath, filePath) => ipcRenderer.invoke('hermes:git:review:unstage', repoPath, filePath),
-      revert: (repoPath, filePath) => ipcRenderer.invoke('hermes:git:review:revert', repoPath, filePath),
+      revert: (repoPath, filePath, confirmed, seen) =>
+        ipcRenderer.invoke('hermes:git:review:revert', repoPath, filePath, confirmed, seen),
+      untracked: (repoPath, filePath) => ipcRenderer.invoke('hermes:git:review:untracked', repoPath, filePath),
       revParse: (repoPath, ref) => ipcRenderer.invoke('hermes:git:review:revParse', repoPath, ref),
-      commit: (repoPath, message, push) => ipcRenderer.invoke('hermes:git:review:commit', repoPath, message, push),
+      commit: (repoPath, message, push, seen) =>
+        ipcRenderer.invoke('hermes:git:review:commit', repoPath, message, push, seen),
       commitContext: repoPath => ipcRenderer.invoke('hermes:git:review:commitContext', repoPath),
       push: repoPath => ipcRenderer.invoke('hermes:git:review:push', repoPath),
       shipInfo: repoPath => ipcRenderer.invoke('hermes:git:review:shipInfo', repoPath),

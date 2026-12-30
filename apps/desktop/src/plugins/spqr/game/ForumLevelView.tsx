@@ -1,24 +1,22 @@
 import { useStore } from '@nanostores/react'
-import { type KeyboardEvent, type PointerEvent, useEffect, useMemo, useRef, useState } from 'react'
+import { type KeyboardEvent, type PointerEvent, useEffect, useMemo, useState } from 'react'
 
-import { type ActivityReading, fixtureRoleForRoom, readActivity } from './activity'
-import { $forumActiveEntityId, $forumEntities, advanceForumEntity, forumEntityDestination, forumRoomIdAt, moveForumEntity, routeForumEntityTo, syncForumAgentRoster } from './entities'
-import { dutyKey, dutyPlan, isActiveTaskState } from './duty'
-import { $forumSealedRooms } from './doors'
-import { $forumStationHistory, $forumUnplacedFixtures, $forumWorld, editForumStation, redoForumStationEdit, resetForumStation, undoForumStationEdit } from './model/forum-store'
-import { createForumWorld } from './model/forum'
-import { ForumEntityOverlay } from './ForumEntityOverlay'
-import { buildForumIsoScene } from './render/forum-iso-scene'
-import { readForumItemSignals, type ForumItemSignalSnapshot } from './item-signals'
-import type { BridgeApi } from '../bridge/types'
-import { useSpqrRoster } from '../bridge/roster'
-import { spqrTaskKey, useSpqrTasks } from '../bridge/tasks'
 import { EMPEROR_EVENT, loadEmperor } from '../bridge/emperors'
-import { $workflowLayout } from '../workflow/store'
+import { useSpqrRoster } from '../bridge/roster'
+import { spqrTaskKey, startedOutsideDesktop, useSpqrTasks } from '../bridge/tasks'
+import type { BridgeApi } from '../bridge/types'
 import { $everyoneChatTimestamps } from '../chat/everyone-metrics'
 import type { MemoryApi } from '../memory/types'
-import { ForumIsoStage } from './render/ForumIsoStage'
-import { createIsoMetrics, isoPickTile } from './render/iso'
+import { $workflowLayout } from '../workflow/store'
+
+import { type ActivityReading, fixtureRoleForRoom, readActivity } from './activity'
+import { $forumSealedRooms } from './doors'
+import { dutyKey, dutyPlan, isActiveTaskState } from './duty'
+import { $forumActiveEntityId, $forumEntities, advanceForumEntity, forumDutyKeys, forumEntityDestination, forumRoomIdAt, moveForumEntity, routeForumEntityTo, syncForumAgentRoster } from './entities'
+import { ForumEntityOverlay } from './ForumEntityOverlay'
+import { type ForumItemSignalSnapshot, readForumItemSignals } from './item-signals'
+import { createForumWorld } from './model/forum'
+import { $forumStationHistory, $forumUnplacedFixtures, $forumWorld, editForumStation, redoForumStationEdit, resetForumStation, undoForumStationEdit } from './model/forum-store'
 import type { StationRoom, TilePoint } from './model/station'
 import {
   $forumGameState,
@@ -31,6 +29,9 @@ import {
   navigateToForumPoint,
   routeForumTo
 } from './navigation'
+import { buildForumIsoScene } from './render/forum-iso-scene'
+import { ForumIsoStage } from './render/ForumIsoStage'
+import { createIsoMetrics, isoPickTile } from './render/iso'
 
 function pointKey(point: TilePoint) {
   return `${point.x},${point.y}`
@@ -72,7 +73,7 @@ export function ForumLevelView() {
     return () => {current = false}
   }, [api])
   const signalSnapshot = useMemo<ForumItemSignalSnapshot>(() => {
-    const oldestRunning = tasks.jobs.filter(job => job.state === 'running').sort((a, b) => a.created_at - b.created_at)[0]
+    const oldestRunning = tasks.jobs.filter(job => job.state === 'running' && !startedOutsideDesktop(job)).sort((a, b) => a.created_at - b.created_at)[0]
 
     return {
       status: roster.status,
@@ -174,16 +175,14 @@ export function ForumLevelView() {
   // Watched, not played: when a unit's duty changes it walks to the room for
   // that kind of work, and back to the Ambulacra when it is free. Once per
   // change, so a unit moved by hand between duties stays where it was put.
-  const dutyKeys = useRef<Record<string, string>>({})
-
   useEffect(() => {
     availableEntities.forEach((entity, index) => {
       const duty = { taskId: entity.taskId, taskState: entity.taskState, taskRoomId: entity.taskRoomId ?? null }
       const plan = dutyPlan({ ...duty, restIndex: index })
       const key = dutyKey(duty, plan)
 
-      if (dutyKeys.current[entity.id] === key) {return}
-      dutyKeys.current[entity.id] = key
+      if (forumDutyKeys.get(entity.id) === key) {return}
+      forumDutyKeys.set(entity.id, key)
 
       if (plan.kind === 'stay' || forumRoomIdAt(entity.position) === plan.roomId) {return}
 
@@ -457,7 +456,7 @@ export function ForumLevelView() {
           <span>WORLD I · NAVIGATION PREVIEW</span>
           <strong>The Colosseum</strong>
         </div>
-        <p>Select a bot in Party or the task dock. Click a floor tile to route it; focus the map and use arrows or WASD to step it one tile. The view is isometric, so a step reads diagonally on screen.</p>
+        <p>Select an agent in Party or the task dock. Click a floor tile to route it; focus the map and use arrows or WASD to step it one tile. The view is isometric, so a step reads diagonally on screen.</p>
       </div>
       <details className="spqr-game-layout-editor">
         <summary onClick={() => setEditorOpen(!editorOpen)}>Edit Colosseum layout</summary>

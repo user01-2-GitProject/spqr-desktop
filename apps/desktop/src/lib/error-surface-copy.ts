@@ -45,10 +45,10 @@ export function errorCardText(
   if ('code' in key) {
     const copy = thread.errorCodes[key.code]
 
-    // A free-tier refusal arrives with the backend's own sentence (the wait, the
+    // A free-tier or SPQR engine refusal arrives with the backend's own sentence (the wait, the
     // model, the way forward); the table body is only the fallback for an older backend.
     return {
-      body: (isFreeTierSurface(surface) && surface?.message) || render(copy.body, provider),
+      body: ((isFreeTierSurface(surface) || key.code === 'agent_refused') && surface?.message) || render(copy.body, provider),
       title: render(copy.title, provider)
     }
   }

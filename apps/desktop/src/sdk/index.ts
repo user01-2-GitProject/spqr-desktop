@@ -19,7 +19,7 @@
  */
 
 import { atom, computed, type ReadableAtom } from 'nanostores'
-import type { ReactNode } from 'react'
+import { lazy, type ReactNode } from 'react'
 
 import { capabilityScoped, getApiRequestConnection } from '@/api/client'
 import { mutateSessionFenced } from '@/api/sessions'
@@ -1580,6 +1580,9 @@ export type { PluginProfileRequestOptions, PluginProfileRoute } from './profile-
 // -- ui: the design language --------------------------------------------------
 
 export type { DesktopSettingKey, DesktopSettingValues } from './settings'
+/** SPQR: the whole core Settings surface, for SPQR's settings windows. Loads on
+ *  first render, so wrap it in a `<Suspense>`. */
+export const SettingsView = lazy(async () => ({ default: (await import('@/app/settings')).SettingsView }))
 /** THE whole Capabilities surface (Skills / Tools / MCP tabs, installed
  *  lists, full-skill detail pane, embedded hub picker with one-click
  *  installs). For plugin dialogs pass `embedded` (tab state stays local —
@@ -1638,6 +1641,8 @@ export { WorkspacePageHeaderControl } from '@/app/contrib/workspace-page-header'
  *  that prints a next run switches its label on this (`t.cron.next` →
  *  `t.cron.overdueSince`) so a dead scheduler never reads as "Next: 7 hr ago". */
 export { nextRunOverdueMs } from '@/app/cron/job-state'
+/** SPQR: the read-only graph of the user's Library folder. */
+export { ObsidianGraph } from '@/app/graph/obsidian-graph'
 /** THE master-detail toolkit core uses for list+inspector surfaces (Scheduled
  *  jobs, Kanban, …): a dense left `PanelList` of `PanelListRow`s beside a
  *  scrolling `PanelDetail` of `PanelSectionLabel` / `PanelMeta` / `PanelBlock`.
@@ -1681,6 +1686,8 @@ export {
  *  look) — use it for colour picking instead of driving app widgets through
  *  React internals; pair it with `host.sessions.setColor` for session colours. */
 export { APPEARANCE_AREAS } from '@/app/settings/appearance-contrib'
+/** SPQR: the config sections core Settings lists, one per SPQR settings window. */
+export { SECTIONS as SETTINGS_SECTIONS } from '@/app/settings/constants'
 /** THE settings rows: `ListRow` is label + description with the control beside
  *  it (wide) or under it (narrow); `ToggleRow` is the one on/off row — a Switch,
  *  never an Off/On pill pair. Use them for preference rows in plugin panes and
@@ -1691,6 +1698,7 @@ export { ListRow, ToggleRow } from '@/app/settings/primitives'
  *  decoupled (the "manage keys" deep link is a no-op outside the router); pass
  *  `toolset`, optional `onConfiguredChange`, and an optional `profile`. */
 export { ToolsetConfigPanel } from '@/app/settings/toolset-config-panel'
+export type { SettingsView as SettingsViewId } from '@/app/settings/types'
 /** THE model catalog menu — the same searchable, provider-grouped, family-
  *  collapsing picker the chat composer uses, including the per-row
  *  thinking/effort/fast submenu. Drive it with a `ModelMenuController`: the
@@ -1731,6 +1739,10 @@ export { Wordmark } from '@/components/chat/wordmark'
  *  Pair it with `anchor` (spawn corner, default `'top-right'`) plus
  *  `width`/`height`. */
 export type { FloatingAnchor } from '@/components/pane-shell/tree/renderer/floating-rect'
+/** SPQR window visibility: raise one, hide one until the user shows it again,
+ *  or flip a pane without recording it as the user's choice. */
+export { $spqrFloatingVisible, $spqrFloatingWindowIds, foldSpqrWindows, hideSpqrWindows, openSpqrWindow, raiseSpqrWindow } from '@/components/pane-shell/tree/spqr-floating-state'
+export { $hiddenSpqrWindows, setSpqrWindowHidden, setTreePaneHidden, showAllHiddenSpqrWindows } from '@/components/pane-shell/tree/store'
 // SPQR: wraps a surface that only works while Hermes is connected (inactive notice otherwise).
 export { HermesOnly } from '@/components/spqr/hermes-only'
 export { StatusDot, type StatusTone } from '@/components/status-dot'
@@ -1815,11 +1827,11 @@ export type { GatewayEventListener } from '@/contrib/events'
  *  `ctx.register` stays the door for permanent contributions. Namespace the
  *  id with your plugin slug (`kanban:board-switcher`). */
 export { Contribute, type ContributeProps } from '@/contrib/react/contribute'
+/** Settings ▸ Plugins entries (`ctx.registerSettingsPage`); `pluginSettingsHref` deep-links one. */
+export { pluginSettingsHref, SETTINGS_PLUGINS_AREA } from '@/contrib/settings-pages'
 
 // -- contracts ----------------------------------------------------------------
 
-/** Settings ▸ Plugins entries (`ctx.registerSettingsPage`); `pluginSettingsHref` deep-links one. */
-export { pluginSettingsHref, SETTINGS_PLUGINS_AREA } from '@/contrib/settings-pages'
 export type { Contribution } from '@/contrib/types'
 /** The live gateway instance type — for typing the `gateway` prop `ConnectorsTab`
  *  takes; obtain the instance from `host.getGateway()`. */
@@ -1847,7 +1859,9 @@ export {
   type PluginMessages,
   type PluginMessageValue,
   type PluginTranslate,
+  resolveTranslations,
   translateNow,
+  TRANSLATIONS,
   useI18n,
   usePluginI18n
 } from '@/i18n'
@@ -1900,7 +1914,6 @@ export { PROFILE_SWATCHES, profileColor, profileColorSoft } from '@/lib/profile-
  *  `ctx.socket` frame invalidating a query). Inside components keep using
  *  `useQueryClient`. */
 export { queryClient } from '@/lib/query-client'
-
 /** Compact labels for the reasoning levels exported from @hermes/shared, so a
  *  plugin surfacing a thinking depth uses the same spelling as the app. */
 export { reasoningEffortLabel } from '@/lib/reasoning-effort'
@@ -1909,6 +1922,7 @@ export { reasoningEffortLabel } from '@/lib/reasoning-effort'
  *  setup.runtime_check, reconciled) — pass `host.request`. Don't hand-roll
  *  readiness from raw RPC shapes. */
 export { evaluateRuntimeReadiness, type RuntimeReadinessResult } from '@/lib/runtime-readiness'
+
 /** Row-decoration slots: register a `data` contribution with a `render` for
  *  `SESSION_ROW_AREAS.leading` / `.trailing` to decorate sidebar session rows
  *  (the props carry the row's stored session id). */
@@ -1916,6 +1930,8 @@ export { SESSION_ROW_AREAS, type SessionRowSlotContribution, type SessionRowSlot
 /** A sibling WebSocket beside the route's `/api/ws` (voice PCM, Bot Screen RFB):
  *  same origin, same auth resolution as chat. */
 export { resolveSiblingWsUrl, type SiblingWsRoute } from '@/lib/sibling-ws-url'
+/** SPQR: true in the SPQR product, false in the ordinary Hermes app. */
+export { isSpqrDesktop } from '@/lib/spqr-desktop'
 /** Canonical time formatting — every surface pulls from here so timestamps read
  *  the same app-wide. For a row's AGE, bucket with `coarseElapsed` and render
  *  the compact suffixes (`t.sidebar.row.ageMin` → "52m"), which is what the
@@ -1932,6 +1948,9 @@ export {
 } from '@/lib/transcript-directives'
 export { cn } from '@/lib/utils'
 export { gatewayActivationEpoch } from '@/store/gateway'
+/** Shows the system's folder picker and makes the picked folder the current project.
+ *  Resolves to false when the user cancels or the folder may not be used. */
+export { openFolderAsProject } from '@/store/projects'
 /** THE unread store behind `SessionStatusDot`'s emerald dot. A plugin that
  *  learns out-of-band that a session produced something the user hasn't seen
  *  (a roster poll's activity watermark, say) writes HERE rather than keeping
@@ -1951,6 +1970,9 @@ export { ackStoredSessionId, forgetSessionUnread, markSessionUnreadFinished } fr
  *  contribution, not a `host.sidebar` verb, so it is attributed and dropped
  *  on disable. */
 export { SIDEBAR_NAV_PREFS_AREA, type SidebarNavPrefsContribution } from '@/store/sidebar-nav'
+export { $hermesConnected } from '@/store/spqr-engine'
+/** This artifact is the SPQR product, read before Hermes' own desktop setup runs. */
+export { isSpqrProduct } from '@/store/spqr-launch-splash'
 /** Live accent override — set a hex and the ACTIVE theme repaints with its
  *  accent family re-seeded from it (see `retintTheme`); `null` restores the
  *  authored palette. Deliberately not persisted: it is an authoring knob, not

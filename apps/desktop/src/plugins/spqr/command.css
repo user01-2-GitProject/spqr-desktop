@@ -39,8 +39,8 @@ p.wordmark {
   border-top: 1px solid var(--dt-border);
 }
 
-/* The party list takes the window's height and scrolls only when the party
- * outgrows it; Create bot stays pinned to the bottom of the window. */
+/* The party list and the agent switches take the window's height and scroll
+ * together only when they outgrow it; Create bot stays pinned to the bottom of the window. */
 .spqr-cmd-hermes {
   display: flex;
   flex: 1 1 auto;
@@ -49,22 +49,27 @@ p.wordmark {
 }
 
 .spqr-hermes-create {
+  display: flex;
   flex: 0 0 auto;
+  gap: 0.25rem;
   margin-top: auto;
   border-top: 1px solid var(--dt-border);
   padding: 0.5rem;
 }
 
-.spqr-hermes-roster {
-  display: flex;
-  flex: 0 1 auto;
+.spqr-party-scroll {
+  flex: 1 1 auto;
   min-height: 0;
-  flex-direction: column;
-  gap: 0.25rem;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 0 0.5rem 0.65rem;
   scrollbar-gutter: stable;
+}
+
+.spqr-hermes-roster {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0 0.5rem 0.65rem;
 }
 
 .spqr-hermes-agent {
@@ -116,6 +121,68 @@ p.wordmark {
 .spqr-hermes-empty {
   margin: 0;
   padding: 0 0.75rem 0.75rem;
+}
+
+.spqr-agent-switches {
+  border-top: 1px solid var(--dt-border);
+  padding-bottom: 0.5rem;
+}
+
+.spqr-agent-switches header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-right: 0.5rem;
+}
+
+.spqr-agent-switches > p {
+  margin: 0;
+  padding: 0 0.75rem 0.5rem;
+  color: var(--ui-text-secondary);
+  font-size: 0.6875rem;
+  overflow-wrap: anywhere;
+}
+
+.spqr-agent-switches li small[role='alert'] {
+  color: var(--ui-text-primary);
+  font-weight: 600;
+}
+
+.spqr-agent-switches ul {
+  margin: 0;
+  padding: 0 0.75rem 0.5rem;
+  list-style: none;
+}
+
+.spqr-agent-switches li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.4rem 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--dt-border) 50%, transparent);
+}
+
+.spqr-agent-switches li > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.5rem;
+  min-width: 0;
+}
+
+.spqr-agent-switches li small,
+.spqr-agent-switches li span[data-state] {
+  color: var(--ui-text-secondary);
+  font-size: 0.6875rem;
+}
+
+.spqr-agent-switches li span[data-state='on'] {
+  color: var(--ui-text-success);
+}
+
+.spqr-agent-switches li small {
+  flex-basis: 100%;
 }
 
 .spqr-cmd-destinations {
@@ -216,6 +283,11 @@ p.wordmark {
   --ui-sidebar-surface-background: color-mix(in srgb, #1a0709 45%, transparent);
   --ui-editor-surface-background: transparent;
   --ui-terminal-surface-background: var(--ui-bg-chrome);
+}
+
+/* Row buttons that show on hover also show when the keyboard reaches them. */
+:root[data-hermes-theme='spqr'] [data-tour='sessions-sidebar'] button:focus-visible {
+  opacity: 1;
 }
 
 :root[data-hermes-theme='spqr'][data-hermes-mode='light'] {

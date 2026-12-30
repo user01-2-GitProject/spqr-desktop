@@ -5,11 +5,16 @@
 // non-repo / remote backend; mutations reject so the renderer can toast.
 
 import { execFile } from 'node:child_process'
+import { constants } from 'node:fs'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 
 import simpleGit from 'simple-git'
 
+import { GUARDED_FILES, isWithin, STAND_IN_TEXT, standIns } from '../spqr-engine/brains/process.mjs'
+import { changesIn, historyFor, keepChanges, undoChanges } from '../spqr-engine/history.mjs'
+
+import { plainDiff, plainStatus, requireUserFilters, type TrustedGit, trustedGit } from './git-trusted-config'
 import { resolveRequestedPathForIpc } from './hardening'
 import { execGit, noConsoleGitEnv, simpleGitBinary, windowsGitHost } from './no-console-git'
 
@@ -34,29 +39,133 @@ export const SIMPLE_GIT_UNSAFE_BINARY_WARN =
 // /opt/homebrew/bin or /usr/local/bin), so `gh` — and the `git` gh shells out
 // to — aren't found. Augment PATH with the resolved gh dir + the common
 // package-manager bins so gh runs the same way it does in a terminal.
-function ghEnv(ghBin) {
+function ghEnv(ghBin, env: NodeJS.ProcessEnv) {
   const extra = [ghBin ? path.dirname(ghBin) : '', '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin'].filter(
     dir => dir && dir !== '.'
   )
 
-  return { ...process.env, PATH: [...extra, process.env.PATH].filter(Boolean).join(path.delimiter) }
+  return { ...env, PATH: [...extra, env.PATH].filter(Boolean).join(path.delimiter) }
 }
 
 // Run the `gh` CLI in a repo. Resolves { ok, stdout, stderr } so callers branch
 // on availability/auth without a throw. gh missing/unauthed → ok:false.
-function runGh(args, cwd, ghBin): Promise<{ ok: boolean; stdout: string; stderr: string }> {
+async function runGh(args, cwd, ghBin): Promise<{ ok: boolean; stdout: string; stderr: string }> {
+  let env = process.env
+
+  try {
+    env = (await trustedGit(cwd))?.env ?? process.env
+  } catch (error) {
+    return { ok: false, stdout: '', stderr: String(error) }
+  }
+
   return new Promise(resolve => {
     execFile(
       ghBin || 'gh',
       args,
-      { cwd, env: ghEnv(ghBin), windowsHide: true, timeout: 30_000, maxBuffer: 8 * 1024 * 1024 },
+      { cwd, env: ghEnv(ghBin, env), windowsHide: true, timeout: 30_000, maxBuffer: 8 * 1024 * 1024 },
       (err, stdout, stderr) =>
         resolve({ ok: !err, stdout: String(stdout || ''), stderr: String(err?.stderr ?? stderr ?? '') })
     )
   })
 }
 
-function gitFor(cwd, gitBin) {
+// simple-git refuses an environment that sets any of these. The values come from
+// git-trusted-config.ts, which only ever replaces a project's setting with the user's or a harmless one.
+const TRUSTED_ENV_ALLOWED = {
+  allowUnsafeAskPass: true,
+  allowUnsafeConfigEnvCount: true,
+  allowUnsafeConfigPaths: true,
+  allowUnsafeCredentialHelper: true,
+  allowUnsafeDiffExternal: true,
+  allowUnsafeDiffTextConv: true,
+  allowUnsafeEditor: true,
+  allowUnsafeFilter: true,
+  allowUnsafeFsMonitor: true,
+  allowUnsafeGitProxy: true,
+  allowUnsafeGpgProgram: true,
+  allowUnsafeHooksPath: true,
+  allowUnsafeMergeDriver: true,
+  allowUnsafePack: true,
+  allowUnsafePager: true,
+  allowUnsafeProtocolOverride: true,
+  allowUnsafeSshCommand: true,
+  allowUnsafeTemplateDir: true
+}
+
+/** Git for a project folder whose own config is not trusted. */
+async function projectGit(cwd, gitBin, { writes = false } = {}) {
+  const trusted = await trustedGit(cwd, gitBin)
+
+  if (writes) {
+    requireUserFilters(trusted)
+  }
+
+  return gitFor(cwd, gitBin, trusted)
+}
+
+/** The path arguments that keep SPQR's stand-ins for protected names (see guardProject) out of a git command. */
+async function withoutStandIns(git) {
+  const files = standIns()
+
+  if (!files.length) {
+    return []
+  }
+
+  const top = (await git.raw(['rev-parse', '--show-toplevel'])).replace(/\r?\n$/, '')
+
+  return files.filter(file => isWithin(file, top)).map(file => `:(top,exclude,literal)${path.relative(top, file)}`)
+}
+
+/** Stand-ins that a `git add` outside the app staged. One the user wrote the same text in counts as theirs. */
+async function stagedStandIns(git, cwd) {
+  if (!plainStatus().length) {
+    return []
+  }
+
+  const names = await git.raw(['diff', '--cached', '--name-only', '--relative', '-z', '--', ...GUARDED_FILES])
+  const [folder, own, found] = [await fs.realpath(cwd), standIns(), [] as string[]]
+
+  for (const name of names.split('\0').filter(Boolean)) {
+    const file = path.join(folder, name)
+    const staged = await git.raw(['show', `:./${name}`]).catch(() => null)
+    const kept = !own.includes(file) && (await fs.readFile(file, 'utf8').catch(() => null)) === STAND_IN_TEXT
+
+    if (staged === STAND_IN_TEXT && !kept) {
+      found.push(name)
+    }
+  }
+
+  return found
+}
+
+/** The path arguments for a git command that reads the user's own files. */
+async function userFiles(git) {
+  const excluded = await withoutStandIns(git)
+
+  return excluded.length ? ['--', ':/', ...excluded] : []
+}
+
+const userStatus = async (git, options: string[] = []) =>
+  git.status([...plainStatus(), ...options, ...(await userFiles(git))])
+
+/** An all-add diff for a file git does not know yet. */
+async function untrackedDiff(cwd, filePath, gitBin, env?: NodeJS.ProcessEnv) {
+  try {
+    const trusted = env ? { env } : await trustedGit(cwd, gitBin)
+
+    const result = await execGit(
+      gitBin || 'git',
+      ['diff', ...plainDiff(), '--no-index', '--', '/dev/null', filePath],
+      { cwd, env: trusted?.env, timeoutMs: 30_000 }
+    )
+
+    return result.stdout
+  } catch {
+    return ''
+  }
+}
+
+function gitFor(cwd, gitBin, trusted?: null | TrustedGit) {
   // `gitBin` is resolved inside the Electron main process from known install
   // locations or PATH — never renderer/user input, and the Windows tuple below is
   // built there too: `gitBin` is the resolved install/path and the python host is
@@ -82,11 +191,13 @@ function gitFor(cwd, gitBin) {
       binary,
       maxConcurrentProcesses: 4,
       trimmed: false,
-      ...(unsafe ? { unsafe: { allowUnsafeCustomBinary: true } } : {})
+      ...(unsafe || trusted
+        ? { unsafe: { ...(unsafe ? { allowUnsafeCustomBinary: true } : {}), ...(trusted ? TRUSTED_ENV_ALLOWED : {}) } }
+        : {})
     })
 
   if (!unsafe) {
-    return makeGit()
+    return trusted ? makeGit().env(trusted.env) : makeGit()
   }
 
   // With the escape hatch set, simple-git still console.warns that same message on
@@ -106,7 +217,11 @@ function gitFor(cwd, gitBin) {
   try {
     const git = makeGit()
 
-    return Array.isArray(binary) ? git.env(noConsoleGitEnv(process.env, gitBin || 'git')) : git
+    if (Array.isArray(binary)) {
+      return git.env(noConsoleGitEnv(trusted?.env || process.env, gitBin || 'git'))
+    }
+
+    return trusted ? git.env(trusted.env) : git
   } finally {
     console.warn = originalWarn
   }
@@ -150,17 +265,22 @@ function countsByPath(summary) {
 // Untracked files don't appear in diffSummary(); count insertions from disk so
 // the review tree can show +N for new files (matches an all-add diff view).
 // Insertions = line count: newline bytes, plus one for a final unterminated
-// line. Binary (NUL byte) → 0, mirroring git numstat's "-".
+// line. Binary (NUL byte) → 0, mirroring git numstat's "-". A link is one line,
+// as in git; what it points to may lie outside the project and is never read.
 async function untrackedInsertions(cwd, relPath) {
   try {
     const fullPath = path.join(cwd, relPath)
-    const stat = await fs.stat(fullPath)
+    const stat = await fs.lstat(fullPath)
+
+    if (stat.isSymbolicLink()) {
+      return 1
+    }
 
     if (!stat.isFile() || stat.size > UNTRACKED_LINE_COUNT_MAX_BYTES) {
       return 0
     }
 
-    const buf = await fs.readFile(fullPath)
+    const buf = await fs.readFile(fullPath, { flag: constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) })
 
     if (buf.includes(0)) {
       return 0
@@ -284,7 +404,84 @@ function statusLetter(file) {
 
 const isStaged = file => Boolean(file.index && file.index !== ' ' && file.index !== '?')
 
-async function reviewList(repoPath, scope, baseRef, gitBin) {
+type History = NonNullable<Awaited<ReturnType<typeof historyFor>>>
+
+const historyGit = (history: History, gitBin) =>
+  gitFor(history.folder, gitBin, { env: history.env ?? {}, ownFilters: false })
+
+/** The changes in a folder without git, as review rows. */
+async function historyRows(history: History) {
+  const { changed, created, keptAt, leftOut, marks, seen } = await changesIn(history)
+
+  const files = [...changed, ...created.map(name => ({ added: 0, path: name, removed: 0, status: '?' }))]
+    .map(file => ({ ...file, seen: marks.get(file.path), staged: false }))
+    .sort((a, b) => a.path.localeCompare(b.path))
+
+  const shown = files.slice(0, REVIEW_FILE_CAP)
+
+  await fillUntrackedCounts(history.folder, shown)
+
+  return { files, keptAt, leftOut, seen, shown }
+}
+
+async function historyList(history: History) {
+  const without = (problem: null | string) => ({
+    base: null,
+    files: [],
+    plain: { keptAt: null, leftOut: [] as string[], more: 0, problem, ready: false, seen: null }
+  })
+
+  if (!history.ready) {
+    return without(history.problem)
+  }
+
+  try {
+    const { files, keptAt, leftOut, seen, shown } = await historyRows(history)
+    const more = files.length - shown.length
+
+    return { base: null, files: shown, plain: { keptAt, leftOut, more, problem: null, ready: true, seen } }
+  } catch (error) {
+    return without(error instanceof Error ? error.message : String(error))
+  }
+}
+
+async function historyStatus(history: History) {
+  const rows = history.ready ? await historyRows(history).catch(() => null) : null
+
+  if (!rows) {
+    return null
+  }
+
+  const { files, shown } = rows
+  const untracked = files.filter(file => file.status === '?').length
+
+  return {
+    added: shown.reduce((sum, file) => sum + file.added, 0),
+    ahead: 0,
+    behind: 0,
+    branch: null,
+    changed: files.length,
+    conflicted: 0,
+    defaultBranch: null,
+    detached: false,
+    files: files.slice(0, 200).map(({ path: name, status }) => ({
+      conflicted: false,
+      path: name,
+      staged: false,
+      unstaged: status !== '?',
+      untracked: status === '?'
+    })),
+    plain: true,
+    removed: shown.reduce((sum, file) => sum + file.removed, 0),
+    staged: 0,
+    unstaged: files.length - untracked,
+    untracked
+  }
+}
+
+type ReviewList = { base: null | string; files: any[]; plain?: Awaited<ReturnType<typeof historyList>>['plain'] }
+
+async function reviewList(repoPath, scope, baseRef, gitBin): Promise<ReviewList> {
   let cwd
 
   try {
@@ -293,9 +490,15 @@ async function reviewList(repoPath, scope, baseRef, gitBin) {
     return { files: [], base: null }
   }
 
-  const git = gitFor(cwd, gitBin)
+  const history = await historyFor(cwd)
+
+  if (history) {
+    return historyList(history)
+  }
 
   try {
+    const git = await projectGit(cwd, gitBin)
+
     if (scope === 'branch' || scope === 'lastTurn') {
       const base = scope === 'branch' ? await branchBase(git) : baseRef
 
@@ -304,7 +507,7 @@ async function reviewList(repoPath, scope, baseRef, gitBin) {
       }
 
       const range = scope === 'branch' ? `${base}...HEAD` : base
-      const summary = await git.diffSummary([range])
+      const summary = await git.diffSummary([...plainDiff(), range, ...(await userFiles(git))])
 
       const files = summary.files.slice(0, REVIEW_FILE_CAP).map(file => ({
         path: resolveRenamePath(file.file),
@@ -320,7 +523,7 @@ async function reviewList(repoPath, scope, baseRef, gitBin) {
         // hundreds of thousands of rows for browser profiles, generated
         // artifacts, or dependency trees before the response reaches the
         // renderer.
-        const status = await git.status(['--untracked-files=normal'])
+        const status = await userStatus(git, ['--untracked-files=normal'])
         const knownPaths = new Set(files.map(file => file.path))
 
         for (const path of status.not_added) {
@@ -346,9 +549,9 @@ async function reviewList(repoPath, scope, baseRef, gitBin) {
       // `normal` reports an untracked directory as one row instead of walking
       // every descendant. The result is also capped before per-file stat/read
       // work and before crossing the Electron IPC boundary.
-      git.status(['--untracked-files=normal']),
-      git.diffSummary(['--cached']),
-      git.diffSummary([])
+      userStatus(git, ['--untracked-files=normal']),
+      git.diffSummary([...plainDiff(), '--cached']),
+      git.diffSummary(plainDiff())
     ])
 
     const stagedCounts = countsByPath(staged)
@@ -377,6 +580,20 @@ async function reviewList(repoPath, scope, baseRef, gitBin) {
   }
 }
 
+async function historyDiff(history: History, filePath, gitBin) {
+  const diff = await historyGit(history, gitBin)
+    .diff([...plainDiff(), '--no-renames', '--', filePath])
+    .catch(() => '')
+
+  if (diff.trim()) {
+    return diff
+  }
+
+  const { created } = await changesIn(history, filePath).catch(() => ({ created: [] as string[] }))
+
+  return created.includes(filePath) ? untrackedDiff(history.folder, filePath, gitBin, history.env ?? {}) : ''
+}
+
 async function reviewDiff(repoPath, filePath, scope, baseRef, staged, gitBin) {
   let cwd
 
@@ -386,8 +603,18 @@ async function reviewDiff(repoPath, filePath, scope, baseRef, staged, gitBin) {
     return ''
   }
 
-  const git = gitFor(cwd, gitBin)
-  const safe = args => git.diff(args).catch(() => '')
+  const history = await historyFor(cwd)
+
+  if (history) {
+    return history.ready ? historyDiff(history, filePath, gitBin) : ''
+  }
+
+  const git = await projectGit(cwd, gitBin).catch(() => null)
+  const safe = args => git?.diff([...plainDiff(), ...args]).catch(() => '') ?? ''
+
+  if (!git) {
+    return ''
+  }
 
   if (scope === 'branch') {
     const base = await branchBase(git)
@@ -412,13 +639,7 @@ async function reviewDiff(repoPath, filePath, scope, baseRef, staged, gitBin) {
   // Untracked file: no worktree diff exists, so synthesize an all-add diff via
   // --no-index (exits non-zero by design when files differ, so go around
   // simple-git's reject-on-nonzero with a raw execFile).
-  return execGit(gitBin || 'git', ['diff', '--no-index', '--', '/dev/null', filePath], {
-    cwd,
-    timeoutMs: 30_000
-  }).then(
-    result => result.stdout,
-    () => ''
-  )
+  return untrackedDiff(cwd, filePath, gitBin)
 }
 
 // Working-tree-vs-HEAD diff for ONE file — the "what changed since the last
@@ -434,8 +655,19 @@ async function fileDiffVsHead(repoPath, filePath, gitBin) {
     return ''
   }
 
-  const git = gitFor(cwd, gitBin)
-  const head = await git.diff(['HEAD', '--', filePath]).catch(() => '')
+  const history = await historyFor(cwd)
+
+  if (history) {
+    return history.ready ? historyDiff(history, filePath, gitBin) : ''
+  }
+
+  const git = await projectGit(cwd, gitBin).catch(() => null)
+
+  if (!git) {
+    return ''
+  }
+
+  const head = await git.diff([...plainDiff(), 'HEAD', '--', filePath]).catch(() => '')
 
   if (head.trim()) {
     return head
@@ -443,25 +675,50 @@ async function fileDiffVsHead(repoPath, filePath, gitBin) {
 
   // No tracked changes vs HEAD. Only synthesize an all-add diff for a file git
   // doesn't know yet; a clean tracked file must return empty.
-  const status = await git.raw(['status', '--porcelain', '--', filePath]).catch(() => '')
+  const status = await git.raw(['status', ...plainStatus(), '--porcelain', '--', filePath]).catch(() => '')
 
   if (!status.trim().startsWith('??')) {
     return ''
   }
 
-  return execGit(gitBin || 'git', ['diff', '--no-index', '--', '/dev/null', filePath], {
-    cwd,
-    timeoutMs: 30_000
-  }).then(
-    result => result.stdout,
-    () => ''
-  )
+  return untrackedDiff(cwd, filePath, gitBin)
+}
+
+// `git add` runs git status inside every nested repo, with that repo's own filters, whatever the
+// submodule settings say. In SPQR they are left out, so a moved submodule pointer is not staged.
+async function nestedRepos(git) {
+  if (!plainStatus().length) {
+    return []
+  }
+
+  const tracked = await git.raw(['ls-files', '--stage', '-z', '--full-name', ':/'])
+
+  return tracked
+    .split('\0')
+    .filter(entry => entry.startsWith('160000 '))
+    .map(entry => `:(top,exclude,literal)${entry.slice(entry.indexOf('\t') + 1)}`)
+}
+
+async function addAll(git) {
+  const left = [...(await nestedRepos(git)), ...(await withoutStandIns(git))]
+
+  return left.length ? ['add', '-A', '--', ':/', ...left] : ['add', '-A']
+}
+
+async function requireGit(cwd) {
+  if (await historyFor(cwd)) {
+    throw new Error('This folder has no git, so there is nothing to stage. Use Keep.')
+  }
 }
 
 async function reviewStage(repoPath, filePath, gitBin) {
   const cwd = resolveRequestedPathForIpc(repoPath, { purpose: 'Review stage' })
 
-  await gitFor(cwd, gitBin).raw(filePath ? ['add', '--', filePath] : ['add', '-A'])
+  await requireGit(cwd)
+
+  const git = await projectGit(cwd, gitBin, { writes: true })
+
+  await git.raw(filePath ? ['add', '--', filePath, ...(await nestedRepos(git))] : await addAll(git))
 
   return { ok: true }
 }
@@ -469,16 +726,85 @@ async function reviewStage(repoPath, filePath, gitBin) {
 async function reviewUnstage(repoPath, filePath, gitBin) {
   const cwd = resolveRequestedPathForIpc(repoPath, { purpose: 'Review unstage' })
 
-  await gitFor(cwd, gitBin).raw(filePath ? ['reset', '-q', 'HEAD', '--', filePath] : ['reset', '-q', 'HEAD'])
+  await requireGit(cwd)
+
+  await (await projectGit(cwd, gitBin)).raw(filePath ? ['reset', '-q', 'HEAD', '--', filePath] : ['reset', '-q', 'HEAD'])
+
+  return { ok: true }
+}
+
+const NAMED_FILES_CAP = 500
+
+const named = (files: string[]) => ({
+  files: files.slice(0, NAMED_FILES_CAP),
+  more: Math.max(0, files.length - NAMED_FILES_CAP)
+})
+
+// The new files an undo would delete, for its confirmation to name. Null in Hermes, whose
+// confirmation covers them without naming them.
+async function reviewUntracked(repoPath, filePath, gitBin) {
+  const cwd = resolveRequestedPathForIpc(repoPath, { purpose: 'Review untracked' })
+  const history = await historyFor(cwd)
+
+  if (history) {
+    return named((await changesIn(history, filePath)).created)
+  }
+
+  if (!plainStatus().length) {
+    return { files: null, more: 0 }
+  }
+
+  return named(await untrackedFiles(await projectGit(cwd, gitBin), cwd, filePath))
+}
+
+// A nested repo is listed as its folder; git keeps those, and so does an undo.
+async function untrackedFiles(git, cwd, filePath) {
+  const list = ['--literal-pathspecs', 'ls-files', '--others', '--exclude-standard', '-z', '--', filePath || '.']
+
+  const names = (await git.raw(list)).split('\0').filter(name => name && !name.endsWith('/'))
+  const [folder, own] = [await fs.realpath(cwd), standIns()]
+
+  return names.filter(name => !own.includes(path.join(folder, name)))
+}
+
+// In SPQR an undo deletes only the new files its confirmation named, and takes names literally:
+// git would read a file called `*.txt` as every text file.
+async function revertNamed(git, cwd, filePath, confirmed) {
+  const deletes = (await untrackedFiles(git, cwd, filePath)).filter(name => confirmed.includes(name))
+
+  await git.raw(['--literal-pathspecs', 'checkout', 'HEAD', '--', filePath || '.']).catch(() => undefined)
+
+  if (deletes.length) {
+    await git.raw(['--literal-pathspecs', 'clean', '-f', '-q', '--', ...deletes])
+  }
 
   return { ok: true }
 }
 
 // Discard changes back to the committed state. Destructive — the renderer
 // confirms first. Restores tracked files and removes untracked ones.
-async function reviewRevert(repoPath, filePath, gitBin) {
+async function reviewRevert(repoPath, filePath, gitBin, confirmed = [], seen?: string) {
   const cwd = resolveRequestedPathForIpc(repoPath, { purpose: 'Review revert' })
-  const git = gitFor(cwd, gitBin)
+  const history = await historyFor(cwd)
+
+  if (history) {
+    const refused = await undoChanges(history, filePath, confirmed, seen)
+
+    return refused ? { ok: false, refused } : { ok: true }
+  }
+
+  const git = await projectGit(cwd, gitBin, { writes: true })
+
+  // git deletes the edited file before it notices that the original is missing (partial clone).
+  if (plainStatus().length) {
+    const originals = await git.raw(['ls-tree', '-r', '-l', 'HEAD', '--', filePath || '.']).catch(() => '')
+
+    if (/^\d+ blob \S+ +BAD\t/m.test(originals)) {
+      throw new Error('The original of this file is not on this computer, so undoing would lose your version.')
+    }
+
+    return revertNamed(git, cwd, filePath, confirmed)
+  }
 
   if (filePath) {
     await git.raw(['checkout', 'HEAD', '--', filePath]).catch(() => undefined)
@@ -502,7 +828,7 @@ async function reviewRevParse(repoPath, ref, gitBin) {
   }
 
   try {
-    return (await gitFor(cwd, gitBin).revparse([ref || 'HEAD'])).trim() || null
+    return (await (await projectGit(cwd, gitBin)).revparse([ref || 'HEAD'])).trim() || null
   } catch {
     return null
   }
@@ -511,19 +837,33 @@ async function reviewRevParse(repoPath, ref, gitBin) {
 // Commit the working tree. Mirrors VS Code: if nothing is staged, stage
 // everything first ("commit all"), then commit. Optionally push afterward,
 // setting upstream on the first push.
-async function reviewCommit(repoPath, message, push, gitBin) {
+async function reviewCommit(repoPath, message, push, gitBin, seen?: string) {
   const cwd = resolveRequestedPathForIpc(repoPath, { purpose: 'Review commit' })
-  const git = gitFor(cwd, gitBin)
-  const status = await git.status()
+  const history = await historyFor(cwd)
+
+  if (history) {
+    const refused = await keepChanges(history, seen)
+
+    return refused ? { ok: false, refused } : { ok: true }
+  }
+
+  const git = await projectGit(cwd, gitBin, { writes: true })
+  const ours = await stagedStandIns(git, cwd)
+
+  if (ours.length) {
+    await git.raw(['reset', '-q', '--', ...ours])
+  }
+
+  const status = await git.status(plainStatus())
 
   if (status.staged.length === 0) {
-    await git.raw(['add', '-A'])
+    await git.raw(await addAll(git))
   }
 
   await git.commit(message)
 
   if (push) {
-    const fresh = await git.status()
+    const fresh = await git.status(plainStatus())
 
     if (fresh.tracking) {
       await git.push()
@@ -549,20 +889,24 @@ async function reviewCommitContext(repoPath, gitBin) {
     return { diff: '', recent: '' }
   }
 
-  const git = gitFor(cwd, gitBin)
-  const safe = args => git.diff(args).catch(() => '')
+  const git = await projectGit(cwd, gitBin).catch(() => null)
+  const safe = args => git?.diff([...plainDiff(), ...args]).catch(() => '') ?? ''
 
-  let status
+  let status, ours
 
   try {
-    status = await git.status()
+    status = await userStatus(git!)
+    ours = await stagedStandIns(git, cwd)
   } catch {
     return { diff: '', recent: '' }
   }
 
+  const without = ours.map(name => `:(exclude,literal)${name}`)
+  const staged = (await safe(['--cached', '--name-only', '--', ':/', ...without])).trim()
+
   // What will land: staged changes if any, otherwise all tracked changes vs HEAD.
   let diff = capText(
-    status.staged.length > 0 ? await safe(['--cached']) : await safe(['HEAD']),
+    staged ? await safe(['--cached', '--', ':/', ...without]) : await safe(['HEAD', ...(await userFiles(git))]),
     COMMIT_CONTEXT_DIFF_MAX_CHARS,
     'diff truncated for commit-message generation'
   )
@@ -588,8 +932,8 @@ async function reviewCommitContext(repoPath, gitBin) {
 
 async function reviewPush(repoPath, gitBin) {
   const cwd = resolveRequestedPathForIpc(repoPath, { purpose: 'Review push' })
-  const git = gitFor(cwd, gitBin)
-  const status = await git.status()
+  const git = await projectGit(cwd, gitBin)
+  const status = await git.status(plainStatus())
 
   if (status.tracking) {
     await git.push()
@@ -786,10 +1130,16 @@ async function repoStatus(repoPath, gitBin) {
     return null
   }
 
+  const history = await historyFor(cwd)
+
+  if (history) {
+    return historyStatus(history)
+  }
+
   let git
 
   try {
-    git = gitFor(cwd, gitBin)
+    git = await projectGit(cwd, gitBin)
   } catch {
     return null
   }
@@ -801,7 +1151,7 @@ async function repoStatus(repoPath, gitBin) {
     // `simple-git` defaults bare `-u` to recursive `all`, which can make a
     // generated workspace consume gigabytes before the 200-row UI cap is
     // applied. `normal` reports each untracked directory as one entry.
-    status = await git.status(['--untracked-files=normal'])
+    status = await userStatus(git, ['--untracked-files=normal'])
   } catch {
     // Not a repo / git unavailable / remote backend.
     return null
@@ -835,7 +1185,7 @@ async function repoStatus(repoPath, gitBin) {
 
   // +/- vs HEAD (staged + unstaged tracked changes). No HEAD yet → leave 0.
   try {
-    const summary = await git.diffSummary(['HEAD'])
+    const summary = await git.diffSummary([...plainDiff(), 'HEAD', ...(await userFiles(git))])
     result.added = summary.insertions
     result.removed = summary.deletions
   } catch {
@@ -882,5 +1232,6 @@ export {
   reviewRevParse,
   reviewShipInfo,
   reviewStage,
-  reviewUnstage
+  reviewUnstage,
+  reviewUntracked
 }

@@ -1,4 +1,7 @@
+import { isSpqrDesktop } from '@/lib/spqr-desktop'
+
 import { notifyError } from './notifications'
+import { requestRoute } from './recovery-requests'
 
 // Window flag set by the Electron main process when it opens a standalone
 // session window (see electron/main.ts buildSessionWindowUrl). It rides in the
@@ -169,14 +172,20 @@ export function windowConnectionOverride(): null | string {
 }
 
 // True when running inside the Electron desktop shell (the preload bridge is
-// present). The "open in new window" affordance is desktop-only.
+// present). The "open in new window" affordance is desktop-only. A second SPQR
+// window opens its whole board over the chat, so SPQR does not offer it.
 export function canOpenSessionWindow(): boolean {
-  return typeof window !== 'undefined' && typeof window.hermesDesktop?.openSessionWindow === 'function'
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.hermesDesktop?.openSessionWindow === 'function' &&
+    !isSpqrDesktop()
+  )
 }
 
 // True when the shell can open a full peer app window (⌘⇧N / "New Window").
+// SPQR keeps its board in one window.
 export function canOpenNewWindow(): boolean {
-  return typeof window !== 'undefined' && typeof window.hermesDesktop?.openWindow === 'function'
+  return typeof window !== 'undefined' && typeof window.hermesDesktop?.openWindow === 'function' && !isSpqrDesktop()
 }
 
 // True when the shell can pop the in-app Browser into its own OS window.
@@ -223,11 +232,18 @@ async function runWindowOpen(call: () => Promise<WindowOpenResult>, failMessage:
 // unlisted subagent child is routed via its parent surface
 // (`parentSessionId`), because a child lives on the backend that spawned it;
 // with no owner anywhere it inherits the profile the user is looking at
-// (#82768, #61286).
+// (#82768, #61286). SPQR has one window, so there the chat opens in it.
 export async function openSessionInNewWindow(
   sessionId: string,
   opts?: { watch?: boolean; parentSessionId?: null | string }
 ): Promise<void> {
+  if (sessionId && isSpqrDesktop()) {
+    const { sessionRoute } = await import('@/app/routes')
+    requestRoute(sessionRoute(sessionId))
+
+    return
+  }
+
   if (!sessionId || !canOpenSessionWindow()) {
     return
   }

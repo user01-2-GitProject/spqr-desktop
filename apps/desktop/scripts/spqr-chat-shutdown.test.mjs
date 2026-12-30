@@ -1,15 +1,29 @@
 import assert from 'node:assert/strict'
-import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { test } from 'vitest'
+import { afterEach, test, vi } from 'vitest'
 
 import { chatRpc, initSessions } from '../spqr-engine/chat.mjs'
 import { makeBrain } from '../spqr-engine/brains/cli.mjs'
 
+const skipSandbox = process.env.SPQR_SKIP_SANDBOX_TESTS === '1'
+
+afterEach(() => vi.unstubAllEnvs())
+
+async function withoutUserSetup(root) {
+  await writeFile(path.join(root, 'auth.json'), '{"OPENAI_API_KEY":"fake"}')
+  vi.stubEnv('CODEX_HOME', root)
+  vi.stubEnv('SPQR_CONFIG_DIR', root)
+  vi.stubEnv('SPQR_BRIDGE_LAUNCHER', '/bin/false')
+}
+
 test('SPQR shutdown aborts and joins an active provider turn', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'spqr-chat-shutdown-'))
-  initSessions(path.join(root, 'sessions.json'))
+  const project = path.join(root, 'project')
+  await mkdir(project)
+  await mkdir(path.join(root, 'engine'))
+  initSessions(path.join(root, 'engine', 'sessions.json'))
 
   let resolveStarted
   let resolveAborted
@@ -45,7 +59,7 @@ test('SPQR shutdown aborts and joins an active provider turn', async () => {
   const chat = chatRpc({ broadcast() {}, defaultCwd: root, brains: { opencode: brain } })
 
   try {
-    const session = chat['session.create']({ cwd: root })
+    const session = chat['session.create']({ cwd: project })
     chat['prompt.submit']({ session_id: session.session_id, text: 'cancel on app shutdown' })
     await started
     await chat.close()
@@ -89,8 +103,9 @@ test('SPQR shutdown drops a provider turn still waiting in its startup queue', a
   }
 })
 
-test('a provider process aborted after partial output cannot complete the turn', async () => {
+test.skipIf(skipSandbox)('a provider process aborted after partial output cannot complete the turn', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'spqr-provider-abort-'))
+  await withoutUserSetup(root)
   const binary = path.join(root, 'fake-codex')
   const previousBinary = process.env.SPQR_CODEX_BIN
   await writeFile(
@@ -124,8 +139,9 @@ test('a provider process aborted after partial output cannot complete the turn',
   }
 })
 
-test('a provider process with partial output and a nonzero exit cannot complete the turn', async () => {
+test.skipIf(skipSandbox)('a provider process with partial output and a nonzero exit cannot complete the turn', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'spqr-provider-error-'))
+  await withoutUserSetup(root)
   const binary = path.join(root, 'fake-codex')
   const previousBinary = process.env.SPQR_CODEX_BIN
   await writeFile(

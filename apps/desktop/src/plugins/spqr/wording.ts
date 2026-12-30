@@ -7,13 +7,15 @@
  *
  * The unambiguous source-app label "Hermes Desktop" becomes "SPQR" in every locale.
  * Unqualified "Hermes" can name the agent, so it stays untouched. The one English
- * app-only sentence below is rewritten explicitly.
+ * app-only sentence below is rewritten explicitly. In the SPQR product the texts around
+ * the chat, the sidebar and Review are not about Hermes either; the names of its own
+ * products and its version stay.
  *
  * Identifiers, keys, paths and protocol names are never touched: this only
  * sees the human-readable values of the catalog.
  */
 
-import { TRANSLATIONS } from '@/i18n'
+import { isSpqrProduct, TRANSLATIONS } from '@hermes/plugin-sdk'
 
 const APP = 'SPQR'
 
@@ -24,6 +26,8 @@ export function spqrWordingEnglish(text: string): string {
 export function spqrWordingAnyLocale(text: string): string {
   return text.replaceAll('Hermes Desktop', APP)
 }
+
+const nameSpqr = (text: string) => text.replace(/Hermes(?! (?:Agent|Cloud))/g, APP)
 
 type Rewrite = (text: string) => string
 
@@ -67,5 +71,38 @@ export function applySpqrWording(): void {
 
   for (const [locale, catalog] of Object.entries(TRANSLATIONS)) {
     rewriteCatalog(catalog, locale === 'en' ? spqrWordingEnglish : spqrWordingAnyLocale)
+
+    if (isSpqrProduct()) {
+      const { catalogInstall } = catalog.assistant
+      const { requiresHermes } = catalogInstall
+      const { agent_refused: refusal } = catalog.assistant.thread.errorCodes
+      const { title: refusedTitle } = refusal
+
+      for (const section of [
+        catalog.assistant,
+        catalog.composer,
+        catalog.desktop,
+        catalog.keepAwakeOffer,
+        catalog.notifications,
+        catalog.preview,
+        catalog.promptNotices,
+        catalog.prompts,
+        catalog.sidebar,
+        catalog.statusStack,
+        catalog.tips
+      ]) {
+        rewriteCatalog(section, nameSpqr)
+      }
+
+      catalogInstall.requiresHermes = requiresHermes
+      refusal.title = refusedTitle
+
+      if (locale === 'en') {
+        catalog.sidebar.projects.deleteConfirm =
+          "This removes the saved project from SPQR. If its folder has no git, SPQR's own undo copy of it goes too, so changes made before now can no longer be undone. The files in the folder stay, and so do git repos and worktrees."
+      }
+
+      catalog.sidebar.projects.home = catalog.sidebar.projects.noProject
+    }
   }
 }

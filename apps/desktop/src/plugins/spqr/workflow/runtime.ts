@@ -7,11 +7,12 @@
 import type { BridgeBot } from '../bridge/bots'
 import { buildEmperorTaskContext } from '../bridge/emperor-prompt'
 import type { Emperor } from '../bridge/emperors'
-import { loadSpqrTask, startSpqrTask, type StartedSpqrTask } from '../bridge/tasks'
+import { jobRefusalText } from '../bridge/roster'
+import { loadSpqrTask, type StartedSpqrTask, startSpqrTask } from '../bridge/tasks'
 import type { BridgeApi, BridgeTask, StoredJob } from '../bridge/types'
 import { JUDGMENT_ROOM, WORK_ROOM } from '../game/duty'
 
-import { runDelegation, type Delegation, type DelegationRuntime } from './delegation'
+import { type Delegation, type DelegationRuntime, runDelegation } from './delegation'
 import { rememberWorkflowTaskLayout, type WorkflowLayout } from './layout'
 
 /** A task that outlives this is left running in the Bridge, not abandoned
@@ -37,11 +38,7 @@ export class TaskStillRunning extends Error {
   }
 }
 
-export function bridgeErrorText(error: unknown): string {
-  const text = error instanceof Error ? error.message : String(error)
-
-  return text.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
-}
+export { bridgeErrorText } from '../bridge/roster'
 
 /** Poll a task until it ends (or the wait limit passes). */
 export async function waitForBridgeTask(api: BridgeApi, slot: string, taskId: string, limitMs = TASK_WAIT_LIMIT_MS, now = Date.now): Promise<BridgeTask> {
@@ -69,7 +66,7 @@ export function taskOutcome(view: BridgeTask): { ok: boolean; text: string } {
 
   const cause = stderrCause(view.stderr_tail)
 
-  if (view.error) {return { ok: false, text: cause && !view.error.includes(cause) ? `${view.error} (${cause})` : view.error }}
+  if (view.error) {return { ok: false, text: cause && !view.error.includes(cause) ? `${view.error} (${cause})` : jobRefusalText(view.error) }}
 
   return { ok: false, text: view.stderr_tail?.trim() || `Task ${view.state}.` }
 }

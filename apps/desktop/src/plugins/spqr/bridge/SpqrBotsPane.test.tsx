@@ -1,11 +1,10 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { HermesOnly } from '@/components/spqr/hermes-only'
-import { $hermesConnected } from '@/store/spqr-engine'
-
 import { assignWorkflowOccupant, createWorkflowLayout } from '../workflow/layout'
 import { $workflowLayout, updateWorkflowLayout } from '../workflow/store'
+
+import { saveBotsFreeingTiles } from './bot-store'
 import { BRIDGE_BOTS_KEY, loadBridgeBots } from './bots'
 import { loadSpqrRoster } from './roster'
 import { SpqrBotsPane } from './SpqrBotsPane'
@@ -28,23 +27,14 @@ beforeEach(async () => {
 
 afterEach(cleanup)
 
-// Jimmy (2026-11-19): "bots - does nothing" — the window only said "Bots needs Hermes".
-describe('Bots window without Hermes', () => {
-  it('shows SPQR bots instead of the Hermes notice', () => {
-    $hermesConnected.set(false)
-    render(<HermesOnly fallback={<p>SPQR bots here</p>} what="Bots"><p>Hermes bots</p></HermesOnly>)
-
-    expect(screen.getByText('SPQR bots here')).toBeTruthy()
-    expect(screen.queryByText('Bots needs Hermes')).toBeNull()
-  })
-
-  it('creates a bot the Praetorium can use, and deleting it frees its tile', async () => {
+describe('Recruits in the Party', () => {
+  it('creates a recruit the Praetorium can use, and deleting it frees its tile', async () => {
     render(<SpqrBotsPane api={fake()} />)
-    fireEvent.click(await screen.findByRole('button', { name: 'New bot' }))
-    fireEvent.change(screen.getByLabelText('Bot name'), { target: { value: 'Scribe' } })
+    fireEvent.click(await screen.findByRole('button', { name: 'Create recruit' }))
+    fireEvent.change(screen.getByLabelText('Recruit name'), { target: { value: 'Scribe' } })
     await waitFor(() => expect(screen.getByRole('option', { name: 'puq' })).toBeTruthy())
-    fireEvent.change(screen.getByLabelText('Bot base agent'), { target: { value: 'caesar\0puq' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save bot' }))
+    fireEvent.change(screen.getByLabelText('Recruit base agent'), { target: { value: 'caesar\0puq' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save recruit' }))
 
     const [bot] = loadBridgeBots()
     expect(bot).toMatchObject({ name: 'Scribe', agentId: 'puq', slot: 'caesar' })
@@ -55,5 +45,17 @@ describe('Bots window without Hermes', () => {
 
     expect(loadBridgeBots()).toEqual([])
     expect($workflowLayout.get().positions.delegator?.occupant ?? null).toBeNull()
+  })
+
+  it('closes the edit form when the recruit is deleted elsewhere, so saving cannot bring it back', async () => {
+    saveBotsFreeingTiles([{ id: 'scribe', name: 'Scribe', slot: 'caesar', agentId: 'puq', notes: '', defaultAccess: 'read_only' }])
+    render(<SpqrBotsPane api={fake()} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+    expect(screen.getByRole('button', { name: 'Save recruit' })).toBeTruthy()
+
+    act(() => saveBotsFreeingTiles([]))
+
+    expect(screen.queryByRole('button', { name: 'Save recruit' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Create recruit' })).toBeTruthy()
   })
 })

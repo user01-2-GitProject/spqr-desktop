@@ -13,6 +13,8 @@ import {
   $reviewLoading,
   $reviewMaxChurn,
   $reviewOpen,
+  $reviewPlain,
+  $reviewRefused,
   $reviewRevertTarget,
   $reviewScope,
   $reviewScopeCwd,
@@ -27,6 +29,7 @@ import {
   confirmRevert,
   createOrOpenPr,
   generateCommitMessage,
+  keepChanges,
   openReview,
   openReviewForPath,
   refreshReview,
@@ -35,6 +38,7 @@ import {
   revealReview,
   revertReviewFile,
   selectReviewFile,
+  showReview,
   stageReviewFile,
   toggleReview,
   unstageReviewFile
@@ -392,6 +396,28 @@ describe('view state', () => {
     expect($reviewScopeTarget.get()).toBe('tile:project-b')
   })
 
+  it('showReview never closes the pane, and reads, unfolds and raises it each time', async () => {
+    const review = stubReview()
+
+    $currentCwd.set('/plain')
+
+    const opened: string[] = []
+    const onOpen = (event: Event) => opened.push((event as CustomEvent<string>).detail)
+
+    window.addEventListener('spqr:floating-open', onOpen)
+
+    try {
+      showReview()
+      review.list.mockClear()
+      showReview()
+      expect(review.list).toHaveBeenCalledTimes(1)
+      expect($reviewOpen.get()).toBe(true)
+      await vi.waitFor(() => expect(opened).toEqual(['review', 'review']))
+    } finally {
+      window.removeEventListener('spqr:floating-open', onOpen)
+    }
+  })
+
   it('narrow toggle re-homes the origin before showing the overlay', () => {
     const originalMatchMedia = window.matchMedia
 
@@ -495,6 +521,20 @@ describe('revert confirm dialog', () => {
 
     expect($reviewRevertTarget.get()).toBeUndefined()
     expect(review.revert).toHaveBeenCalledWith('/repo', 'a.ts')
+  })
+
+  it('in SPQR the dialog names the new files, and only those are deleted', async () => {
+    const review = stubReview({ untracked: vi.fn(async () => ({ files: ['mine.txt'], more: 2 })) })
+
+    Object.assign(window.hermesDesktop!, { deepLinkSchemes: ['spqr'] })
+    requestRevert(null)
+    await vi.waitFor(() => expect($reviewRevertTarget.get()).toEqual({ deletes: ['mine.txt'], more: 2, path: null }))
+    await confirmRevert()
+    expect(review.revert).toHaveBeenCalledWith('/repo', null, ['mine.txt'])
+
+    review.untracked.mockRejectedValueOnce(new Error('no'))
+    requestRevert(null)
+    await vi.waitFor(() => expect($reviewRevertTarget.get()?.deletes).toEqual([]))
   })
 
   it('confirmRevert is a no-op when nothing is pending', async () => {
@@ -718,5 +758,105 @@ describe('mutation gating', () => {
     await stageReviewFile('a.ts')
 
     expect(review.stage).toHaveBeenCalledWith('/repo', 'a.ts')
+  })
+})
+
+describe('a folder without git', () => {
+  const plain = { keptAt: 1, leftOut: [], more: 0, problem: null, ready: true, seen: 'first' }
+
+  afterEach(() => {
+    $reviewOpen.set(false)
+    $reviewPlain.set(null)
+    $reviewScope.set('uncommitted')
+  })
+
+  it('shows build output too, and undoes and keeps whatever scope was left on', async () => {
+    const review = stubReview({
+      commit: vi.fn(async () => ({ ok: true })),
+      list: vi.fn(async () => ({ base: null, files: [file('build/out.txt')], plain }))
+    })
+
+    $currentCwd.set('/plain')
+    $reviewScope.set('branch')
+    $reviewOpen.set(true)
+    await refreshReview()
+    expect($reviewFiles.get().map(row => row.path)).toEqual(['build/out.txt'])
+    expect($reviewPlain.get()).toEqual(plain)
+
+    await revertReviewFile(null, ['build/out.txt'])
+    expect(review.revert).toHaveBeenCalledWith('/plain', null, ['build/out.txt'])
+    await keepChanges()
+    expect(review.commit).toHaveBeenCalledWith('/plain', '', false, 'first')
+    expect($reviewRefused.get()).toBeNull()
+
+    $currentCwd.set('/elsewhere')
+    expect($reviewPlain.get()).toBeNull()
+  })
+
+  it('shows the new list and the new text of the open file when Keep is refused', async () => {
+    let seen = 'first'
+
+    const review = stubReview({
+      commit: vi.fn(async () => ({ ok: false, refused: 'changed' })),
+      diff: vi.fn(async () => seen),
+      list: vi.fn(async () => ({ base: null, files: [file('a.txt')], plain: { ...plain, seen } }))
+    })
+
+    $currentCwd.set('/plain')
+    $reviewOpen.set(true)
+    await refreshReview()
+    await selectReviewFile(file('a.txt'))
+    seen = 'second'
+    await keepChanges()
+
+    expect($reviewRefused.get()).toBe('keepRefusedChanged')
+    expect($reviewPlain.get()?.seen).toBe('second')
+    await vi.waitFor(() => expect($reviewDiff.get()).toBe('second'))
+
+    seen = 'third'
+    await refreshReview()
+    await vi.waitFor(() => expect($reviewDiff.get()).toBe('third'))
+    await keepChanges()
+    expect(review.commit).toHaveBeenLastCalledWith('/plain', '', false, 'third')
+  })
+  it('undoes what was on screen when the dialog opened, and shows the new list when that is refused', async () => {
+    let seen = 'first'
+
+    const review = stubReview({
+      list: vi.fn(async () => ({
+        base: null,
+        files: [{ ...file('a.txt'), seen: `${seen} a` }],
+        plain: { ...plain, seen }
+      })),
+      revert: vi.fn(async () => ({ ok: false, refused: 'changed' })),
+      untracked: vi.fn(async () => ({ files: [], more: 0 }))
+    })
+
+    Object.assign(window.hermesDesktop!, { deepLinkSchemes: ['spqr'] })
+    $currentCwd.set('/plain')
+    $reviewOpen.set(true)
+    await refreshReview()
+
+    requestRevert('a.txt')
+    await vi.waitFor(() => expect($reviewRevertTarget.get()).toBeTruthy())
+    seen = 'second'
+    await refreshReview()
+    await confirmRevert()
+    expect(review.revert).toHaveBeenLastCalledWith('/plain', 'a.txt', [], 'first a')
+    expect($reviewRefused.get()).toBe('undoRefusedChanged')
+
+    review.revert.mockResolvedValueOnce({ ok: false, refused: 'working' })
+    requestRevert(null)
+    await vi.waitFor(() => expect($reviewRevertTarget.get()).toBeTruthy())
+    seen = 'third'
+    await confirmRevert()
+    expect(review.revert).toHaveBeenLastCalledWith('/plain', null, [], 'second')
+    expect($reviewRefused.get()).toBe('undoRefusedWorking')
+    expect($reviewPlain.get()?.seen).toBe('third')
+
+    review.revert.mockRejectedValueOnce(new Error('Not undone: a.txt'))
+    seen = 'fourth'
+    await expect(revertReviewFile(null, [], 'third')).rejects.toThrow('Not undone: a.txt')
+    expect($reviewPlain.get()?.seen).toBe('fourth')
   })
 })

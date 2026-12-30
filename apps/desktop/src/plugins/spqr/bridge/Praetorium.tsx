@@ -1,14 +1,12 @@
 import './bridge.css'
 
-import { Button, host, Input, Textarea, Tip } from '@hermes/plugin-sdk'
+import { Button, host, Input, openSpqrWindow, Textarea, Tip } from '@hermes/plugin-sdk'
 import { useStore } from '@nanostores/react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
-import { raiseSpqrWindow } from '@/components/pane-shell/tree/spqr-floating-state'
-
 import { $everyoneChatDraft } from '../chat/everyone-draft'
 import { ACTION_ROOMS } from '../game/duty'
-import { type Delegation, $workflowDelegations, delegationTree, DELEGATOR_ID, type DelegationNode } from '../workflow/delegation'
+import { $workflowDelegations, type Delegation, type DelegationNode, delegationTree, DELEGATOR_ID } from '../workflow/delegation'
 import { DelegationPanel } from '../workflow/DelegationPanel'
 import {
   addWorkflowPosition,
@@ -24,21 +22,20 @@ import {
 } from '../workflow/layout'
 import { delegateThroughBridge } from '../workflow/runtime'
 import { $workflowLayout, updateWorkflowLayout } from '../workflow/store'
-import { $bridgeBotCreateRequested, BRIDGE_BOTS_EVENT, loadBridgeBots, saveBridgeBots, type BridgeBot } from './bots'
+
 import { saveBotsFreeingTiles } from './bot-store'
+import { BRIDGE_BOTS_EVENT, type BridgeBot, loadBridgeBots, saveBridgeBots } from './bots'
 import { BotsDrawer } from './BotsDrawer'
-import { EMPERORS, loadEmperor, personaFor, saveEmperor, type EmperorOption } from './emperors'
+import { type EmperorOption, EMPERORS, loadEmperor, personaFor, saveEmperor } from './emperors'
 import { useBridgeText } from './i18n'
 import { roman } from './roman'
-import { agentLabel, setSpqrSlot, useSpqrRoster } from './roster'
-import { cancelSpqrTask, loadSpqrTask, spqrTaskKey, startSpqrTask, useSpqrTasks } from './tasks'
+import { agentChoiceLabel, agentProblem, bridgeErrorText, jobRefusalText, setSpqrSlot, useSpqrRoster } from './roster'
+import { cancelSpqrTask, loadSpqrTask, OUTSIDE_JOB_LABEL, spqrTaskKey, startedOutsideDesktop, startSpqrTask, useSpqrTasks } from './tasks'
 import { type OccupantChoice, positionTitle, Throne } from './Throne'
 import type { BridgeApi, BridgeTask, StoredJob } from './types'
 
 /** Status and jobs are re-read this often while the window is open (it unmounts when hidden). */
 const REFRESH_MS = 15_000
-
-const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 function age(ms: number): string {
   const s = Math.max(0, Math.round((Date.now() - ms) / 1000))
@@ -66,7 +63,6 @@ export function Praetorium({ api = window.spqrDesktop?.bridge }: { api?: BridgeA
   const t = useBridgeText()
   const layout = useStore($workflowLayout)
   const delegations = useStore($workflowDelegations)
-  const botCreateRequested = useStore($bridgeBotCreateRequested)
   const roster = useSpqrRoster(api)
   const tasks = useSpqrTasks(api, roster.slot)
   const status = roster.status
@@ -86,7 +82,6 @@ export function Praetorium({ api = window.spqrDesktop?.bridge }: { api?: BridgeA
   const [emperor, setEmperor] = useState(loadEmperor)
   const [bots, setBots] = useState<BridgeBot[]>(loadBridgeBots)
   const [botsOpen, setBotsOpen] = useState(false)
-  const [botFormOnOpen, setBotFormOnOpen] = useState(false)
   const [open, setOpen] = useState<{ job: StoredJob; view?: BridgeTask; error?: string } | null>(null)
   const [delegationId, setDelegationId] = useState<string | null>(null)
   // The Colosseum room of the signature action that prepared the order, if any.
@@ -95,16 +90,16 @@ export function Praetorium({ api = window.spqrDesktop?.bridge }: { api?: BridgeA
   const [highlightJobs, setHighlightJobs] = useState(false)
   const jobsRef = useRef<HTMLElement>(null)
 
-  const refresh = useCallback(async (forceTasks = false) => {
+  const refresh = useCallback(async () => {
     if (!api) {return}
 
     try {
       const next = await roster.refetch(true)
-      await tasks.refetch(forceTasks)
+      await tasks.refetch(true)
       setError('')
       if (next.status) {setWorkspace(current => current || next.status!.defaultWorkspace || `${next.status!.repo}/workspaces`)}
     } catch (e) {
-      setError(message(e))
+      setError(bridgeErrorText(e))
     }
   }, [api, roster.refetch, tasks.refetch])
 
@@ -140,17 +135,15 @@ export function Praetorium({ api = window.spqrDesktop?.bridge }: { api?: BridgeA
     })
   }, [agents, roster.slot])
 
-  // Party's "new bot" button asks for the bot form, possibly before this window mounted.
-  useEffect(() => {
-    if (!botCreateRequested) {return}
-    setBotFormOnOpen(true)
-    setBotsOpen(true)
-    $bridgeBotCreateRequested.set(false)
-  }, [botCreateRequested])
-
   const ready = Boolean(status?.daemonRunning && status.scriptFound)
   const legatus = layout.positions[DELEGATOR_ID]?.occupant
   const isAvailable = (occupant?: WorkflowOccupant | null) => Boolean(occupant && agents.some(agent => agent.id === occupant.agentId && agent.enabled))
+
+  const problemOf = (occupant?: WorkflowOccupant | null) => {
+    const agent = agents.find(item => item.id === occupant?.agentId)
+
+    return agent ? agentProblem(agent) : occupant ? `${occupant.agentId} is not available in Rubicon right now.` : ''
+  }
 
   // Who can take an order: the Legatus and every position it reaches along grapevines.
   const tree = delegationTree(layout, DELEGATOR_ID)
@@ -171,12 +164,12 @@ export function Praetorium({ api = window.spqrDesktop?.bridge }: { api?: BridgeA
   const occupantChoices = useMemo(() => (positionId: string): OccupantChoice[] => {
     const occupant = layout.positions[positionId]?.occupant
     const choices: OccupantChoice[] = [
-      ...agents.map(agent => ({ value: `agent\0${agent.slot}\0${agent.id}`, label: agent.enabled ? agentLabel(agent) : `${agentLabel(agent)} (unavailable)` })),
-      ...bots.map(bot => ({ value: `bot\0${bot.id}`, label: `${bot.name} (bot · ${bot.agentId})` }))
+      ...agents.map(agent => ({ value: `agent\0${agent.slot}\0${agent.id}`, label: agentChoiceLabel(agent) })),
+      ...bots.map(bot => ({ value: `bot\0${bot.id}`, label: `${bot.name} (recruit · ${bot.agentId})` }))
     ]
 
     if (occupant && !choices.some(choice => choice.value === occupantKey(occupant))) {
-      choices.push({ value: occupantKey(occupant), label: occupant.botId ? `Missing bot (${occupant.agentId})` : `${occupant.agentId} (offline)` })
+      choices.push({ value: occupantKey(occupant), label: occupant.botId ? `Missing recruit (${occupant.agentId})` : `${occupant.agentId} (offline)` })
     }
 
     return choices
@@ -250,7 +243,7 @@ export function Praetorium({ api = window.spqrDesktop?.bridge }: { api?: BridgeA
       setBatchTargets(null)
       setActionRoom(null)
     } catch (e) {
-      setError(message(e))
+      setError(bridgeErrorText(e))
       setTask(text)
     } finally {
       setStarting(false)
@@ -259,7 +252,7 @@ export function Praetorium({ api = window.spqrDesktop?.bridge }: { api?: BridgeA
 
   const reveal = (paneId: string) => {
     host.revealPane(paneId)
-    raiseSpqrWindow(paneId)
+    openSpqrWindow(paneId)
   }
 
   const chooseSignature = (option: EmperorOption) => {
@@ -311,7 +304,7 @@ export function Praetorium({ api = window.spqrDesktop?.bridge }: { api?: BridgeA
       const view = await loadSpqrTask(api!, job)
       setOpen(current => (current?.job.task_id === job.task_id ? { job, view } : current))
     } catch (e) {
-      setOpen(current => (current?.job.task_id === job.task_id ? { job, error: message(e) } : current))
+      setOpen(current => (current?.job.task_id === job.task_id ? { job, error: bridgeErrorText(e) } : current))
     }
   }
 
@@ -319,7 +312,7 @@ export function Praetorium({ api = window.spqrDesktop?.bridge }: { api?: BridgeA
     try {
       await cancelSpqrTask(api!, job)
     } catch (e) {
-      setError(message(e))
+      setError(bridgeErrorText(e))
     }
   }
 
@@ -334,7 +327,7 @@ export function Praetorium({ api = window.spqrDesktop?.bridge }: { api?: BridgeA
       await roster.refetch(true)
       await tasks.refetch(true)
     } catch (e) {
-      setError(message(e))
+      setError(bridgeErrorText(e))
       await refresh()
     } finally {
       setDaemonBusy(false)
@@ -357,9 +350,9 @@ export function Praetorium({ api = window.spqrDesktop?.bridge }: { api?: BridgeA
       : batchTargets !== null
         ? `Each chosen Adiutor gets the order separately (${batchTargets.length} chosen).`
         : !isAvailable(toOccupant)
-          ? `${toOccupant?.agentId ?? 'That agent'} is not available in Rubicon right now.`
+          ? problemOf(toOccupant)
           : helpers.length
-            ? `Goes first to ${helpers.map(node => `${positionTitle(layout, node.positionId)} (${node.occupant.agentId})`).join(', ')}; ${toOccupant!.agentId} combines their reports.`
+            ? `${helpers.map(node => problemOf(node.occupant)).filter(Boolean).map(problem => `${problem} `).join('')}Goes first to ${helpers.map(node => `${positionTitle(layout, node.positionId)} (${node.occupant.agentId})`).join(', ')}; ${toOccupant!.agentId} combines their reports.`
             : `${toOccupant!.agentId} works on it alone.`
 
   return (
@@ -369,11 +362,12 @@ export function Praetorium({ api = window.spqrDesktop?.bridge }: { api?: BridgeA
           <h1>{t('title')}</h1>
           <p>{t('subtitle')}</p>
         </div>
-        {status && status.slots.length > 1 && (
+        {status && status.slots.length + (status.waitingSlots?.length ?? 0) > 1 && (
           <label className="praetorium-slot">
             <span>Speaking as</span>
             <select aria-label="Speaking as" onChange={event => void setSpqrSlot(api, event.target.value)} value={roster.slot}>
               {status.slots.map(slot => <option key={slot} value={slot}>{slot}</option>)}
+              {status.waitingSlots?.map(slot => <option disabled key={slot} value={slot}>{slot} (not connected yet)</option>)}
             </select>
           </label>
         )}
@@ -393,7 +387,7 @@ export function Praetorium({ api = window.spqrDesktop?.bridge }: { api?: BridgeA
           </Button>
         )}
         {confirmOff && (
-          <div className="praetorium-confirm" role="alertdialog" aria-label={t('turnOff')}>
+          <div aria-label={t('turnOff')} className="praetorium-confirm" role="alertdialog">
             <p>{t('stopWarning')}</p>
             <Button onClick={() => void setDaemonEnabled(false)} size="sm" variant="destructive">{t('turnOff')}</Button>
             <Button onClick={() => setConfirmOff(false)} size="sm" variant="ghost">{t('keepRunning')}</Button>
@@ -404,7 +398,7 @@ export function Praetorium({ api = window.spqrDesktop?.bridge }: { api?: BridgeA
       {(error || roster.error) && <p className="bridge-error" role="alert">{error || roster.error}</p>}
       {status && !status.scriptFound && <p className="bridge-error">{t('scriptMissing')} <code>{status.repo}</code></p>}
       {status && !status.slots.length && <p className="bridge-error">{t('noSlots')} <code>{status.configDir}</code></p>}
-      {ready && !agents.length && <p className="bridge-muted">{t('loading')}</p>}
+      {ready && !agents.length && !roster.error && <p className="bridge-muted">{t('loading')}</p>}
 
       <div className="praetorium-body">
         <section aria-label="Chain of command" className="praetorium-chart">
@@ -450,11 +444,11 @@ export function Praetorium({ api = window.spqrDesktop?.bridge }: { api?: BridgeA
             text={{ emperor: 'Emperor', ready: t('enabled'), idle: t('disabled'), dragHint: 'Drag from a dot to another tile to connect a grapevine' }}
             toolbar={<>
               <button onClick={() => updateWorkflowLayout(addWorkflowPosition)} type="button">+ Adiutor</button>
-              <button aria-expanded={botsOpen} onClick={() => {setBotFormOnOpen(false); setBotsOpen(value => !value)}} type="button">Bots</button>
+              <button aria-expanded={botsOpen} onClick={() => setBotsOpen(value => !value)} type="button">Recruits</button>
             </>}
           />
           <p className="praetorium-hint">Pick each tile's agent from its menu. Click a tile's lower dot, then another tile, to connect them (Esc cancels); click a vine to remove it. Click a tile to send it your next order; drag it to move it.</p>
-          {botsOpen && <BotsDrawer agents={agents} bots={bots} key={String(botFormOnOpen)} onChange={saveBots} slot={roster.slot} startOpen={botFormOnOpen} />}
+          {botsOpen && <BotsDrawer agents={agents} bots={bots} onChange={saveBots} slot={roster.slot} />}
         </section>
 
         <aside className="praetorium-side">
@@ -523,14 +517,15 @@ export function Praetorium({ api = window.spqrDesktop?.bridge }: { api?: BridgeA
 
           <section aria-label={t('jobs')} className="bridge-panel bridge-jobs" data-emperor-focus={highlightJobs || undefined} ref={jobsRef}>
             <h2>{t('jobs')}</h2>
-            {!tasks.jobs.length && <p className="bridge-muted">{t('noJobs')}</p>}
+            {tasks.listError && <p className="bridge-error" role="alert">{tasks.listError}</p>}
+            {!tasks.jobs.length && !tasks.listError && !roster.error && <p className="bridge-muted">{t('noJobs')}</p>}
             <ul>
               {tasks.jobs.map(job => (
                 <li data-emperor-focus={highlightJobs && !job.terminal || undefined} key={`${job.slot}:${job.task_id}`}>
                   <button className="bridge-job" onClick={() => void show(job)} type="button">
                     <span className={`bridge-state s-${job.state}`}>{job.state}</span>
                     <span className="bridge-route">{job.agent_id}</span>
-                    <span className="bridge-task" data-spqr-arabic="">{job.task}</span>
+                    <span className="bridge-task" data-spqr-arabic="">{startedOutsideDesktop(job) ? OUTSIDE_JOB_LABEL : job.task}</span>
                     <span className="bridge-muted">{age(job.created_at)}</span>
                   </button>
                   {!job.terminal && <Button onClick={() => void cancel(job)} size="sm" variant="ghost">{t('cancel')}</Button>}
@@ -546,7 +541,7 @@ export function Praetorium({ api = window.spqrDesktop?.bridge }: { api?: BridgeA
                 <Button onClick={() => setOpen(null)} size="sm" variant="ghost">{t('close')}</Button>
               </header>
               {open.error && <p className="bridge-error">{open.error}</p>}
-              {openView?.error && <><h3>{t('error')}</h3><pre>{openView.error}</pre></>}
+              {openView?.error && <><h3>{t('error')}</h3><pre>{jobRefusalText(openView.error)}</pre></>}
               {/* Plain text on purpose: agent output is untrusted and never rendered as markup. */}
               {openView?.result_text && <><h3>{t('result')}</h3><pre>{openView.result_text}</pre></>}
               {openView?.stderr_tail && <><h3>{t('stderr')}</h3><pre>{openView.stderr_tail}</pre></>}

@@ -44,6 +44,14 @@ function openList() {
 }
 
 describe('memory graph interactions', () => {
+  it('counts notes and links only when there are any', () => {
+    const { rerender } = render(<MemoryGraph copy={copy} notes={notes} onSelect={vi.fn()} selectedId={null} />)
+    expect(screen.getByText(/nodes · .* links$/)).toBeTruthy()
+
+    rerender(<MemoryGraph copy={copy} notes={[]} onSelect={vi.fn()} selectedId={null} />)
+    expect(screen.queryByText(/nodes · .* links$/)).toBeNull()
+  })
+
   it('opens the same real note through keyboard selection and the accessible list', () => {
     const onSelect = vi.fn()
     render(<MemoryGraph copy={copy} notes={notes} onSelect={onSelect} selectedId="a" />)
@@ -174,6 +182,7 @@ describe('memory graph interactions', () => {
       updatedAt: '',
       revision: '1'
     }))
+
     render(<MemoryGraph copy={copy} notes={many} onSelect={vi.fn()} selectedId={null} />)
     const scale = () => Number(stageTransform()!.match(/scale\(([\d.]+)\)/)![1])
     const nodes = () => [...screen.getByLabelText(copy.canvasLabel).querySelectorAll<SVGGElement>('g[role="button"]')]
@@ -181,9 +190,11 @@ describe('memory graph interactions', () => {
 
     expect(points).toHaveLength(300)
     let closest = Infinity
-    for (let a = 0; a < points.length; a++) for (let b = a + 1; b < points.length; b++) {
+
+    for (let a = 0; a < points.length; a++) {for (let b = a + 1; b < points.length; b++) {
       closest = Math.min(closest, Math.hypot(points[a]![0]! - points[b]![0]!, points[a]![1]! - points[b]![1]!))
-    }
+    }}
+
     // Measured on screen, after the fit transform, not in layout units.
     expect(closest * scale()).toBeGreaterThan(9)
     const labels = () => nodes().flatMap(node => [...node.querySelectorAll('text')])
@@ -204,6 +215,7 @@ describe('memory graph interactions', () => {
       updatedAt: '',
       revision: '1'
     }))
+
     render(<MemoryGraph copy={copy} notes={hub} onSelect={vi.fn()} selectedId="h0" />)
     const labelled = [...screen.getByLabelText(copy.canvasLabel).querySelectorAll('g[role="button"] text')]
 

@@ -6,8 +6,8 @@ import { $notifications, clearNotifications } from '@/store/notifications'
 
 vi.mock('@/store/coding-status', () => ({
   registerRepoStatusCwd: () => undefined,
-  repoStatusForCwd: () =>
-    atom({
+  repoStatusForCwd: (cwd: string) =>
+    atom(cwd === '/plain' ? { added: 4, changed: 2, plain: true, removed: 1 } : {
       added: 12,
       ahead: 0,
       behind: 0,
@@ -44,6 +44,30 @@ describe('CodingStatusRow', () => {
 
     fireEvent.click(screen.getByText('12'))
     expect(onOpen).toHaveBeenCalledTimes(2)
+  })
+
+  it('leads to Review in a folder without git, with nothing about branches', () => {
+    const onOpen = vi.fn()
+
+    render(<CodingStatusRow onBranchOff={vi.fn()} onOpen={onOpen} repoPath="/plain" />)
+    fireEvent.click(screen.getByRole('button', { name: /Review.*2 changed/ }))
+
+    expect(onOpen).toHaveBeenCalledTimes(1)
+    expect(screen.getAllByRole('button')).toHaveLength(1)
+  })
+
+  it('offers no new worktree in SPQR, but still the switch to an existing branch', async () => {
+    const desktop = window.hermesDesktop
+    window.hermesDesktop = { ...desktop, deepLinkSchemes: ['spqr'] } as Window['hermesDesktop']
+
+    try {
+      render(<CodingStatusRow onBranchOff={vi.fn()} onOpen={vi.fn()} onSwitchBranch={vi.fn()} repoPath="/repo" />)
+      fireEvent.pointerDown(screen.getByRole('button', { name: 'New branch' }), { button: 0, pointerType: 'mouse' })
+
+      expect((await screen.findAllByRole('menuitem')).map(item => item.textContent)).toEqual(['Switch to main'])
+    } finally {
+      window.hermesDesktop = desktop
+    }
   })
 
   it('copies the absolute cwd inline — checkmark feedback, no toast', async () => {
