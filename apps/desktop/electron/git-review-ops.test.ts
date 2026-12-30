@@ -178,6 +178,30 @@ test('reviewList reports an untracked directory without recursively listing its 
   )
 })
 
+test('a new link counts as one line, and what it points to is never read', async () => {
+  const dir = makeRepo()
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'hermes-desktop-outside-'))
+
+  tempDirs.push(outside)
+  fs.writeFileSync(path.join(outside, 'secret.txt'), 'one\ntwo\nthree\n')
+  fs.symlinkSync(path.join(outside, 'secret.txt'), path.join(dir, 'a-file'))
+  fs.symlinkSync(outside, path.join(dir, 'b-folder'))
+  fs.symlinkSync(path.join(outside, 'gone'), path.join(dir, 'c-nothing'))
+  fs.writeFileSync(path.join(dir, 'd-new.txt'), 'one\ntwo')
+
+  const { files } = await reviewList(dir, 'uncommitted', null, 'git')
+
+  assert.deepEqual(
+    files.map(file => [file.path, file.added]),
+    [
+      ['a-file', 1],
+      ['b-folder', 1],
+      ['c-nothing', 1],
+      ['d-new.txt', 2]
+    ]
+  )
+})
+
 test('reviewList caps the file payload returned to the renderer', async () => {
   const dir = makeRepo()
 

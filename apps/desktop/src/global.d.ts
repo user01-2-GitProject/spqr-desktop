@@ -563,13 +563,25 @@ declare global {
           stage: (repoPath: string, filePath?: null | string) => Promise<{ ok: boolean }>
           unstage: (repoPath: string, filePath?: null | string) => Promise<{ ok: boolean }>
           // `confirmed`: the new files the user agreed to delete. Only SPQR looks at it.
-          revert: (repoPath: string, filePath?: null | string, confirmed?: string[]) => Promise<{ ok: boolean }>
+          revert: (
+            repoPath: string,
+            filePath?: null | string,
+            confirmed?: string[],
+            seen?: string
+          ) => Promise<{ ok: boolean; refused?: 'changed' | 'working' }>
           untracked?: (
             repoPath: string,
             filePath?: null | string
           ) => Promise<{ files: null | string[]; more: number }>
           revParse: (repoPath: string, ref?: null | string) => Promise<null | string>
-          commit: (repoPath: string, message: string, push: boolean) => Promise<{ ok: boolean }>
+          // `seen` and `refused` here and in revert are for a folder without git: Keep and Undo act only
+          // on the changes that were on screen.
+          commit: (
+            repoPath: string,
+            message: string,
+            push: boolean,
+            seen?: string
+          ) => Promise<{ ok: boolean; refused?: 'changed' | 'working' }>
           // Diff (staged-or-all) + recent commit subjects for drafting a
           // commit message. Reads only; empty strings off-repo.
           commitContext: (repoPath: string) => Promise<{ diff: string; recent: string }>
@@ -1669,6 +1681,8 @@ export interface HermesRepoStatusFile {
 // Compact working-tree status for the composer coding rail (parsed from
 // `git status --porcelain=v2 --branch`).
 export interface HermesRepoStatus {
+  // SPQR only: the folder has no git, and changes are counted against SPQR's own copy of it.
+  plain?: boolean
   branch: null | string
   // The repo's trunk ("main" / "master" / …), so the UI can offer "branch off
   // the default" from anywhere. Null when no trunk is detected.
@@ -1703,6 +1717,8 @@ export interface HermesReviewFile {
   // M(odified) A(dded) D(eleted) R(enamed) C(opied) U(nmerged) ?(untracked)
   status: string
   staged: boolean
+  // In a folder without git: stands for this change as it is now; Undo hands it back.
+  seen?: string
 }
 
 export interface HermesReviewList {
@@ -1710,6 +1726,22 @@ export interface HermesReviewList {
   // The resolved base ref the scope diffed against (branch merge-base / turn
   // baseline), or null for the uncommitted scope.
   base: null | string
+  plain?: HermesPlainFolder
+}
+
+// SPQR only: a folder without git, reviewed against SPQR's own copy of it.
+export interface HermesPlainFolder {
+  // When that copy was made: at the last Keep, or before the first editing turn.
+  keptAt: null | number
+  // Files and folders the copy does not cover.
+  leftOut: string[]
+  // How many changes the list leaves out because it is too long.
+  more: number
+  // Why there is no copy, in words for the user.
+  problem: null | string
+  ready: boolean
+  // Stands for exactly the changes in this list; Keep and Undo all hand it back.
+  seen: null | string
 }
 
 // The branch's PR (if any) as reported by `gh pr view`.

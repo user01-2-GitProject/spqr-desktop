@@ -19,11 +19,14 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import { WebSocketServer } from 'ws'
 
-import { projectRefusal } from './brains/process.mjs'
+import { isWithin, projectRefusal } from './brains/process.mjs'
 import { chatRpc, initSessions, listSessions, modelInfo, modelOptions, sessionRest } from './chat.mjs'
+import { forgetHistories } from './history.mjs'
 import { createProjectStore } from './projects.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
+
+const logForget = error => console.error(`[spqr-engine] could not remove an undo copy: ${error?.message || error}`)
 
 const GIT_TIMEOUT_MS = 5000
 const GIT_MAX_OUTPUT = 1024 * 1024
@@ -498,6 +501,9 @@ export async function startSpqrEngine({
   initSessions(path.join(SPQR_HOME, 'sessions.json'))
 
   const projects = createProjectStore(path.join(SPQR_HOME, 'projects.json'), dir => projectRefusal(dir, SPQR_HOME))
+  const inProject = folder => Boolean(projects.resolvePathForChat(folder))
+  const chatFolders = new Set(listSessions(Infinity).map(s => fs.existsSync(s.cwd) ? fs.realpathSync(s.cwd) : s.cwd))
+  void forgetHistories(folder => inProject(folder) || chatFolders.has(folder)).catch(logForget)
   const configFile = path.join(SPQR_HOME, 'config.json')
   const defaults = fixture('config_defaults', SPQR_HOME, CWD)
   let config = loadConfig(configFile)
@@ -755,7 +761,10 @@ export async function startSpqrEngine({
   RPC['projects.delete'] = params => {
     const p = asObject(params)
     if (typeof p.id !== 'string' || !p.id) throw new Error('Project id is required')
-    return projects.delete(p.id)
+    const folders = projects.list().projects.find(project => project.id === p.id)?.folders ?? []
+    const result = projects.delete(p.id)
+    void forgetHistories(dir => inProject(dir) || !folders.some(f => isWithin(dir, f.path))).catch(logForget)
+    return result
   }
 
   RPC['projects.set_active'] = params => {

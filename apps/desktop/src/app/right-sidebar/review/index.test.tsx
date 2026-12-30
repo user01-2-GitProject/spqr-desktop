@@ -10,6 +10,9 @@ import {
   $reviewFiles,
   $reviewIsRepo,
   $reviewLoading,
+  $reviewPlain,
+  $reviewRefused,
+  $reviewRevertTarget,
   $reviewScope,
   $reviewSelectedPath
 } from '@/store/review'
@@ -87,5 +90,86 @@ describe('ReviewPane header gating', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Uncommitted' }))
 
     expect($reviewScope.get()).toBe('uncommitted')
+  })
+})
+
+describe('ReviewPane in a folder without git', () => {
+  const plain = { keptAt: Date.UTC(2026, 0, 2, 12), leftOut: [] as string[], more: 0, problem: null, ready: true, seen: 's' }
+
+  beforeEach(() => {
+    $reviewFiles.set([file('a.ts')])
+    $reviewIsRepo.set(true)
+    $reviewLoading.set(false)
+    $reviewSelectedPath.set('a.ts')
+    $reviewScope.set('branch')
+    $reviewPlain.set(plain)
+  })
+
+  afterEach(() => {
+    cleanup()
+    $reviewFiles.set([])
+    $reviewSelectedPath.set(null)
+    $reviewRevertTarget.set(undefined)
+    $reviewScope.set('uncommitted')
+    $reviewPlain.set(null)
+  })
+
+  it('offers Keep and Undo, and nothing about staging, branches or commits', () => {
+    renderPane()
+
+    expect(screen.getByRole('button', { name: 'Keep changes' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Undo all' })).toBeTruthy()
+    expect(screen.queryByText(/stage|branch|last turn|commit|push|revert|pull request/i)).toBeNull()
+    expect(screen.queryByLabelText(/stage|branch|last turn|commit|push|revert|pull request/i)).toBeNull()
+  })
+
+  it('says why Keep or Undo left something, and how many changes are not listed', () => {
+    $reviewPlain.set({ ...plain, more: 7 })
+    $reviewRefused.set('keepRefusedWorking')
+
+    try {
+      const { unmount } = renderPane()
+
+      expect(screen.getByRole('alert').textContent).toMatch(/still working in this folder/)
+      expect(screen.getByText(/not listed here.*: 7/)).toBeTruthy()
+      unmount()
+      $reviewRefused.set('undoRefusedChanged')
+      renderPane()
+      expect(screen.getByRole('alert').textContent).toMatch(/changed after this list was made.*undo again/)
+    } finally {
+      $reviewRefused.set(null)
+    }
+  })
+
+  it('says since when, that own changes go too, and which files are deleted', () => {
+    $reviewRevertTarget.set({ deletes: ['new.txt'], more: 0, path: null })
+    renderPane()
+
+    expect(screen.getByText(/how it was on Jan 2, 2026.*your own changes too/)).toBeTruthy()
+    expect(screen.getByText('new.txt')).toBeTruthy()
+  })
+
+  it('names what is not covered, and says why there is nothing to show', () => {
+    $reviewPlain.set({ ...plain, leftOut: ['node_modules/'] })
+
+    const { rerender } = renderPane()
+
+    expect(screen.getByText('node_modules')).toBeTruthy()
+
+    const show = (problem: null | string) => {
+      $reviewFiles.set([])
+      $reviewPlain.set({ keptAt: null, leftOut: [], more: 0, problem, ready: false, seen: null })
+      rerender(
+        <I18nProvider configClient={null} initialLocale="en">
+          <ReviewPane />
+        </I18nProvider>
+      )
+    }
+
+    show('This folder is too big.')
+    expect(screen.getByText(/can not be shown or undone\. This folder is too big\./)).toBeTruthy()
+    show(null)
+    expect(screen.getByText(/no saved copy of this folder yet/)).toBeTruthy()
+    expect(screen.queryByText('No diffs')).toBeNull()
   })
 })

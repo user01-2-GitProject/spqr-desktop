@@ -84,6 +84,8 @@ export function repoStatusForCwd(cwd?: null | string): ReadableAtom<HermesRepoSt
   return $slice
 }
 
+const isRepo = (status?: HermesRepoStatus | null) => Boolean(status && !status.plain)
+
 /**
  * Is this path a git repo? This function reads the probe cache, and probes on
  * demand when the cache has no entry for the path. Use it to validate any repo
@@ -100,7 +102,7 @@ export async function isGitRepoPath(cwd: string): Promise<boolean> {
   }
 
   if (key in $repoStatusByCwd.get()) {
-    return $repoStatusByCwd.get()[key] !== null
+    return isRepo($repoStatusByCwd.get()[key])
   }
 
   if (!desktopGit()?.repoStatus) {
@@ -109,7 +111,7 @@ export async function isGitRepoPath(cwd: string): Promise<boolean> {
 
   await refreshRepoStatus(key)
 
-  return ($repoStatusByCwd.get()[key] ?? null) !== null
+  return isRepo($repoStatusByCwd.get()[key])
 }
 
 /** Reactive worktree list for one repo cwd. Stable per cwd. */

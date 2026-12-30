@@ -6,8 +6,8 @@ import { $notifications, clearNotifications } from '@/store/notifications'
 
 vi.mock('@/store/coding-status', () => ({
   registerRepoStatusCwd: () => undefined,
-  repoStatusForCwd: () =>
-    atom({
+  repoStatusForCwd: (cwd: string) =>
+    atom(cwd === '/plain' ? { added: 4, changed: 2, plain: true, removed: 1 } : {
       added: 12,
       ahead: 0,
       behind: 0,
@@ -44,6 +44,16 @@ describe('CodingStatusRow', () => {
 
     fireEvent.click(screen.getByText('12'))
     expect(onOpen).toHaveBeenCalledTimes(2)
+  })
+
+  it('leads to Review in a folder without git, with nothing about branches', () => {
+    const onOpen = vi.fn()
+
+    render(<CodingStatusRow onBranchOff={vi.fn()} onOpen={onOpen} repoPath="/plain" />)
+    fireEvent.click(screen.getByRole('button', { name: /Review.*2 changed/ }))
+
+    expect(onOpen).toHaveBeenCalledTimes(1)
+    expect(screen.getAllByRole('button')).toHaveLength(1)
   })
 
   it('offers no new worktree in SPQR, but still the switch to an existing branch', async () => {

@@ -612,7 +612,7 @@ const ErrorCardHeadline: FC = () => {
     <>
       <div className="font-medium">{title}</div>
       <div>{body}</div>
-      {errorText && (
+      {errorText && surface?.code !== 'agent_refused' && (
         <details className="mt-0.5 min-w-0 text-[0.72rem] opacity-70">
           <summary className="cursor-pointer select-none">{t.assistant.thread.errorDetails}</summary>
           <div className="wrap-anywhere mt-0.5 whitespace-pre-wrap font-mono">{errorText}</div>

@@ -112,4 +112,17 @@ describe('gateway `error` event → error card + toast', () => {
     expect(toast.message).toBe(serverCopy)
     expect(toast.detail).toBeUndefined()
   })
+  it("shows SPQR's own reason for not starting the agent, whatever words it holds", () => {
+    const reason = 'No space left on device: SPQR could not save a copy of this folder.'
+    const { ctx, failAssistantMessage } = errorContext(`Codex was not started. ${reason}`)
+
+    ctx.payload = {
+      ...ctx.payload,
+      error_surface: { code: 'agent_refused', layer: 'runtime', message: reason, provider_label: 'Codex', retryable: false }
+    }
+    handleStatusEvent(ctx)
+
+    expect(failAssistantMessage.mock.calls[0]?.[3]).toMatchObject({ code: 'agent_refused', message: reason })
+    expect($notifications.get()[0]).toMatchObject({ message: reason, title: 'Codex was not started' })
+  })
 })

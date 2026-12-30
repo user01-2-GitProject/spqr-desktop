@@ -7,6 +7,7 @@ import {
   $repoStatusByCwd,
   $repoStatusLoading,
   _resetCodingStatusForTests,
+  isGitRepoPath,
   refreshAllRepoStatuses,
   refreshRepoStatus,
   registerRepoStatusCwd,
@@ -315,4 +316,11 @@ describe('repoChangeKindForPath', () => {
     expect(repoChangeKindForPath('/repo/brand_new_dir/deep/nested/sub.ts').get()).toBe('added')
     expect(repoChangeKindForPath('/repo/other_dir/file.ts').get()).toBeUndefined()
   })
+})
+
+it('never takes a folder without git for a repository to branch from', async () => {
+  $repoStatusByCwd.set({ '/plain': { ...sampleStatus, plain: true }, '/repo': sampleStatus })
+
+  expect(await isGitRepoPath('/plain')).toBe(false)
+  expect(await isGitRepoPath('/repo')).toBe(true)
 })

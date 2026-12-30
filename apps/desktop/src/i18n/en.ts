@@ -3682,6 +3682,26 @@ export const en: Translations = {
       revertAllConfirm: 'Discard every change and restore files to the committed state? This cannot be undone.',
       revertDeletes: 'These new files will be deleted for good:',
       revertKeeps: count => `New files not listed here, which will be kept: ${count}`,
+      keepChanges: 'Keep changes',
+      keepRefusedChanged:
+        'The folder changed after this list was made, so look at the new list and click Keep changes again.',
+      keepRefusedWorking:
+        'The agent is still working in this folder, so wait until it is done and click Keep changes again.',
+      undoRefusedChanged:
+        'Something changed after this list was made and was left as it is, so look at the new list and undo again.',
+      undoRefusedWorking:
+        'The agent is still working in this folder, so wait until it is done and undo again.',
+      notListed: count => `Changes not listed here, which Keep changes and Undo all include: ${count}`,
+      undo: 'Undo',
+      undoAll: 'Undo all',
+      undoConfirm: since =>
+        `Put this file back to how it was on ${since}? Everything done to it since then is lost, your own changes too.`,
+      undoAllConfirm: since =>
+        `Put every listed file back to how it was on ${since}? Everything done to them since then is lost, your own changes too.`,
+      noSavedCopy:
+        'SPQR has no saved copy of this folder yet, so it can not show or undo changes. It saves one before an agent first changes files here.',
+      cannotUndo: problem => `Changes in this folder can not be shown or undone. ${problem}`,
+      notCovered: 'Not in the saved copy, so not shown or undone here:',
       staged: 'Staged',
       noChanges: 'No changes',
       notRepo: 'Not a git repository',
@@ -4598,6 +4618,10 @@ export const en: Translations = {
         agent_failed: {
           title: agent => `${agent} couldn't finish this reply`,
           body: 'Retry, or pick another agent if it keeps happening.'
+        },
+        agent_refused: {
+          title: agent => `${agent} was not started`,
+          body: 'SPQR did not start the agent.'
         },
         SESSION_OWNER_BUSY: {
           title: 'Hermes is busy in this chat',

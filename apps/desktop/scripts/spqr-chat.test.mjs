@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, test, vi } from 'vitest'
 
+import { reviewCommit, reviewList } from '../electron/git-review-ops'
 import { bridgeFor, makeBrain, SPECS } from '../spqr-engine/brains/cli.mjs'
 import { chatRpc, initSessions } from '../spqr-engine/chat.mjs'
+import { forgetHistories } from '../spqr-engine/history.mjs'
 import { startSpqrEngine } from '../spqr-engine/server.mjs'
 
 const skipSandbox = process.env.SPQR_SKIP_SANDBOX_TESTS === '1'
@@ -278,6 +281,155 @@ test('a missing project folder is named, not blamed on the agent', async () => {
 
   await send(chat, id, 'go')
   assert.match(completions(id)[0].payload.text, /project folder .*gone is missing/)
+})
+
+test('a turn SPQR refuses carries its own reason, and an agent that fails after its start does not', async () => {
+  const surface = async (brain, { access, cwd = project, before } = {}) => {
+    const chat = openChat(brain)
+    const { session_id: id } = chat['session.create']({ cwd })
+
+    if (access) chat['session.access.set']({ session_id: id, access })
+    before?.()
+    await send(chat, id, 'go')
+    const { error_surface, text } = completions(id)[0].payload
+
+    assert.deepEqual(events.find(e => e.type === 'error' && e.session_id === id).payload.error_surface, error_surface)
+    if (error_surface.code === 'agent_refused') assert.equal(text, `${error_surface.provider_label} was not started. ${error_surface.message}`)
+
+    return error_surface
+  }
+  const refused = async (reason, ...args) => {
+    const { code, message, retryable } = await surface(...args)
+
+    assert.deepEqual([code, retryable], ['agent_refused', false])
+    assert.match(message, reason)
+  }
+  const { PATH } = process.env
+  const gone = path.join(root, 'gone')
+
+  await refused(/^Hermes is turned off in SPQR chat/, makeBrain('hermes'))
+  await refused(/^Open a project folder first/, makeBrain('opencode'), { cwd: '/' })
+  await refused(/^The project folder .*gone is missing/, makeBrain('opencode'), { cwd: gone })
+  fs.mkdirSync(gone)
+  await refused(/^The project folder .*gone is missing/, makeBrain('opencode'), {
+    access: 'can_edit',
+    cwd: gone,
+    before: () => fs.rmdirSync(gone)
+  })
+
+  try {
+    process.env.SPQR_OPENCODE_BIN = 'no-such-agent'
+    await refused(/^opencode is not installed/, makeBrain('opencode'))
+    process.env.SPQR_OPENCODE_BIN = script('fake-opencode', '#!/bin/sh\nexit 1\n')
+    process.env.PATH = path.join(root, 'empty')
+    await refused(/^"pasta" is not installed/, makeBrain('opencode'))
+  } finally {
+    process.env.PATH = PATH
+    delete process.env.SPQR_OPENCODE_BIN
+  }
+
+  const failing = fakeBrain([], {
+    async run({ onStart }) {
+      onStart()
+      throw new Error('it broke')
+    }
+  })
+
+  assert.deepEqual(await surface(failing), { layer: 'runtime', code: 'agent_failed', provider_label: 'Fake' })
+})
+
+test('an editing turn starts only when it can be undone, or the user accepted that it can not', async () => {
+  const stores = () => fs.readdirSync(path.join(root, 'engine', 'history'))
+  const calls = []
+  const chat = openChat(fakeBrain(calls))
+  const { session_id: id } = chat['session.create']({ cwd: project })
+  const edit = extra => chat['session.access.set']({ session_id: id, access: 'can_edit', ...extra })
+  const prepare = () => chat['session.undo.prepare']({ session_id: id })
+  const access = () => chat['session.access.get']({ session_id: id }).access
+
+  fs.writeFileSync(path.join(project, 'a.txt'), 'one')
+  await send(chat, id, 'look')
+  assert.ok(!fs.existsSync(path.join(root, 'engine', 'history')))
+
+  edit()
+  await send(chat, id, 'change it')
+  assert.equal(calls.length, 2)
+  assert.equal(stores().length, 1)
+  assert.deepEqual(await prepare(), { problem: null })
+
+  await forgetHistories(() => false)
+  execFileSync('git', ['init', '-q', path.join(project, 'nested')])
+  await send(chat, id, 'change it again')
+  assert.equal(calls.length, 2)
+  assert.equal(access(), 'read_only')
+  assert.match(contents(chat, id).at(-1), /^Fake was not started\. .*could not be undone.*nested.*Can edit/s)
+  assert.match((await prepare()).problem, /nested/)
+
+  edit({ without_undo: true })
+  await send(chat, id, 'go on')
+  assert.equal(calls.length, 3)
+
+  initSessions(path.join(root, 'engine', 'sessions.json'))
+  const later = openChat(fakeBrain(calls))
+  const saved = later['session.resume']({ session_id: chat['session.resume']({ session_id: id }).stored_session_id })
+
+  await send(later, saved.session_id, 'after a restart')
+  assert.equal(calls.length, 4)
+
+  const other = path.join(root, 'other')
+
+  execFileSync('git', ['init', '-q', path.join(other, 'nested')])
+  later['session.cwd.set']({ session_id: saved.session_id, cwd: other })
+  later['session.access.set']({ session_id: saved.session_id, access: 'can_edit' })
+  await send(later, saved.session_id, 'elsewhere')
+  assert.equal(calls.length, 4)
+})
+
+test('Keep waits for an editing turn to end, not for a read-only one', async () => {
+  let kept
+  const chat = openChat(
+    fakeBrain([], {
+      async run({ cwd }) {
+        fs.writeFileSync(path.join(cwd, 'a.txt'), String(Math.random()))
+        const { seen } = (await reviewList(cwd, 'uncommitted', null, 'git')).plain
+
+        kept = await reviewCommit(cwd, '', false, 'git', seen)
+
+        return { text: 'done', resume: null, usage }
+      }
+    })
+  )
+  const { session_id: id } = chat['session.create']({ cwd: project })
+
+  chat['session.access.set']({ session_id: id, access: 'can_edit' })
+  await send(chat, id, 'edit')
+  assert.deepEqual(kept, { ok: false, refused: 'working' })
+  chat['session.access.set']({ session_id: id, access: 'read_only' })
+  await send(chat, id, 'look')
+  assert.deepEqual(kept, { ok: true })
+})
+
+test('a new chat takes over that its changes can not be undone, and a refused folder is not copied', async () => {
+  const calls = []
+  const chat = openChat(fakeBrain(calls))
+
+  execFileSync('git', ['init', '-q', path.join(project, 'nested')])
+  assert.match((await chat['session.undo.prepare']({ cwd: project })).problem, /nested/)
+  chat['session.access.set']({ access: 'can_edit', cwd: project, without_undo: true })
+
+  const { session_id: id } = chat['session.create']({ cwd: project })
+
+  await send(chat, id, 'go')
+  assert.equal(calls.length, 1)
+
+  const other = path.join(root, 'other')
+
+  execFileSync('git', ['init', '-q', path.join(other, 'nested')])
+  chat['session.access.set']({ access: 'can_edit', cwd: project, without_undo: true })
+  await send(chat, chat['session.create']({ cwd: other }).session_id, 'accepted for another folder')
+  assert.equal(calls.length, 1)
+  assert.deepEqual(await chat['session.undo.prepare']({ cwd: os.homedir() }), { problem: null })
+  assert.ok(!fs.existsSync(path.join(root, 'engine', 'history')) || !fs.readdirSync(path.join(root, 'engine', 'history')).length)
 })
 
 test('moving a chat to another folder takes the edit permission away', () => {

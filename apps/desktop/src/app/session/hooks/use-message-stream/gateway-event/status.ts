@@ -292,11 +292,16 @@ export function handleStatusEvent(ctx: GatewayEventContext): boolean {
     // as a classified turn: a live-owner refusal (SESSION_NOT_OWNED, #106217)
     // is deterministic — Retry hits the same wall, only a new chat helps —
     // and disk-full is a machine problem, not a provider one.
-    const surface: ErrorSurface | null = isSessionNotOwnedError(new Error(errorMessage))
-      ? { code: 'SESSION_NOT_OWNED', layer: 'gateway', retryable: false }
-      : isDiskFullErrorMessage(errorMessage)
-        ? { code: 'disk_full', layer: 'disk', retryable: false }
-        : parseErrorSurface(payload?.error_surface)
+    const sent = parseErrorSurface(payload?.error_surface)
+    const refused = sent?.code === 'agent_refused'
+
+    const surface: ErrorSurface | null = refused
+      ? sent
+      : isSessionNotOwnedError(new Error(errorMessage))
+        ? { code: 'SESSION_NOT_OWNED', layer: 'gateway', retryable: false }
+        : isDiskFullErrorMessage(errorMessage)
+          ? { code: 'disk_full', layer: 'disk', retryable: false }
+          : sent
 
     // When a code was recovered, the glossed card sentence explains it better
     // than the raw refusal. When none was, the server's own text IS the plain
@@ -304,7 +309,11 @@ export function handleStatusEvent(ctx: GatewayEventContext): boolean {
     // pre-turn failures — agent init, resume, cancelled-before-ready), and
     // burying it under a generic "couldn't finish" gloss would hide the one
     // instruction the user needs.
-    const agentCard = surface?.code === 'agent_failed' ? errorCardText(runtimeTranslations().assistant.thread, surface) : null
+    const agentCard =
+      refused || surface?.code === 'agent_failed'
+        ? errorCardText(runtimeTranslations().assistant.thread, surface)
+        : null
+
     const card = surface && !agentCard ? errorCardText(runtimeTranslations().assistant.thread, surface) : null
     const toastMessage = card ? `${card.title}. ${card.body}` : errorMessage
 
@@ -349,7 +358,7 @@ export function handleStatusEvent(ctx: GatewayEventContext): boolean {
         detail: card ? errorMessage : undefined,
         id: `gateway-error:${errorMessage}`,
         kind: 'error',
-        message: toastMessage,
+        message: refused && agentCard ? agentCard.body : toastMessage,
         title: agentCard?.title ?? translateNow('assistant.thread.errorToastTitle')
       })
     }

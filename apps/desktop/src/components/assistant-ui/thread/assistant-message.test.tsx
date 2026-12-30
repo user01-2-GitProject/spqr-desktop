@@ -301,6 +301,25 @@ describe('code-keyed error card copy and actions', () => {
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
   })
 
+  it('says why SPQR did not start the agent, in the card itself and without telling to retry', async () => {
+    const reason = 'The project folder /work/gone is missing'
+
+    render(
+      <Harness
+        assistant={failedMessage(
+          { code: 'agent_refused', layer: 'runtime', message: reason, providerLabel: 'Codex', retryable: false },
+          `Codex was not started. ${reason}`
+        )}
+      />
+    )
+
+    expect(await screen.findByText('Codex was not started')).toBeTruthy()
+    expect(screen.getByText(reason)).toBeTruthy()
+    expect(screen.queryByText(/pick another agent/)).toBeNull()
+    expect(screen.queryByText('Details')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+  })
+
   it('names the provider and keeps Retry for a rate limit', async () => {
     render(
       <Harness

@@ -10,6 +10,7 @@ import path from 'node:path'
 import { storeBase64, storeCopy } from './attachments.mjs'
 import { accessRefusal, makeBrain, SPECS } from './brains/cli.mjs'
 import { clearPlaceholders, isWithin, projectRefusal } from './brains/process.mjs'
+import { prepareUndo, setHistoryHome, startEditing } from './history.mjs'
 import { loadSessions, saveSessions } from './store.mjs'
 
 // Every agent that can be the Brain. The chat's model picker lists them; picking one
@@ -37,6 +38,7 @@ const accessOf = value => (value === 'can_edit' ? 'can_edit' : 'read_only')
 export function initSessions(file) {
   storeFile = file
   clearPlaceholders(engineHome())
+  setHistoryHome(engineHome())
 
   const loaded = loadSessions(file)
 
@@ -226,6 +228,7 @@ export function chatRpc({ broadcast, defaultCwd, getDefaultCwd, childEnv = proce
   const newChatCwd = cwd => cwd || getDefaultCwd?.() || defaultCwd
   const branches = new Map()
   let nextAccess = 'read_only'
+  let nextNoUndo = null
   let closing = false
   const brainFor = s => brains[s?.brain] || brains[currentBrain]
   const event = (type, sessionId, payload = {}) =>
@@ -323,6 +326,7 @@ export function chatRpc({ broadcast, defaultCwd, getDefaultCwd, childEnv = proce
       brain: parent.brain,
       model: parent.model,
       access: accessOf(parent.access),
+      noUndo: parent.noUndo,
       title: title || (parent.title ? `${parent.title} (branch)` : ''),
       messages: [],
       resume: REPLAY
@@ -394,6 +398,26 @@ export function chatRpc({ broadcast, defaultCwd, getDefaultCwd, childEnv = proce
     await active?.done
   }
 
+  // Resolves when the changes of an editing turn can be undone, or the user accepted that they can not.
+  async function requireUndo(s, signal) {
+    if (accessOf(s.access) !== 'can_edit' || s.noUndo === s.cwd) return
+
+    const refusal = editRefusal(brainFor(s), s.cwd)
+
+    if (refusal) throw new Error(refusal)
+
+    const stopped = new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }))
+
+    try {
+      await Promise.race([prepareUndo(s.cwd), stopped])
+    } catch (error) {
+      signal.throwIfAborted()
+      s.access = 'read_only'
+      changed(s)
+      throw new Error(`Its changes in this folder could not be undone. ${error.message} This chat is read only now. To let the agent change files anyway, switch it to "Can edit".`)
+    }
+  }
+
   async function runTurn(s, text, userRow, controller) {
     let partial = ''
     s.running = true
@@ -402,7 +426,13 @@ export function chatRpc({ broadcast, defaultCwd, getDefaultCwd, childEnv = proce
 
     const brain = brainFor(s)
 
+    let stopEditing = null
+    let started = false
+
     try {
+      await requireUndo(s, controller.signal)
+      if (accessOf(s.access) === 'can_edit') stopEditing = startEditing(s.cwd)
+
       const forgotten = s.resume && brain.remembers?.(agentsDir(s)) === false
       const replay = s.resume === REPLAY || forgotten
       const earlier = s.messages.filter(m => m.row < userRow)
@@ -417,6 +447,9 @@ export function chatRpc({ broadcast, defaultCwd, getDefaultCwd, childEnv = proce
         home: engineHome(),
         attachments: attachmentsDir(s),
         state: agentsDir(s),
+        onStart: () => {
+          started = true
+        },
         onText: piece => {
           if (controller.signal.aborted) return
           partial += piece
@@ -460,14 +493,19 @@ export function chatRpc({ broadcast, defaultCwd, getDefaultCwd, childEnv = proce
         return
       }
 
-      const message = `${brainFor(s).label} could not answer: ${error?.message || error}`
+      const { label } = brainFor(s)
+      const reason = String(error?.message || error)
+      const message = started ? `${label} could not answer: ${reason}` : `${label} was not started. ${reason}`
 
       s.messages.push({ role: 'assistant', content: message, row: ++rowCounter, at: Date.now() / 1000 })
-      const error_surface = { layer: 'runtime', code: 'agent_failed', provider_label: brainFor(s).label }
+      const error_surface = started
+        ? { layer: 'runtime', code: 'agent_failed', provider_label: label }
+        : { layer: 'runtime', code: 'agent_refused', message: reason, provider_label: label, retryable: false }
 
       event('error', s.id, { message, error_surface })
       event('message.complete', s.id, { text: message, status: 'error', error_surface })
     } finally {
+      stopEditing?.()
       activeTurns.delete(s.id)
       s.running = false
       s.lastActive = Date.now() / 1000
@@ -508,6 +546,7 @@ export function chatRpc({ broadcast, defaultCwd, getDefaultCwd, childEnv = proce
         brain,
         model: models.includes(params.model) ? params.model : models[0],
         access: nextAccess === 'can_edit' && !editRefusal(brains[brain], cwd) ? 'can_edit' : 'read_only',
+        noUndo: nextNoUndo,
         messages: seeded
           .filter(m => (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
           .map(m => ({ role: m.role, content: m.content, row: ++rowCounter, at: Date.now() / 1000 })),
@@ -515,6 +554,7 @@ export function chatRpc({ broadcast, defaultCwd, getDefaultCwd, childEnv = proce
       })
 
       nextAccess = 'read_only'
+      nextNoUndo = null
 
       return { ...opened(s), info: { ...sessionInfo(s), lazy: true } }
     },
@@ -531,14 +571,30 @@ export function chatRpc({ broadcast, defaultCwd, getDefaultCwd, childEnv = proce
 
       if (refusal) throw new Error(refusal)
 
+      const noUndo = params.without_undo === true ? s?.cwd || newChatCwd(params.cwd) : null
+
       if (s) {
         s.access = access
+        s.noUndo = noUndo
         changed(s)
       } else {
         nextAccess = access
+        nextNoUndo = noUndo
       }
 
       return { access }
+    },
+    // Asked before "Can edit" is switched on: why changes in this folder could not be undone, or null.
+    'session.undo.prepare': async params => {
+      const s = params.session_id ? getSession(params.session_id) : null
+      const cwd = s?.cwd || newChatCwd(params.cwd)
+
+      if (editRefusal(s ? brainFor(s) : brains[currentBrain], cwd)) return { problem: null }
+
+      return prepareUndo(cwd).then(
+        () => ({ problem: null }),
+        error => ({ problem: error.message })
+      )
     },
     'session.access.get': params => ({
       access: params.session_id ? accessOf(getSession(params.session_id).access) : nextAccess

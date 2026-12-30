@@ -27,6 +27,7 @@ import { triggerHaptic } from '@/lib/haptics'
 import { isMacPlatform } from '@/lib/platform'
 import { useStoreSelector, useStoresSelector } from '@/lib/use-session-slice'
 import { cn } from '@/lib/utils'
+import { repoStatusForCwd } from '@/store/coding-status'
 import { sessionCompacting } from '@/store/compaction'
 import { draftRetry } from '@/store/composer-draft-retry'
 import { browseBackward, browseForward, deriveUserHistory, isBrowsingHistory } from '@/store/composer-input-history'
@@ -36,7 +37,7 @@ import { $hudMode } from '@/store/hud'
 import { $showsAdvancedChrome } from '@/store/interface-mode'
 import { $chatOnboardingSolo } from '@/store/onboarding-intro'
 import { sessionBlockingPrompt } from '@/store/prompts'
-import { toggleReview } from '@/store/review'
+import { showReview, toggleReview } from '@/store/review'
 import { $gatewayState } from '@/store/session'
 import { $botChatSessionIds, $sessionStates, $sessionTiles, isBotChatSession } from '@/store/session-states'
 import { useForcedTextDirection } from '@/store/text-direction'
@@ -209,7 +210,9 @@ export function ChatBar({
   // The git row (branch / worktree / PR / review) is the coding instrument the
   // guide already hides; Simple mode hides it for the same reason, everywhere.
   const showsAdvancedChrome = useStore($showsAdvancedChrome)
-  const codingRowShown = !guidedChat && showsAdvancedChrome
+  // The one visible way to Review in a folder without git, so Simple mode keeps it.
+  const plainFolder = Boolean(useStore(repoStatusForCwd(cwd))?.plain)
+  const codingRowShown = !guidedChat && (showsAdvancedChrome || plainFolder)
 
   const composerTourMarker = useTourMarker('composer')
 
@@ -1465,7 +1468,12 @@ export function ChatBar({
                       // A tile's rail reviews ITS worktree: pin the pane's scope to
                       // this surface's cwd. Main keeps the classic follow-the-
                       // active-session scope (null).
-                      onOpen={() => toggleReview(scope.target === 'main' ? null : (cwd ?? null), scope.target)}
+                      onOpen={() =>
+                        (plainFolder ? showReview : toggleReview)(
+                          scope.target === 'main' ? null : (cwd ?? null),
+                          scope.target
+                        )
+                      }
                       onOpenWorktree={openInWorktree}
                       onSwitchBranch={handleSwitchBranch}
                       // Blank in a bot chat: the row hides itself without a repo,
@@ -1523,6 +1531,7 @@ export function ChatBar({
                           compact={foldVoice}
                           cwd={cwd}
                           gateway={gateway}
+                          key={`${sessionId ?? ''} ${cwd ?? ''}`}
                           sessionId={sessionId}
                         />
                       )}

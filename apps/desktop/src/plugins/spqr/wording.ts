@@ -75,6 +75,8 @@ export function applySpqrWording(): void {
     if (isSpqrProduct()) {
       const { catalogInstall } = catalog.assistant
       const { requiresHermes } = catalogInstall
+      const { agent_refused: refusal } = catalog.assistant.thread.errorCodes
+      const { title: refusedTitle } = refusal
 
       for (const section of [
         catalog.assistant,
@@ -93,6 +95,13 @@ export function applySpqrWording(): void {
       }
 
       catalogInstall.requiresHermes = requiresHermes
+      refusal.title = refusedTitle
+
+      if (locale === 'en') {
+        catalog.sidebar.projects.deleteConfirm =
+          "This removes the saved project from SPQR. If its folder has no git, SPQR's own undo copy of it goes too, so changes made before now can no longer be undone. The files in the folder stay, and so do git repos and worktrees."
+      }
+
       catalog.sidebar.projects.home = catalog.sidebar.projects.noProject
     }
   }

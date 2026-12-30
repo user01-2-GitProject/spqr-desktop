@@ -12,6 +12,7 @@ import { repoStatus, reviewCommit, reviewCommitContext, reviewList, reviewRevert
 import { makeBrain, SPECS } from '../spqr-engine/brains/cli.mjs'
 import { loginFor } from '../spqr-engine/brains/logins.mjs'
 import { chatRpc } from '../spqr-engine/chat.mjs'
+import { prepareUndo, setHistoryHome } from '../spqr-engine/history.mjs'
 import { clearPlaceholders, findProgram, launch, projectRefusal } from '../spqr-engine/brains/process.mjs'
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -61,6 +62,7 @@ const SECRET_FILES = [
   '.config/spqr/opencode.token',
   '.config/spqr/registry.toml',
   '.config/spqr/agent-switches.json',
+  '.spqr/engine/history/0123abcd/objects/ab/cdef',
   '.config/opencode/service.json',
   '.config/opencode/opencode.json',
   '.local/state/opencode/service.json',
@@ -714,6 +716,39 @@ test.skipIf(skipSandbox)('the app never shows, commits or undoes a stand-in whil
   assert.equal(fs.readFileSync(path.join(project, '.mcp.json'), 'utf8'), '{"mine":1}')
 })
 
+test.skipIf(skipSandbox)('in a folder without git the stand-ins are never shown, kept or undone either', async () => {
+  const shown = async () => (await reviewList(project, 'uncommitted', null, 'git')).files.map(f => f.path)
+  const undo = async () => {
+    const { files } = await reviewUntracked(project, null, 'git')
+    const { seen } = (await reviewList(project, 'uncommitted', null, 'git')).plain
+
+    assert.deepEqual(await reviewRevert(project, null, 'git', files, seen), { ok: true })
+  }
+
+  fs.rmSync(path.join(project, '.git'), { recursive: true })
+  write(path.join(project, 'opencode.json'), '{"mine":true}')
+  setHistoryHome(engine)
+  await prepareUndo(project)
+  fs.rmSync(path.join(project, 'opencode.json'))
+
+  await whileEditing(async () => {
+    write(path.join(project, 'sub/new.txt'), 'new')
+    assert.ok(fs.existsSync(path.join(project, '.mcp.json')) && fs.existsSync(path.join(project, 'opencode.json')))
+    assert.deepEqual(await shown(), ['sub/new.txt'])
+    assert.equal((await repoStatus(project, 'git')).changed, 1)
+    const { seen } = (await reviewList(project, 'uncommitted', null, 'git')).plain
+
+    assert.deepEqual(await reviewCommit(project, '', false, 'git', seen), { ok: true })
+    assert.deepEqual(await shown(), [])
+    await undo()
+    assert.equal(fs.readFileSync(path.join(project, 'opencode.json'), 'utf8'), '{}\n')
+  })
+  assert.deepEqual(await shown(), ['opencode.json'])
+  await undo()
+  assert.equal(fs.readFileSync(path.join(project, 'opencode.json'), 'utf8'), '{"mine":true}')
+  assert.deepEqual(fs.readdirSync(project).sort(), ['code.txt', 'link', 'opencode.json', 'sub'])
+})
+
 test.skipIf(skipSandbox)('Keep leaves out a stand-in that the user staged from a terminal', async () => {
   const git = (...args) => execFileSync('git', ['-C', project, ...args], { encoding: 'utf8' })
   const files = () => git('show', '--name-only', '--format=', 'HEAD').split('\n').filter(Boolean).sort()
@@ -896,6 +931,14 @@ test('a refused folder stops the agent before it starts, in both modes', async (
     await assert.rejects(run('opencode', { cwd: path.join(home, '.codex'), access }), /where logins and settings are kept/)
   }
   assert.ok(!fs.existsSync(path.join(engine, 'agents/this_chat')))
+})
+
+test.skipIf(skipSandbox)('an agent tells that it started, before it fails', async () => {
+  let started = false
+
+  process.env.SPQR_OPENCODE_BIN = program('fake-opencode', '#!/bin/sh\nexit 3\n')
+  await assert.rejects(run('opencode', { onStart: () => (started = true) }), /exited with code 3/)
+  assert.ok(started)
 })
 
 test('without pasta an agent does not start at all', async () => {
