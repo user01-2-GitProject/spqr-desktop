@@ -572,6 +572,8 @@ test('an undo cut off by a crash loses nothing, and after the next start a secon
     await undoChanges(history, null, created, seen)
   `
 
+  let keptMine = false
+
   for (let stop = 1, killed = true; killed; stop++) {
     fs.rmSync(folder, { force: true, recursive: true })
     fs.mkdirSync(folder)
@@ -580,6 +582,19 @@ test('an undo cut off by a crash loses nothing, and after the next start a secon
     const work = await tangle()
 
     killed = spawnSync(process.execPath, ['--input-type=module', '-e', script, engine, folder, String(stop)]).signal === 'SIGKILL'
+
+    const undoing = fs.readdirSync(folder).find(name => name.startsWith('.spqr-undo-'))
+
+    // The user makes an empty folder where a file was set aside.
+    if (undoing && fs.existsSync(at(`${undoing}/aside/dir`)) && !fs.existsSync(at('dir'))) {
+      fs.mkdirSync(at('dir/mine'), { recursive: true })
+      setHistoryHome(engine)
+      assert.ok(fs.existsSync(at('dir/mine')))
+      keptMine = true
+
+      continue
+    }
+
     setHistoryHome(engine)
 
     if (killed) {
@@ -591,6 +606,8 @@ test('an undo cut off by a crash loses nothing, and after the next start a secon
     assert.deepEqual(listing(), work.before)
     assert.ok(stop > 5 || killed)
   }
+
+  assert.ok(keptMine)
 
   fs.writeFileSync(path.join(store(), stores()[0], 'undoing'), '')
   setHistoryHome(engine)

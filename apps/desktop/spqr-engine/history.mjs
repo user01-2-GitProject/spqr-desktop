@@ -65,8 +65,19 @@ export function setHistoryHome(engineHome) {
   }
 }
 
-// An undo that stopped may have made the folder for a file it did not get to restore.
-const hasNoFiles = dir => fs.readdirSync(dir, { recursive: true, withFileTypes: true }).every(entry => entry.isDirectory())
+// Takes back the folders that an undo made for files it did not get to restore: only those noted in
+// `made`, and only while nothing is in them.
+function removeMade(made, dir) {
+  if (!fs.existsSync(made) || !fs.lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) return
+
+  for (const name of fs.readdirSync(made)) removeMade(path.join(made, name), path.join(dir, name))
+
+  try {
+    fs.rmdirSync(dir)
+  } catch (error) {
+    if (!['ENOENT', 'ENOTDIR', 'ENOTEMPTY'].includes(error.code)) throw error
+  }
+}
 
 // An undo works in a folder of its own inside the project, because only there a file can be put in
 // place in one step. This ends it, also one that a crash cut off: what was set aside goes back to
@@ -89,10 +100,9 @@ function settle(store, folder) {
       if (entry.isDirectory()) continue
 
       try {
-        const there = fs.lstatSync(back, { throwIfNoEntry: false })
+        removeMade(path.join(folder, name, 'made', path.relative(aside, from)), back)
 
-        if (there && !(there.isDirectory() && hasNoFiles(back))) continue
-        if (there) fs.rmSync(back, { recursive: true })
+        if (fs.lstatSync(back, { throwIfNoEntry: false })) continue
         fs.mkdirSync(path.dirname(back), { recursive: true })
         fs.renameSync(from, back)
       } catch (error) {
@@ -573,7 +583,11 @@ async function setMode(file, mode) {
 }
 
 async function removeEmpty(dir) {
-  for (const name of await fsp.readdir(dir)) await removeEmpty(path.join(dir, name))
+  for (const entry of await fsp.readdir(dir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) throw Object.assign(new Error(), { code: 'ENOTEMPTY' })
+    await removeEmpty(path.join(dir, entry.name))
+  }
+
   await fsp.rmdir(dir)
 }
 
@@ -696,7 +710,11 @@ export function undoChanges(history, file, confirmed, seen) {
           if (await isBlocked(folder, name, new Set())) throw Object.assign(new Error(), { code: 'ENOTEMPTY' })
           if (!(await kindOf(from)).isSymbolicLink()) await setMode(from, modes[name])
 
-          for (let dir = path.dirname(name); dir !== '.' && !(await kindOf(path.join(folder, dir))); dir = path.dirname(dir)) missing.add(`${dir}/`)
+          for (let dir = path.dirname(name); dir !== '.' && !(await kindOf(path.join(folder, dir))); dir = path.dirname(dir)) {
+            missing.add(`${dir}/`)
+            await fsp.mkdir(path.join(folder, work, 'made', dir), { recursive: true })
+          }
+
           await fsp.mkdir(path.dirname(target), { recursive: true })
           if ((await kindOf(target))?.isDirectory()) await removeEmpty(target)
           await fsp.rename(from, target)
