@@ -137,7 +137,7 @@ function OpenFolderButton() {
 /** Every window door in the header, in order. Settings opens over the others,
  *  so Show all leaves it to its own door. */
 const SHOW_ALL_PANE_IDS = [
-  'workspace', 'sessions', 'spqr:rooms', 'spqr:command', 'spqr:forum', 'spqr:bridge',
+  'workspace', 'spqr:atrium', 'sessions', 'spqr:rooms', 'spqr:command', 'spqr:forum', 'spqr:bridge',
   'spqr:everyone', 'spqr:chats', 'spqr:feynman', 'spqr:preview', 'spqr:spqr:graph', 'files'
 ] as const
 
@@ -172,7 +172,11 @@ function ShowAllButton() {
   )
 }
 
-const PREVIEW_INTRODUCED_KEY = 'spqr:preview-introduced:v1'
+/** Windows that open over the Colosseum start closed once, until asked for. */
+const INTRODUCED_KEYS = {
+  'spqr:atrium': 'spqr:atrium-introduced:v1',
+  'spqr:preview': 'spqr:preview-introduced:v1'
+}
 
 const plugin: HermesPlugin = {
   id: 'spqr',
@@ -235,13 +239,17 @@ const plugin: HermesPlugin = {
     // Every SPQR window has its own door in the header, so a hidden window is
     // never lost: these are the ones the named buttons below do not cover.
     for (const door of [
-      { id: 'home-button', label: 'Atrium', paneId: 'workspace', order: 18.5 },
       ...(isSpqrProduct()
         ? [
+            { id: 'talk-button', label: 'Chat', paneId: 'workspace', order: 18.4 },
+            { id: 'home-button', label: 'Atrium', paneId: 'spqr:atrium', order: 18.5 },
             { id: 'projects-button', label: 'Projects', paneId: 'sessions', order: 18.6 },
             { id: 'rooms-button', label: 'Rooms', paneId: 'spqr:rooms', order: 18.7 }
           ]
-        : [{ id: 'rooms-button', label: 'Rooms', paneId: 'sessions', order: 18.7 }]),
+        : [
+            { id: 'home-button', label: 'Atrium', paneId: 'workspace', order: 18.5 },
+            { id: 'rooms-button', label: 'Rooms', paneId: 'sessions', order: 18.7 }
+          ]),
       { id: 'party-button', label: 'Party', paneId: 'spqr:command', order: 18.9 },
       { id: 'graph-button', label: 'Graph', paneId: 'spqr:spqr:graph', order: 20.72 },
       { id: 'files-button', label: 'Files', paneId: 'files', order: 20.76 }
@@ -355,12 +363,26 @@ const plugin: HermesPlugin = {
       })
       ctx.onDispose(followOpenChat())
 
-      // New in this install: closed until asked for, since it opens over the Colosseum.
-      if (!localStorage.getItem(PREVIEW_INTRODUCED_KEY)) {
-        localStorage.setItem(PREVIEW_INTRODUCED_KEY, '1')
-        setSpqrWindowHidden('spqr:preview', true)
+      for (const [paneId, key] of Object.entries(INTRODUCED_KEYS)) {
+        if (!localStorage.getItem(key)) {
+          localStorage.setItem(key, '1')
+          setSpqrWindowHidden(paneId, true)
+        }
       }
 
+      ctx.register({
+        id: 'atrium',
+        area: 'panes',
+        title: 'Atrium',
+        data: {
+          placement: 'main',
+          minWidth: '320px',
+          minHeight: '320px',
+          hideOnly: true,
+          dock: { pane: 'workspace', pos: 'right', enforce: true }
+        },
+        render: () => <HomeView />
+      })
       ctx.register({
         id: 'preview',
         area: 'panes',
@@ -478,12 +500,16 @@ const plugin: HermesPlugin = {
     })
 
     registerBridgeLocales(ctx.i18n)
-    ctx.register({
-      id: 'home-page',
-      area: ROUTES_AREA,
-      data: { path: '/bridge' },
-      render: () => <HomeView />
-    })
+
+    if (!isSpqrProduct()) {
+      ctx.register({
+        id: 'home-page',
+        area: ROUTES_AREA,
+        data: { path: '/bridge' },
+        render: () => <HomeView />
+      })
+    }
+
     ctx.register({
       id: 'bridge-page',
       area: ROUTES_AREA,
@@ -498,12 +524,16 @@ const plugin: HermesPlugin = {
         order: 25,
         data: { codicon: 'references', label: ctx.i18n.t('title'), path: '/shared-memory' }
       })
-      ctx.register({
-        id: 'home-nav',
-        area: SIDEBAR_NAV_AREA,
-        order: 24,
-        data: { codicon: 'home', label: 'Atrium', path: '/bridge' }
-      })
+
+      if (!isSpqrProduct()) {
+        ctx.register({
+          id: 'home-nav',
+          area: SIDEBAR_NAV_AREA,
+          order: 24,
+          data: { codicon: 'home', label: 'Atrium', path: '/bridge' }
+        })
+      }
+
       ctx.register({
         id: 'bridge-nav',
         area: SIDEBAR_NAV_AREA,

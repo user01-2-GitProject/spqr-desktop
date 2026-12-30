@@ -135,6 +135,9 @@ try {
   const setup = page.getByRole('button', { name: 'Skip for now' })
   await setup.waitFor({ timeout: 60000 })
   await setup.click()
+  if (spqrProduct) {
+    await page.getByRole('button', { name: 'Atrium', exact: true }).click()
+  }
   await page.getByRole('heading', { name: 'Atrium', exact: true }).waitFor({ timeout: 30000 })
   if (spqrProduct) {
     const desktopLog = path.join(spqrHome, 'logs', 'desktop.log')

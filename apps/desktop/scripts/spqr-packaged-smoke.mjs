@@ -72,6 +72,10 @@ async function launchAndCheck(readyCount) {
       await setup.waitFor({ timeout: 60000 })
       await setup.click()
     }
+    await expect(page.locator('[data-floating-pane="workspace"]').getByRole('textbox', { name: 'Message' })).toBeVisible({ timeout: 30000 })
+    if (readyCount === 1) {
+      await page.getByRole('button', { name: 'Atrium', exact: true }).click()
+    }
     await page.getByRole('heading', { name: 'Atrium', exact: true }).waitFor({ timeout: 30000 })
     await expect(page.locator('[data-slot="spqr_home"]')).toBeVisible()
     const savedSession = page.getByText('Packaged SPQR recovery', { exact: true })

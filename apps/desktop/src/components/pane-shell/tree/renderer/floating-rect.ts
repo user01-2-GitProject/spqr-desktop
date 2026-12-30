@@ -262,6 +262,7 @@ const NATURAL_HEIGHTS: Record<string, number> = {
   'spqr:rooms': 344,
   'spqr:command': 760,
   workspace: 960,
+  'spqr:atrium': 960,
   'spqr:everyone': 464,
   files: 424,
   'spqr:chats': 360,
@@ -338,6 +339,8 @@ export function defaultSpqrRects(ids: readonly string[], viewport: FloatingViewp
   for (const id of ['spqr:forum', 'spqr:preview']) {
     put(id, lefts[2]!, top, widths[2]!, Math.min(height, colosseumHeight(widths[2]!)))
   }
+
+  put('spqr:atrium', lefts[2]!, top, Math.min(NATURAL_WIDTHS[1], widths[2]!), Math.min(height, NATURAL_HEIGHTS['spqr:atrium']!))
 
   // The far-right column: Files on top, then the Library and the Feynman
   // terminal sharing the space below it. Any of them may be absent (closed, or

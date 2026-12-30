@@ -80,6 +80,32 @@ describe('SPQR functional navigation', () => {
     ])
   })
 
+  it('gives the chat and the Atrium each a window and a door in the SPQR product', () => {
+    const spqrDesktop = window.spqrDesktop
+    window.spqrDesktop = { identity: 'spqr' } as Window['spqrDesktop']
+    localStorage.removeItem('spqr:atrium-introduced:v1')
+    setSpqrWindowHidden.mockClear()
+    hostMocks.revealPane.mockClear()
+
+    try {
+      const contributions = registerPlugin()
+      expect(contributions.find(item => item.id === 'atrium')).toMatchObject({ area: 'panes', title: 'Atrium' })
+      expect(contributions.find(item => item.id === 'home-page')).toBeUndefined()
+      expect(setSpqrWindowHidden).toHaveBeenCalledWith('spqr:atrium', true)
+
+      for (const id of ['talk-button', 'home-button']) {
+        render(contributions.find(item => item.id === id)?.render?.())
+      }
+
+      fireEvent.click(screen.getByRole('button', { name: 'Chat' }))
+      expect(hostMocks.revealPane).toHaveBeenLastCalledWith('workspace')
+      fireEvent.click(screen.getByRole('button', { name: 'Atrium' }))
+      expect(hostMocks.revealPane).toHaveBeenLastCalledWith('spqr:atrium')
+    } finally {
+      window.spqrDesktop = spqrDesktop
+    }
+  })
+
   it('starts the Preview closed once, and leaves it to the user after that', () => {
     const spqrDesktop = window.spqrDesktop
     window.spqrDesktop = { identity: 'spqr' } as Window['spqrDesktop']

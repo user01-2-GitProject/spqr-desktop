@@ -180,6 +180,14 @@ describe('SPQR snapped window geometry', () => {
     expect(rects.sessions!.height).toBeGreaterThan(rects['spqr:command']!.height)
   })
 
+  it('opens the Atrium beside the chat, never over it', () => {
+    const rects = defaultSpqrRects(['workspace', 'spqr:forum', 'spqr:atrium'], { height: 1000, top: 34, width: 1600 })
+
+    expect(rects['spqr:atrium']!.x).toBe(rects.workspace!.x + rects.workspace!.width)
+    expect(rects['spqr:atrium']!.width).toBeLessThanOrEqual(640)
+    expect(rects['spqr:atrium']!.height).toBe(960)
+  })
+
   it('opens the Preview beside the chat, in the place of the Colosseum', () => {
     const rects = defaultSpqrRects(['sessions', 'workspace', 'spqr:forum', 'spqr:preview'], { height: 1000, top: 34, width: 1600 })
 
