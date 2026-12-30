@@ -233,7 +233,7 @@ describe('SPQR functional navigation', () => {
   it('gives every SPQR window its own header door, so a hidden window is never lost', () => {
     const ids = registerPlugin().map(item => item.id)
 
-    for (const id of ['home-button', 'rooms-button', 'party-button', 'forum-button', 'bridge-button', 'chat-button', 'library-button', 'feynman-button', 'graph-button', 'bots-button', 'settings-button']) {
+    for (const id of ['home-button', 'rooms-button', 'party-button', 'forum-button', 'bridge-button', 'chat-button', 'library-button', 'feynman-button', 'graph-button', 'settings-button']) {
       expect(ids).toContain(id)
     }
   })
@@ -299,7 +299,6 @@ describe('SPQR functional navigation', () => {
       'party-button',
       'graph-button',
       'files-button',
-      'bots-button',
       'forum-button',
       'bridge-button',
       'chat-button',

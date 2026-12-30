@@ -4,7 +4,6 @@ import type * as PluginSdk from '@hermes/plugin-sdk'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 
-import { $bridgeBotCreateRequested } from './bridge/bots'
 import { ForumMenu, PartyPane } from './CommandPane'
 import { $forumSealedRooms } from './game/doors'
 import { resetForumEntities, syncForumAgentRoster } from './game/entities'
@@ -29,7 +28,6 @@ afterEach(() => {
   $forumNavigationRequest.set(null)
   resetForumStation()
   window.localStorage.clear()
-  $bridgeBotCreateRequested.set(false)
   partyMocks.revealPane.mockClear()
   partyMocks.openSpqrWindow.mockClear()
   vi.useRealTimers()
@@ -126,14 +124,21 @@ test('the game Party does not open a Hermes-owned conversations pane', () => {
   expect(screen.queryByRole('button', { name: 'Noodles conversations' })).toBeNull()
 })
 
-test('the Party reveals the provider-neutral SPQR bot creator', () => {
+test('the Party holds the recruits and creates one without leaving', () => {
+  window.localStorage.setItem('spqr-bridge:bots:v1', JSON.stringify([{ id: 'b', name: 'Scribe', agentId: 'puq', slot: 'caesar', notes: '', defaultAccess: 'read_only' }]))
   render(<PartyPane />)
 
-  fireEvent.click(screen.getByRole('button', { name: 'Create bot' }))
+  const recruits = screen.getByRole('region', { name: 'Recruits' })
+  expect(recruits.textContent).toContain('Scribe')
+  recruits.scrollIntoView = vi.fn()
+  recruits.querySelector('details')!.open = false
+  fireEvent.click(screen.getByRole('button', { name: 'Recruits' }))
+  expect(recruits.scrollIntoView).toHaveBeenCalled()
+  expect(recruits.querySelector('details')!.open).toBe(true)
 
-  expect(partyMocks.revealPane).toHaveBeenCalledWith('spqr:bridge')
-  expect(partyMocks.openSpqrWindow).toHaveBeenCalledWith('spqr:bridge')
-  expect($bridgeBotCreateRequested.get()).toBe(true)
+  fireEvent.click(screen.getByRole('button', { name: 'Create recruit' }))
+  expect(screen.getByLabelText('Recruit name')).toBeTruthy()
+  expect(partyMocks.revealPane).not.toHaveBeenCalled()
 })
 
 test('the Party shows each enabled SPQR agent exactly once', () => {

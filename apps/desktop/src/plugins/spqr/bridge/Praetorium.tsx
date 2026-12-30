@@ -24,7 +24,7 @@ import { delegateThroughBridge } from '../workflow/runtime'
 import { $workflowLayout, updateWorkflowLayout } from '../workflow/store'
 
 import { saveBotsFreeingTiles } from './bot-store'
-import { $bridgeBotCreateRequested, BRIDGE_BOTS_EVENT, type BridgeBot, loadBridgeBots, saveBridgeBots } from './bots'
+import { BRIDGE_BOTS_EVENT, type BridgeBot, loadBridgeBots, saveBridgeBots } from './bots'
 import { BotsDrawer } from './BotsDrawer'
 import { type EmperorOption, EMPERORS, loadEmperor, personaFor, saveEmperor } from './emperors'
 import { useBridgeText } from './i18n'
@@ -63,7 +63,6 @@ export function Praetorium({ api = window.spqrDesktop?.bridge }: { api?: BridgeA
   const t = useBridgeText()
   const layout = useStore($workflowLayout)
   const delegations = useStore($workflowDelegations)
-  const botCreateRequested = useStore($bridgeBotCreateRequested)
   const roster = useSpqrRoster(api)
   const tasks = useSpqrTasks(api, roster.slot)
   const status = roster.status
@@ -83,7 +82,6 @@ export function Praetorium({ api = window.spqrDesktop?.bridge }: { api?: BridgeA
   const [emperor, setEmperor] = useState(loadEmperor)
   const [bots, setBots] = useState<BridgeBot[]>(loadBridgeBots)
   const [botsOpen, setBotsOpen] = useState(false)
-  const [botFormOnOpen, setBotFormOnOpen] = useState(false)
   const [open, setOpen] = useState<{ job: StoredJob; view?: BridgeTask; error?: string } | null>(null)
   const [delegationId, setDelegationId] = useState<string | null>(null)
   // The Colosseum room of the signature action that prepared the order, if any.
@@ -137,14 +135,6 @@ export function Praetorium({ api = window.spqrDesktop?.bridge }: { api?: BridgeA
     })
   }, [agents, roster.slot])
 
-  // Party's "new bot" button asks for the bot form, possibly before this window mounted.
-  useEffect(() => {
-    if (!botCreateRequested) {return}
-    setBotFormOnOpen(true)
-    setBotsOpen(true)
-    $bridgeBotCreateRequested.set(false)
-  }, [botCreateRequested])
-
   const ready = Boolean(status?.daemonRunning && status.scriptFound)
   const legatus = layout.positions[DELEGATOR_ID]?.occupant
   const isAvailable = (occupant?: WorkflowOccupant | null) => Boolean(occupant && agents.some(agent => agent.id === occupant.agentId && agent.enabled))
@@ -175,11 +165,11 @@ export function Praetorium({ api = window.spqrDesktop?.bridge }: { api?: BridgeA
     const occupant = layout.positions[positionId]?.occupant
     const choices: OccupantChoice[] = [
       ...agents.map(agent => ({ value: `agent\0${agent.slot}\0${agent.id}`, label: agentChoiceLabel(agent) })),
-      ...bots.map(bot => ({ value: `bot\0${bot.id}`, label: `${bot.name} (bot · ${bot.agentId})` }))
+      ...bots.map(bot => ({ value: `bot\0${bot.id}`, label: `${bot.name} (recruit · ${bot.agentId})` }))
     ]
 
     if (occupant && !choices.some(choice => choice.value === occupantKey(occupant))) {
-      choices.push({ value: occupantKey(occupant), label: occupant.botId ? `Missing bot (${occupant.agentId})` : `${occupant.agentId} (offline)` })
+      choices.push({ value: occupantKey(occupant), label: occupant.botId ? `Missing recruit (${occupant.agentId})` : `${occupant.agentId} (offline)` })
     }
 
     return choices
@@ -454,11 +444,11 @@ export function Praetorium({ api = window.spqrDesktop?.bridge }: { api?: BridgeA
             text={{ emperor: 'Emperor', ready: t('enabled'), idle: t('disabled'), dragHint: 'Drag from a dot to another tile to connect a grapevine' }}
             toolbar={<>
               <button onClick={() => updateWorkflowLayout(addWorkflowPosition)} type="button">+ Adiutor</button>
-              <button aria-expanded={botsOpen} onClick={() => {setBotFormOnOpen(false); setBotsOpen(value => !value)}} type="button">Bots</button>
+              <button aria-expanded={botsOpen} onClick={() => setBotsOpen(value => !value)} type="button">Recruits</button>
             </>}
           />
           <p className="praetorium-hint">Pick each tile's agent from its menu. Click a tile's lower dot, then another tile, to connect them (Esc cancels); click a vine to remove it. Click a tile to send it your next order; drag it to move it.</p>
-          {botsOpen && <BotsDrawer agents={agents} bots={bots} key={String(botFormOnOpen)} onChange={saveBots} slot={roster.slot} startOpen={botFormOnOpen} />}
+          {botsOpen && <BotsDrawer agents={agents} bots={bots} onChange={saveBots} slot={roster.slot} />}
         </section>
 
         <aside className="praetorium-side">

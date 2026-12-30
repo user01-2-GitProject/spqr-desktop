@@ -137,7 +137,7 @@ function OpenFolderButton() {
  *  so Show all leaves it to its own door. */
 const SHOW_ALL_PANE_IDS = [
   'workspace', 'sessions', 'spqr:rooms', 'spqr:command', 'spqr:forum', 'spqr:bridge',
-  'spqr:everyone', 'spqr:chats', 'spqr:feynman', 'spqr:preview', 'spqr:spqr:graph', 'files', 'hermes-bots:pane'
+  'spqr:everyone', 'spqr:chats', 'spqr:feynman', 'spqr:preview', 'spqr:spqr:graph', 'files'
 ] as const
 
 /** One click opens every SPQR window; once they are all open, the next folds them to their title bars. */
@@ -242,8 +242,7 @@ const plugin: HermesPlugin = {
         : [{ id: 'rooms-button', label: 'Rooms', paneId: 'sessions', order: 18.7 }]),
       { id: 'party-button', label: 'Party', paneId: 'spqr:command', order: 18.9 },
       { id: 'graph-button', label: 'Graph', paneId: 'spqr:spqr:graph', order: 20.72 },
-      { id: 'files-button', label: 'Files', paneId: 'files', order: 20.76 },
-      { id: 'bots-button', label: 'Bots', paneId: 'hermes-bots:pane', order: 20.77 }
+      { id: 'files-button', label: 'Files', paneId: 'files', order: 20.76 }
     ]) {
       ctx.register({
         id: door.id,

@@ -1,12 +1,12 @@
 import './command.css'
 
-import { Button, host, openSpqrWindow } from '@hermes/plugin-sdk'
+import { Button } from '@hermes/plugin-sdk'
 import { useStore } from '@nanostores/react'
 import { useEffect, useRef } from 'react'
 
 import { AgentSwitches } from './bridge/AgentSwitches'
-import { requestBridgeBotCreation } from './bridge/bots'
 import { useSpqrRoster } from './bridge/roster'
+import { SpqrBotsPane } from './bridge/SpqrBotsPane'
 import type { BridgeApi } from './bridge/types'
 import { $forumSealedRooms, canSealForumRoom, setForumRoomSealed } from './game/doors'
 import { $forumActiveEntityId, $forumEntities, forumRoomIdAt, selectForumEntity, syncForumAgentRoster } from './game/entities'
@@ -18,6 +18,7 @@ export function PartyPane() {
   const api = window.spqrDesktop?.bridge as BridgeApi | undefined
   const switches = window.spqrDesktop?.agentSwitches
   const switchList = useRef<HTMLElement>(null)
+  const recruits = useRef<HTMLElement>(null)
   const roster = useSpqrRoster(api)
   const entities = useStore($forumEntities)
   const activeEntityId = useStore($forumActiveEntityId)
@@ -27,10 +28,9 @@ export function PartyPane() {
     if (!roster.status) {return}
     syncForumAgentRoster(roster.agents.filter(agent => agent.enabled).map(agent => ({ slot: agent.slot, agentId: agent.id })))
   }, [roster.agents, roster.status])
-  const createBot = () => {
-    host.revealPane('spqr:bridge')
-    openSpqrWindow('spqr:bridge')
-    requestBridgeBotCreation()
+  const showRecruits = () => {
+    recruits.current?.querySelector('details')?.setAttribute('open', '')
+    recruits.current?.scrollIntoView()
   }
 
   return (
@@ -61,11 +61,12 @@ export function PartyPane() {
               })}
             </div>
             : <p className="spqr-hermes-empty">Turn an agent on to add a unit.</p>}
+          <SpqrBotsPane ref={recruits} />
           {switches && <AgentSwitches api={switches} onSwitched={() => void roster.refetch(true)} ref={switchList} />}
         </div>
         <div className="spqr-hermes-create">
           {switches && <Button className="flex-1" onClick={() => switchList.current?.scrollIntoView()} size="sm" variant="outline">Agents on or off</Button>}
-          <Button className="flex-1" onClick={createBot} size="sm" variant="outline">Create bot</Button>
+          <Button className="flex-1" onClick={showRecruits} size="sm" variant="outline">Recruits</Button>
         </div>
       </section>
     </nav>

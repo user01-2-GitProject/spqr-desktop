@@ -7,7 +7,6 @@ import { $workflowDelegations } from '../workflow/delegation'
 import { assignWorkflowOccupant, createWorkflowLayout, plugWorkflowVine } from '../workflow/layout'
 import { $workflowLayout, updateWorkflowLayout } from '../workflow/store'
 
-import { $bridgeBotCreateRequested, requestBridgeBotCreation } from './bots'
 import { BotsDrawer } from './BotsDrawer'
 import { EMPEROR_PERSONAS, type EmperorAction } from './emperors'
 import { registerBridgeLocales } from './i18n'
@@ -31,7 +30,6 @@ beforeEach(async () => {
   hostMocks.revealPane.mockClear()
   hostMocks.openSpqrWindow.mockClear()
   $everyoneChatDraft.set('')
-  $bridgeBotCreateRequested.set(false)
   $workflowDelegations.set([])
   updateWorkflowLayout(() => createWorkflowLayout())
   const { registerPluginLocales } = await vi.importActual<{
@@ -212,13 +210,13 @@ describe('Praetorium', () => {
     const api = fake()
     render(<Praetorium api={api} />)
     await screen.findByRole('option', { name: 'Adiutor II · codex' })
-    fireEvent.click(screen.getByRole('button', { name: 'Bots' }))
-    fireEvent.click(screen.getByRole('button', { name: 'New bot' }))
-    fireEvent.change(screen.getByLabelText('Bot name'), { target: { value: 'Careful Scribe' } })
-    fireEvent.change(screen.getByLabelText('Bot base agent'), { target: { value: 'caesar\0codex' } })
-    fireEvent.change(screen.getByLabelText('Bot default access'), { target: { value: 'write' } })
-    fireEvent.change(screen.getByLabelText('Bot notes'), { target: { value: 'Keep the audit trail concise.' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save bot' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Recruits' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Create recruit' }))
+    fireEvent.change(screen.getByLabelText('Recruit name'), { target: { value: 'Careful Scribe' } })
+    fireEvent.change(screen.getByLabelText('Recruit base agent'), { target: { value: 'caesar\0codex' } })
+    fireEvent.change(screen.getByLabelText('Recruit default access'), { target: { value: 'write' } })
+    fireEvent.change(screen.getByLabelText('Recruit notes'), { target: { value: 'Keep the audit trail concise.' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save recruit' }))
 
     const botId = JSON.parse(localStorage.getItem('spqr-bridge:bots:v1')!)[0].id as string
     fireEvent.change(await screen.findByRole('combobox', { name: 'Adiutor II agent' }), { target: { value: `bot\0${botId}` } })
@@ -236,11 +234,11 @@ describe('Praetorium', () => {
   it('clears every tile occupied by a deleted bot', async () => {
     render(<Praetorium api={fake()} />)
     await screen.findByRole('option', { name: 'Adiutor II · codex' })
-    fireEvent.click(screen.getByRole('button', { name: 'Bots' }))
-    fireEvent.click(screen.getByRole('button', { name: 'New bot' }))
-    fireEvent.change(screen.getByLabelText('Bot name'), { target: { value: 'Temporary Bot' } })
-    fireEvent.change(screen.getByLabelText('Bot base agent'), { target: { value: 'caesar\0codex' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save bot' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Recruits' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Create recruit' }))
+    fireEvent.change(screen.getByLabelText('Recruit name'), { target: { value: 'Temporary Bot' } })
+    fireEvent.change(screen.getByLabelText('Recruit base agent'), { target: { value: 'caesar\0codex' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save recruit' }))
 
     const botId = JSON.parse(localStorage.getItem('spqr-bridge:bots:v1')!)[0].id as string
     fireEvent.change(screen.getByRole('combobox', { name: 'Legatus agent' }), { target: { value: `bot\0${botId}` } })
@@ -256,11 +254,11 @@ describe('Praetorium', () => {
     const api = fake()
     render(<Praetorium api={api} />)
     await screen.findByRole('option', { name: 'Adiutor II · codex' })
-    fireEvent.click(screen.getByRole('button', { name: 'Bots' }))
-    fireEvent.click(screen.getByRole('button', { name: 'New bot' }))
-    fireEvent.change(screen.getByLabelText('Bot name'), { target: { value: 'Read Bot' } })
-    fireEvent.change(screen.getByLabelText('Bot base agent'), { target: { value: 'caesar\0codex' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save bot' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Recruits' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Create recruit' }))
+    fireEvent.change(screen.getByLabelText('Recruit name'), { target: { value: 'Read Bot' } })
+    fireEvent.change(screen.getByLabelText('Recruit base agent'), { target: { value: 'caesar\0codex' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save recruit' }))
 
     const botId = JSON.parse(localStorage.getItem('spqr-bridge:bots:v1')!)[0].id as string
     fireEvent.change(screen.getByRole('combobox', { name: 'Adiutor II agent' }), { target: { value: `bot\0${botId}` } })
@@ -277,14 +275,6 @@ describe('Praetorium', () => {
     })
 
     expect(write.checked).toBe(true)
-  })
-
-  it('opens the bot form when Party asked for one before the window mounted', async () => {
-    requestBridgeBotCreation()
-    render(<Praetorium api={fake()} />)
-
-    expect(await screen.findByLabelText('Bot name')).toBeTruthy()
-    expect($bridgeBotCreateRequested.get()).toBe(false)
   })
 
   it('maps every emperor suggestion to its honest preparation or reveal', async () => {

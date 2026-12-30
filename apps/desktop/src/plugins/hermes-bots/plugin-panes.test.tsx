@@ -93,6 +93,7 @@ vi.mock('./routing', async importOriginal => {
 })
 
 const plugin = (await import('./plugin')).default
+const { $hermesConnected } = await import('@hermes/plugin-sdk')
 
 interface Registration {
   area: string
@@ -156,6 +157,7 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 0))
 
 beforeEach(() => {
   vi.clearAllMocks()
+  $hermesConnected.set(false)
   mocks.botChatOwnsWorkspace.mockReturnValue(false)
   mocks.sessionOwnsWorkspace.mockReturnValue(false)
 })
@@ -205,6 +207,27 @@ describe('the Bots pane dock', () => {
   })
 })
 
+describe('the Bots pane in SPQR', () => {
+  it('exists only while Hermes is connected: SPQR keeps its own bots in the Party', async () => {
+    const before = window.hermesDesktop
+    window.hermesDesktop = { ...before, deepLinkSchemes: ['spqr'] } as Window['hermesDesktop']
+    paneStores()
+    const harness = recordingContext()
+
+    try {
+      plugin.register(harness.ctx)
+      expect(harness.find('pane')).toBeUndefined()
+      $hermesConnected.set(true)
+      expect(harness.find('pane')).toBeTruthy()
+      $hermesConnected.set(false)
+      expect(harness.find('pane')).toBeUndefined()
+    } finally {
+      harness.dispose()
+      window.hermesDesktop = before
+    }
+  })
+})
+
 describe('the Scheduled jobs pane', () => {
   it('stays unregistered until a bot chat owns the workspace', async () => {
     const store = paneStores()
@@ -236,6 +259,7 @@ describe('the Scheduled jobs pane', () => {
         const harness = recordingContext()
 
         plugin.register(harness.ctx)
+        $hermesConnected.set(true)
         await settle()
 
         expect(harness.find('pane')).toBeTruthy()

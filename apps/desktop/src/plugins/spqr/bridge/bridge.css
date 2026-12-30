@@ -700,7 +700,9 @@
 .praetorium-more { align-self: flex-start; font-size: 0.8rem; color: var(--ui-text-secondary); }
 .praetorium-more-fields { display: flex; flex-direction: column; gap: 0.5rem; }
 .praetorium-bots { border: 1px solid var(--ui-stroke-secondary, var(--dt-border)); border-radius: 10px; padding: 0.75rem; }
-.praetorium-bots header { display: flex; justify-content: space-between; align-items: center; }
+.praetorium-bots summary { cursor: pointer; font-family: var(--spqr-display); font-size: 0.6875rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--dt-midground, var(--dt-ring)); }
+.praetorium-bots p { margin: 0.5rem 0; font-size: 0.75rem; }
+.spqr-recruits .praetorium-bots { border-width: 1px 0 0; border-radius: 0; }
 .praetorium-bots ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.25rem; }
 .praetorium-bots li { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; font-size: 0.8rem; }
 .praetorium-bots li span { flex: 1; color: var(--ui-text-tertiary); }

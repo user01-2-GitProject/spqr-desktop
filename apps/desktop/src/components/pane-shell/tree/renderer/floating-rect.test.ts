@@ -113,7 +113,7 @@ describe('SPQR snapped window geometry', () => {
   })
 
   it.each([[1920, 1080], [1280, 720], [900, 700]])('tiles the default %ix%i viewport without overlap, in columns that touch', (width, height) => {
-    const ids = ['sessions', 'spqr:rooms', 'spqr:command', 'workspace', 'spqr:everyone', 'hermes-bots:pane', 'spqr:forum', 'files', 'spqr:chats']
+    const ids = ['sessions', 'spqr:rooms', 'spqr:command', 'workspace', 'spqr:everyone', 'spqr:forum', 'files', 'spqr:chats']
     const rects = Object.values(defaultSpqrRects(ids, { width, height, top: 34, bottom: 20 }))
 
     for (let a = 0; a < rects.length; a++) {for (let b = a + 1; b < rects.length; b++) {
@@ -131,7 +131,7 @@ describe('SPQR snapped window geometry', () => {
 
   // Jimmy (2026-12-29): "the windows dont need to expand past their natural size".
   it('opens no window past the size its content needs, however big the screen', () => {
-    const ids = ['sessions', 'spqr:rooms', 'spqr:command', 'workspace', 'spqr:everyone', 'hermes-bots:pane', 'spqr:forum', 'spqr:preview', 'files', 'spqr:chats', 'spqr:feynman', 'spqr:bridge', 'spqr:settings']
+    const ids = ['sessions', 'spqr:rooms', 'spqr:command', 'workspace', 'spqr:everyone', 'spqr:forum', 'spqr:preview', 'files', 'spqr:chats', 'spqr:feynman', 'spqr:bridge', 'spqr:settings']
     const big = defaultSpqrRects(ids, { width: 2560, height: 1440, top: 34, bottom: 20 })
     const huge = defaultSpqrRects(ids, { width: 5120, height: 2880, top: 34, bottom: 20 })
 
@@ -198,7 +198,7 @@ describe('SPQR snapped window geometry', () => {
 
   it.each([1366, 1030])('uses exact usable outer bounds at %ipx', width => {
     const viewport = { width, height: 720, top: 34, bottom: 20 }
-    const ids = ['sessions', 'spqr:rooms', 'spqr:command', 'workspace', 'spqr:everyone', 'hermes-bots:pane', 'spqr:forum', 'files', 'spqr:chats']
+    const ids = ['sessions', 'spqr:rooms', 'spqr:command', 'workspace', 'spqr:everyone', 'spqr:forum', 'files', 'spqr:chats']
     const rects = Object.values(defaultSpqrRects(ids, viewport))
 
     expect(Math.min(...rects.map(rect => rect.x))).toBe(0)
@@ -215,10 +215,9 @@ describe('SPQR snapped window geometry', () => {
     ['spqr:command'],
     ['workspace'],
     ['spqr:everyone'],
-    ['hermes-bots:pane'],
     ['spqr:forum']
   ])('keeps every other window where it was when %s is hidden', missing => {
-    const all = ['sessions', 'spqr:rooms', 'spqr:command', 'workspace', 'spqr:everyone', 'hermes-bots:pane', 'spqr:forum', 'files', 'spqr:chats']
+    const all = ['sessions', 'spqr:rooms', 'spqr:command', 'workspace', 'spqr:everyone', 'spqr:forum', 'files', 'spqr:chats']
     const viewport = { width: 1920, height: 1054, top: 34, bottom: 20 }
     const full = defaultSpqrRects(all, viewport)
     const without = defaultSpqrRects(all.filter(id => id !== missing), viewport)
@@ -269,7 +268,7 @@ describe('SPQR snapped window geometry', () => {
 
   it.each([[1920, 1054], [1280, 720]])('opens the Bridge console centred over the tile at %ix%i without disturbing it', (width, height) => {
     const viewport = { width, height, top: 34, bottom: 20 }
-    const tile = ['sessions', 'spqr:rooms', 'spqr:command', 'workspace', 'spqr:everyone', 'hermes-bots:pane', 'spqr:forum', 'files', 'spqr:chats']
+    const tile = ['sessions', 'spqr:rooms', 'spqr:command', 'workspace', 'spqr:everyone', 'spqr:forum', 'files', 'spqr:chats']
     const without = defaultSpqrRects(tile, viewport)
     const withBridge = defaultSpqrRects([...tile, 'spqr:bridge'], viewport)
     const bridge = withBridge['spqr:bridge']!

@@ -458,7 +458,7 @@ export function ForumLevelView() {
           <span>WORLD I · NAVIGATION PREVIEW</span>
           <strong>The Colosseum</strong>
         </div>
-        <p>Select a bot in Party or the task dock. Click a floor tile to route it; focus the map and use arrows or WASD to step it one tile. The view is isometric, so a step reads diagonally on screen.</p>
+        <p>Select an agent in Party or the task dock. Click a floor tile to route it; focus the map and use arrows or WASD to step it one tile. The view is isometric, so a step reads diagonally on screen.</p>
       </div>
       <details className="spqr-game-layout-editor">
         <summary onClick={() => setEditorOpen(!editorOpen)}>Edit Colosseum layout</summary>

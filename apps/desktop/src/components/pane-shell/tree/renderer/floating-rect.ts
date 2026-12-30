@@ -260,10 +260,9 @@ const NATURAL_WIDTHS = [288, 640, 1152, 288] as const
 const NATURAL_HEIGHTS: Record<string, number> = {
   sessions: 424,
   'spqr:rooms': 344,
-  'spqr:command': 648,
+  'spqr:command': 760,
   workspace: 960,
   'spqr:everyone': 464,
-  'hermes-bots:pane': 320,
   files: 424,
   'spqr:chats': 360,
   'spqr:feynman': 360
@@ -332,10 +331,8 @@ export function defaultSpqrRects(ids: readonly string[], viewport: FloatingViewp
     [NATURAL_HEIGHTS.workspace!, NATURAL_HEIGHTS['spqr:everyone']!]
   )
 
-  const centerHalf = snap(widths[1]! / 2)
   put('workspace', lefts[1]!, top, widths[1]!, chatHeight!)
-  put('spqr:everyone', lefts[1]!, top + chatHeight!, centerHalf, forumHeight!)
-  put('hermes-bots:pane', lefts[1]! + centerHalf, top + chatHeight!, widths[1]! - centerHalf, Math.min(forumHeight!, NATURAL_HEIGHTS['hermes-bots:pane']!))
+  put('spqr:everyone', lefts[1]!, top + chatHeight!, widths[1]!, forumHeight!)
 
   // A result is watched beside the chat that makes it, so it opens over the Colosseum.
   for (const id of ['spqr:forum', 'spqr:preview']) {
